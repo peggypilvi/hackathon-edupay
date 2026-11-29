@@ -1,0 +1,28 @@
+import { NavLink, Outlet } from 'react-router-dom'
+
+export const views = [
+  { path: 'dashboard', title: '總覽', summary: '查看付款時程、已準備的資金和參考匯率。' },
+  { path: 'payments', title: '繳費管理', summary: '查看示範款項與繳費期限。' },
+  { path: 'funding', title: '資金與現金流', summary: '查看各幣別的示範可用餘額。' },
+  { path: 'comparison', title: '付款方案', summary: '付款成本、資格與到帳日由付款比較模組提供。' },
+  { path: 'fx', title: '智慧換匯', summary: '查看示範匯率與資料時間。' },
+  { path: 'notifications', title: 'AI 通知', summary: '文件與匯率變動的重規劃結果會顯示在這裡。' },
+  { path: 'huanan', title: '華南金融服務', summary: '模擬報價、帳戶連結及交易確認的整合入口。' },
+] as const
+
+export function AppShell() {
+  return (
+    <div className="app-shell">
+      <aside>
+        <NavLink to="/" className="brand"><span className="brand-mark">E</span>EduPay AI</NavLink>
+        <nav aria-label="工作區">
+          {views.map((view) => <NavLink key={view.path} to={view.path}>{view.title}</NavLink>)}
+        </nav>
+      </aside>
+      <div className="workspace">
+        <header><span>海外繳費工作區</span><span className="badge">模擬模式</span></header>
+        <main><Outlet /></main>
+      </div>
+    </div>
+  )
+}

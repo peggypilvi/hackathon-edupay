@@ -1,7 +1,16 @@
-# Pending decisions before implementation
+# 架構決策與待確認事項
+
+## Starter
+
+- 採 React／TypeScript／Vite、FastAPI 與 PostgreSQL。Docker Compose 統一啟動，Alembic 由 D 管理遷移順序。
+- 初版 migration 建立共用 `users` 表。各模組依 DATA.md 在相關 owner 審查後加入自己的表及服務。
+- Starter 的 dashboard 與 demo status 為唯讀合成資料。模組 endpoint 保留現行 API Contract，實際路由的 OpenAPI 由 FastAPI 產生。
+- 付款方案、通知與華南頁先保留導覽入口。文件抽取、金融計算、重規劃及模擬交易由各模組接續實作。
+
+## 待確認
 - Confirm allowed AWS services, Bedrock model/region, competition rules and whether bank sandbox exists.
-- Confirm React/FastAPI/PostgreSQL, dependency versions and deployment target.
+- Confirm deployment target and runtime dependency upgrade strategy.
 - Obtain original simulated documents 01–06 and reconcile expected USD 22430 / two TWD incomes with actual fixture. Current synthetic example is intentionally smaller.
 - Confirm API details and UX; decide supported currencies, source of historical rates, holiday/calendar scope, risk thresholds, mock offer rules, and transaction extra-confirmation threshold.
-- Assign actual member names to A/B/C/D. D initializes runnable app; no code or lockfiles are included at this stage.
+- Assign actual member names to A/B/C/D and confirm integration reviewers.
 - Decide whether H3/H4 and full backtest fit after P0; not prerequisites for Demo.
