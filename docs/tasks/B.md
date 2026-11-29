@@ -8,3 +8,13 @@ Owner: B · branch `feat/open-finance` · F3 F4 F5
 5. 資金總覽、現金流及付款比較 UI；輸出供 C/D；帳戶改變通知 C。
 ## 交付
 funding/optimizer 模組、bank_connections/financial_accounts/funding_allocations/payment_options；共享成本引擎讓 D 帶優惠參數，不複製公式。驗收：新增 USD 5000 後待換額在可用且選用的條件下減少 5000；兩筆款項不能共用同一資金；ACH 不可用；學費刷卡加 2.85% 收款方費用；信用卡回饋按條件。持有成本及延後扣款利息列 P1；若實作需用台幣等值及實際天數。
+
+## 開發 Checklist
+
+- [ ] F3 完成帳戶 CRUD 及單一模擬連結／撤銷，驗證信用卡額度與存款分開。
+- [ ] F4 完成資金分配服務，向 C 提供各款項的幣別、已分配資金及缺口，沿用同一 revision；付款方案附最晚匯出日。
+- [ ] F4 完成 12 個月現金流，驗證分批換匯與未確認收入對缺口的影響。
+- [ ] F5 完成付款方案比較，驗證費用、回饋、到帳日、ACH 不可用及華南非最低成本的情境。
+- [ ] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。
+
+先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、C `rates`、D `quote` 模擬輸入，再用 B `allocation`、`options`、`option_missing` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的 F3–F5。

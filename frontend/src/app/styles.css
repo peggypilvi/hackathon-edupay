@@ -1,0 +1,43 @@
+:root {
+  font-family: system-ui, "Noto Sans TC", sans-serif;
+  color: #182640;
+  background: #f4f6f9;
+  font-variant-numeric: tabular-nums;
+  --accent: #a52340;
+  --line: #dfe5ed;
+  --muted: #506079;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: inherit; }
+.app-shell { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
+aside { padding: 2rem 1.35rem; background: #fff; border-right: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: .7rem; font-weight: 750; font-size: 1.15rem; text-decoration: none; }
+.brand-mark { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .55rem; color: white; background: var(--accent); }
+nav { display: grid; gap: .35rem; margin-top: 2.1rem; }
+nav a { padding: .7rem .85rem; border-radius: .55rem; text-decoration: none; font-size: .95rem; }
+nav a:hover, nav a.active { background: #eff2f7; }
+nav a.active { color: var(--accent); font-weight: 700; }
+header { display: flex; align-items: center; justify-content: space-between; padding: 1.15rem clamp(1rem, 4vw, 3rem); background: #fff; border-bottom: 1px solid var(--line); }
+.badge { color: #842841; background: #fbeef1; border-radius: 1rem; padding: .35rem .8rem; font-size: .9rem; }
+main { max-width: 78rem; padding: clamp(1.25rem, 4vw, 3rem); }
+h1 { margin: 0 0 .5rem; font-size: clamp(1.8rem, 4vw, 2.5rem); }
+h2 { margin: 0 0 .65rem; font-size: 1.15rem; }
+.intro, small { color: var(--muted); }
+.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; margin-top: 2rem; }
+.panel { background: white; border: 1px solid var(--line); border-radius: .9rem; padding: 1.25rem; }
+.records { list-style: none; margin: 0; padding: 0; }
+.records li { display: flex; justify-content: space-between; gap: 1rem; padding: .85rem 0; border-bottom: 1px solid var(--line); }
+.records li:last-child { border: 0; }
+small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
+.amount { text-align: right; }
+.landing { margin: 8vh auto; max-width: 48rem; }
+.landing h1 { margin-top: 2.5rem; }
+.landing p { color: var(--muted); line-height: 1.75; }
+.button, button { display: inline-block; background: var(--accent); color: white; border: 0; border-radius: .55rem; padding: .75rem 1rem; font: inherit; text-decoration: none; cursor: pointer; }
+@media (max-width: 720px) {
+  .app-shell { display: block; }
+  aside { border-right: 0; border-bottom: 1px solid var(--line); padding: 1rem; }
+  nav { display: flex; overflow-x: auto; margin-top: .8rem; }
+  nav a { white-space: nowrap; }
+}

@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: edupay
+      POSTGRES_PASSWORD: local-demo-only
+      POSTGRES_DB: edupay
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U edupay -d edupay"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://edupay:local-demo-only@db:5432/edupay
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${EDUPAY_API_PORT:-18180}:8000"
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  web:
+    build: frontend
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${EDUPAY_WEB_PORT:-15173}:5173"
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:5173/api/v1/demo/status').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  pgdata:

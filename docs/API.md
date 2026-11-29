@@ -1,5 +1,15 @@
 # API Contract v0.1
-共用前綴 `/api/v1`。成功回 `{ "data": ..., "revision": 1 }`；失敗回 `{ "error": {"code":"...","message":"..."} }`。HTTP 400/401/403/404/409/422/503；409 表示 revision 衝突。欄位型別見 DATA.md，金額一律字串。以下是待實作合約，尚非可呼叫 API。每組先用 fixtures 模擬 response。
+共用前綴 `/api/v1`。成功回 `{ "data": ..., "revision": 1 }`；失敗回 `{ "error": {"code":"...","message":"..."} }`。HTTP 400/401/403/404/409/422/503；409 表示 revision 衝突。欄位型別見 DATA.md，金額一律字串。各模組先用 fixtures 模擬下表的待實作合約。
+
+目前可呼叫的 starter 端點由 D 維護：
+
+| Method / path | Response | 使用方 |
+|---|---|---|
+| GET /health | `{"status":"ok"}` | Compose 健康檢查 |
+| GET /api/v1/demo/status | `{"data":{"is_mock":true},"revision":1}` | 前端示範身分標示 |
+| GET /api/v1/dashboard | `fixtures/demo.json` 與其 revision，以共用 envelope 回傳 | 工作區唯讀示範畫面 |
+
+實際路由的 OpenAPI 由 FastAPI 在 `/openapi.json` 產生，也可用 `make openapi` 匯出。新增使用者資料端點前，先接上伺服器端 session 和使用者隔離。
 
 | Owner | Method / path | Request | Response data |
 |---|---|---|---|

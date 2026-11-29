@@ -1,0 +1,22 @@
+name: Starter checks
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  starter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d --wait
+      - run: make test
+      - run: curl --fail --silent http://127.0.0.1:15173/api/v1/demo/status
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down
