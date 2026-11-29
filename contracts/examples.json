@@ -1,0 +1,63 @@
+{
+  "obligations_response": {
+    "data": [
+      {
+        "id": "tuition",
+        "currency": "USD",
+        "gross_amount": "16830",
+        "net_amount": "16330",
+        "due_date": "2027-07-15",
+        "latest_send_date": "2027-07-08",
+        "status": "funding_pending"
+      }
+    ],
+    "revision": 1
+  },
+  "error_response": {
+    "error": {
+      "code": "STALE_REVISION",
+      "message": "Refresh plan before confirmation"
+    }
+  },
+  "replan_request": {
+    "event_id": "demo-new-award",
+    "type": "document_confirmed",
+    "expected_revision": 2
+  },
+  "replan_response": {
+    "data": {
+      "run_id": "run-demo",
+      "status": "completed",
+      "changed_fields": [
+        "net_amount",
+        "fx_plan"
+      ],
+      "plans": [
+        {
+          "currency": "USD",
+          "required_amount": "13330",
+          "steps": [
+            {
+              "date": "2027-07-07",
+              "amount": "9330",
+              "reason": "tuition"
+            },
+            {
+              "date": "2027-08-06",
+              "amount": "4000",
+              "reason": "housing"
+            }
+          ]
+        }
+      ],
+      "notifications": [
+        {
+          "type": "document_confirmed",
+          "old_summary": "Tuition USD 16330",
+          "new_summary": "Tuition USD 14330"
+        }
+      ]
+    },
+    "revision": 2
+  }
+}

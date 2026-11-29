@@ -1,0 +1,38 @@
+# API Contract v0.1
+共用前綴 `/api/v1`。成功回 `{ "data": ..., "revision": 1 }`；失敗回 `{ "error": {"code":"...","message":"..."} }`。HTTP 400/401/403/404/409/422/503；409 表示 revision 衝突。欄位型別見 DATA.md，金額一律字串。以下是待實作合約，尚非可呼叫 API。每組先用 fixtures 模擬 response。
+
+| Owner | Method / path | Request | Response data |
+|---|---|---|---|
+| A | POST /documents/import | multipart files[] | extraction_id, proposed_obligations[], deductions[], incomes[], excluded[], evidence[] |
+| A | POST /documents/{id}/confirm | edited extraction, expected_revision | obligations[], deductions[], incomes[], event_id |
+| A | GET /obligations | — | obligations[] 含 net_amount/latest_send_date |
+| A | GET /incomes | — | incomes[] |
+| A | PATCH /obligations/{id}/status | status, expected_revision | obligation |
+| B | GET /accounts | — | accounts[] |
+| B | POST /accounts | bank_code,type,currency,balance,available_amount | account |
+| B | PATCH /accounts/{id} | editable fields | account |
+| B | DELETE /accounts/{id} | — | removed |
+| B | POST /connections/mock | bank_code,consent | connection,accounts[] |
+| B | DELETE /connections/{id} | — | revoked |
+| B | GET /funding/summary | — | balances_by_currency,credit_limits |
+| B | POST /funding/allocate | obligations[],accounts[],revision | allocations[],gaps[] |
+| B | GET /cashflow | — | months[], gaps[] |
+| B | GET /obligations/{id}/options | — | eligible_options[],ineligible_options[] |
+| C | GET /fx/rates | currency | rates[] |
+| C | GET /fx/plans | — | plans[] |
+| C | POST /agent/replan | event_id,type,expected_revision | run_id,status,changed_fields,plans[],notifications[] |
+| C | GET /notifications | — | notifications[] |
+| C | POST /demo/fx-event | currency,ask | event_id,revision |
+| D | GET /session | — | customer_status,is_mock |
+| D | POST /demo/link-huanan | consent | customer_status,is_mock |
+| D | GET /huanan/quotes/{obligation_id} | — | quote,eligibility,baseline_delta,valid_until |
+| D | POST /huanan/drafts | obligation_id,option_id,expected_revision | draft,requires_extra_confirmation |
+| D | POST /huanan/drafts/{id}/confirm | reviewed,extra_confirmed,idempotency_key,expected_revision | transaction,status,is_mock |
+| D | GET /huanan/transactions | — | transactions[] (P1 sync) |
+
+## Service contracts（同一 backend 內 Python 函式，不必 HTTP 自呼叫）
+A `get_obligations(user_id)` / `get_incomes(user_id)`；B `allocate_funds(obligations,accounts,rates)` / `compare_options(obligation,accounts,rates,offers=None)` / `calculate_cashflow(snapshot,fx_ranges)`；C `get_rates(currencies)` / `build_fx_plan(snapshot,risk_profile)` / `replan(user_id,event)`；D `get_quote(obligation,snapshot)` / `create_draft(user_id,option_id,revision)`。
+所有 service 回傳結構化結果或 domain error；A/B 更新後觸發 C；C 取得 D quote 後加入 baseline 比較，不因華南而置頂。H1 差額基準為未套華南專屬優惠的最便宜可行方案，若無可行方案顯示 N/A。C 可將只讀工具及計算工具包裝成 Bedrock tool calling；確認交易不暴露給 LLM。
+
+## 共同例子
+`fixtures/demo.json` 為完整小型情境；`contracts/examples.json` 為 response 形狀。規格有變更先 PR 修改文件與 fixture，再通知依賴方。

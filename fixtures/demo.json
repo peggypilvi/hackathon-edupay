@@ -1,0 +1,101 @@
+{
+  "is_mock": true,
+  "revision": 1,
+  "user": {
+    "id": "demo-user",
+    "customer_status": "guest"
+  },
+  "obligations": [
+    {
+      "id": "tuition",
+      "name": "學費",
+      "payee": "虛構大學",
+      "currency": "USD",
+      "gross_amount": "16830",
+      "due_date": "2027-07-15",
+      "allowed_methods": [
+        "wire",
+        "card",
+        "ach"
+      ],
+      "reference_no": "DEMO-01",
+      "source_document_ids": [
+        "bill"
+      ],
+      "status": "funding_pending"
+    },
+    {
+      "id": "housing",
+      "name": "住宿",
+      "currency": "USD",
+      "gross_amount": "4000",
+      "due_date": "2027-08-15",
+      "allowed_methods": [
+        "wire"
+      ],
+      "status": "funding_pending"
+    }
+  ],
+  "deductions": [
+    {
+      "id": "deposit",
+      "obligation_id": "tuition",
+      "currency": "USD",
+      "amount": "500",
+      "effective_status": "confirmed"
+    }
+  ],
+  "new_document_event": {
+    "event_id": "demo-new-award",
+    "type": "document_confirmed",
+    "deduction": {
+      "id": "award",
+      "obligation_id": "tuition",
+      "currency": "USD",
+      "amount": "2000",
+      "effective_status": "confirmed"
+    }
+  },
+  "accounts": [
+    {
+      "id": "a1",
+      "bank_code": "BANK_A",
+      "type": "deposit",
+      "currency": "TWD",
+      "balance": "500000",
+      "available_amount": "500000",
+      "source": "manual"
+    },
+    {
+      "id": "a2",
+      "bank_code": "BANK_B",
+      "type": "deposit",
+      "currency": "USD",
+      "balance": "5000",
+      "available_amount": "5000",
+      "source": "mock"
+    }
+  ],
+  "rates": [
+    {
+      "currency": "USD",
+      "bid": "31.8",
+      "ask": "32.0",
+      "provider": "fixture",
+      "as_of": "2026-12-02T10:00:00+08:00",
+      "is_mock": true
+    }
+  ],
+  "fx_event": {
+    "event_id": "demo-fx-2",
+    "type": "fx_changed",
+    "currency": "USD",
+    "ask": "31.7"
+  },
+  "payment_rules": {
+    "wire_business_days": 5,
+    "card_merchant_fee_rate": "0.0285",
+    "ach_eligible": false
+  },
+  "notes": "Synthetic mini scenario; not original files 01–06. No real bank or university."
+}
