@@ -22,3 +22,7 @@
 - 相容性與遷移。說明舊客戶端／資料、revision、事件和 fixture 如何處理。
 - 驗證方式。列出預期差異、正常與失敗案例、需要同步更新的文件與測試。
 - 審查結果。記錄確認的 owner 與對應 PR。
+
+## D｜模擬 Session 接線
+
+沿用 `GET /api/v1/session`、`POST /api/v1/demo/link-huanan` 及現有 `users` 表。首次讀取時建立獨立的模擬身分，後續以 HttpOnly cookie 對應伺服器儲存的身分。A、B、C 日後可共用 session lookup，且可繼續使用現有 fixture 開發。此接線沿用既有回應欄位，無 schema migration 或金融規則變更。整合前測試未授權、不同瀏覽器隔離與重複連結。

@@ -11,10 +11,12 @@ huanan 模組、users/bank_offers/transactions；共用 UI/DB/registry、部署�
 ## 開發 Checklist
 
 - [x] 建立前後端、Compose、`users` migration、共用 UI 和唯讀示範 API。
-- [ ] 接上伺服器端 session、模擬華南連結及使用者隔離驗證。
+- [x] 接上伺服器端模擬 session、華南連結及使用者隔離測試。
 - [ ] H1 提供結構化模擬優惠，使用 B 成本引擎驗證資格、期限及非最低成本報價。
 - [ ] H2 實作草稿與人工確認，驗證過期報價／revision、未確認、餘額不足及防重送。
 - [ ] 跑 A–D 整合 Demo 與 GitHub Actions，記錄測試結果及待整合項目。
 - [ ] P0 通過後再評估 H3 交易同步與 H4 虛擬資金專區。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、B `options`、C `replan` 注入相依資料，以 D `session`、`quote`、`draft`、`confirm_stale` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的共用骨架及 H1–H4。
+
+目前個人工作分支為 `Annie`。Session API 已接線，華南頁面仍待串接。

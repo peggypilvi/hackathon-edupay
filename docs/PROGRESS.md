@@ -4,7 +4,7 @@
 
 | 功能 | Owner | 實作狀態 | Mock 狀態 | API 完成度 | 待整合 |
 |---|---|---|---|---|---|
-| 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status` 可用 | Session、模組 router |
+| 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI 與其他模組接 session |
 | F1 文件匯入與確認 | A | 待做 | 離線抽取與確認案例 | 契約 | 上傳、人工確認、事件給 C |
 | F2 繳款總覽 | A | 頁面骨架 | Dashboard 與離線款項 | 義務 API 為契約 | 接 A 淨額及 B 到帳日 |
 | F3 跨行資金 | B | 頁面骨架 | Dashboard 與離線帳戶 | 契約 | 授權、撤銷及 session |
