@@ -18,3 +18,12 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
 - [ ] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、C `rates`、D `quote` 模擬輸入，再用 B `allocation`、`options`、`option_missing` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的 F3–F5。
+
+## 進度紀錄
+
+- 2026-11-29 計算引擎（純函式，`peggy` 分支，尚未開 PR）
+  - `funding/allocation.py`：`allocate_funds`、`summarize_funding`。信用卡、撤銷授權、未選用帳戶不分配；同一筆外幣不重複使用。
+  - `optimizer/costs.py`：`compare_options`。電匯、信用卡、第三方（模擬）、ACH；不可行附原因；依台幣總成本排名，`offers` 參數讓 D 帶優惠且不置頂。費率在 `optimizer/fees.py`，目前是模擬值。
+  - `funding/cashflow.py`：`calculate_cashflow`。12 個月、匯率區間、信用卡次月還款、換匯步驟、未確認收入另列情境。
+  - 驗證：`cd backend && python -m pytest ../tests/unit/test_b_engine.py`，22 項通過（全部 27 項通過）；`make test-mocks` 通過。
+  - 未做：持有成本與延後扣款利息（P1）、帳戶 CRUD／Mock 連結 API、DB 表、前端畫面、正式費率表。
