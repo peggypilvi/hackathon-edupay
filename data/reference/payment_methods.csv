@@ -1,0 +1,6 @@
+method,provider,fee_pct,fee_min_twd,fee_max_twd,telegraph_fee_twd,intermediary_fee_usd,fx_rate_basis,arrival_days,source_url,checked_on
+wire_transfer,華南銀行,,,,,,牌告即期賣出,,,
+wire_transfer,臺灣銀行,,,,,,牌告即期賣出,,,
+credit_card,（各發卡行）,,,,,,發卡組織匯率,,,
+third_party,Wise,,,,,,,,https://wise.com/tw/pricing/,
+third_party,Flywire,,,,,,,,,

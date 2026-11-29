@@ -1,0 +1,106 @@
+OK   google twd_rate: 100 items
+OK   google fed: 85 items
+OK   google cbc: 24 items
+OK   google usd: 74 items
+OK   google jpy: 100 items
+OK   google eur: 44 items
+OK   gdelt twd_en 202401: 250 articles
+OK   gdelt twd_en 202402: 250 articles
+OK   gdelt twd_en 202404: 250 articles
+OK   gdelt twd_en 202408: 250 articles
+OK   gdelt twd_en 202411: 250 articles
+OK   gdelt twd_en 202412: 250 articles
+OK   gdelt twd_en 202501: 250 articles
+OK   gdelt twd_en 202503: 250 articles
+OK   gdelt twd_en 202504: 250 articles
+FAIL gdelt twd_en 202506: rate limited
+FAIL gdelt twd_en 202509: rate limited
+OK   gdelt twd_en 202512: 250 articles
+FAIL gdelt twd_en 202604: rate limited
+OK   gdelt twd_en 202605: 250 articles
+FAIL gdelt twd_en 202607: rate limited
+OK   gdelt twd_en 202609: 250 articles
+OK   gdelt twd_zh 202402: -1 articles
+OK   gdelt twd_zh 202403: -1 articles
+FAIL gdelt twd_zh 202404: rate limited
+OK   gdelt twd_zh 202405: -1 articles
+OK   gdelt twd_zh 202406: -1 articles
+OK   gdelt twd_zh 202407: -1 articles
+OK   gdelt twd_zh 202408: -1 articles
+OK   gdelt twd_zh 202409: -1 articles
+OK   gdelt twd_zh 202410: -1 articles
+OK   gdelt twd_zh 202411: -1 articles
+OK   gdelt twd_zh 202412: -1 articles
+OK   gdelt twd_zh 202501: -1 articles
+OK   gdelt twd_zh 202502: -1 articles
+OK   gdelt twd_zh 202503: -1 articles
+FAIL gdelt twd_zh 202504: <urlopen error _ssl.c:994: The handshake operation timed out>
+OK   gdelt twd_zh 202505: -1 articles
+OK   gdelt twd_zh 202506: -1 articles
+FAIL gdelt twd_zh 202507: rate limited
+OK   gdelt twd_zh 202508: -1 articles
+OK   gdelt twd_zh 202509: -1 articles
+FAIL gdelt twd_zh 202510: rate limited
+OK   gdelt twd_zh 202511: -1 articles
+FAIL gdelt twd_zh 202512: rate limited
+OK   gdelt twd_zh 202601: -1 articles
+FAIL gdelt twd_zh 202602: The read operation timed out
+OK   gdelt twd_zh 202603: -1 articles
+FAIL gdelt twd_zh 202604: rate limited
+OK   gdelt twd_zh 202605: -1 articles
+FAIL gdelt twd_zh 202606: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt twd_zh 202607: rate limited
+OK   gdelt twd_zh 202608: -1 articles
+OK   gdelt twd_zh 202609: -1 articles
+FAIL gdelt twd_zh 202610: <urlopen error _ssl.c:994: The handshake operation timed out>
+OK   gdelt twd_zh 202611: -1 articles
+FAIL gdelt fed_rate 202401: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt fed_rate 202402: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt fed_rate 202403: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt fed_rate 202404: <urlopen error _ssl.c:994: The handshake operation timed out>
+OK   gdelt fed_rate 202405: 250 articles
+OK   gdelt fed_rate 202406: 250 articles
+FAIL gdelt fed_rate 202407: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt fed_rate 202408: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt fed_rate 202409: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt fed_rate 202410: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt fed_rate 202411: The read operation timed out
+OK   gdelt fed_rate 202412: 250 articles
+OK   gdelt fed_rate 202501: 250 articles
+OK   gdelt fed_rate 202502: 250 articles
+OK   gdelt fed_rate 202503: 250 articles
+OK   gdelt fed_rate 202504: 250 articles
+FAIL gdelt fed_rate 202505: rate limited
+FAIL gdelt fed_rate 202506: rate limited
+OK   gdelt fed_rate 202507: 250 articles
+OK   gdelt fed_rate 202508: 250 articles
+OK   gdelt fed_rate 202509: 250 articles
+OK   gdelt fed_rate 202510: 250 articles
+OK   gdelt fed_rate 202511: 250 articles
+OK   gdelt fed_rate 202512: 250 articles
+OK   gdelt fed_rate 202601: 250 articles
+OK   gdelt fed_rate 202602: 250 articles
+FAIL gdelt fed_rate 202603: rate limited
+OK   gdelt fed_rate 202604: 250 articles
+OK   gdelt fed_rate 202605: 250 articles
+OK   gdelt fed_rate 202606: 250 articles
+OK   gdelt fed_rate 202607: 250 articles
+OK   gdelt fed_rate 202608: 250 articles
+OK   gdelt fed_rate 202609: 250 articles
+FAIL gdelt fed_rate 202610: rate limited
+FAIL gdelt fed_rate 202611: rate limited
+OK   gdelt usd_dollar 202401: 250 articles
+OK   gdelt usd_dollar 202402: 250 articles
+OK   gdelt usd_dollar 202403: 250 articles
+OK   gdelt usd_dollar 202404: 250 articles
+OK   gdelt usd_dollar 202405: 250 articles
+OK   gdelt usd_dollar 202406: 250 articles
+OK   gdelt usd_dollar 202407: 250 articles
+OK   gdelt usd_dollar 202408: 250 articles
+FAIL gdelt usd_dollar 202409: rate limited
+OK   gdelt usd_dollar 202410: 250 articles
+OK   gdelt usd_dollar 202411: 250 articles
+FAIL gdelt usd_dollar 202412: rate limited
+OK   gdelt usd_dollar 202501: 250 articles
+FAIL gdelt usd_dollar 202502: rate limited
+OK   gdelt usd_dollar 202503: 250 articles

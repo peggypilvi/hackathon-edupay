@@ -1,0 +1,149 @@
+OK   google twd_rate: 92 items
+OK   google fed: 84 items
+OK   google cbc: 100 items
+OK   google usd: 100 items
+OK   google jpy: 66 items
+OK   google eur: 42 items
+OK   tone twd_en
+OK   tone twd_zh
+OK   tone fed_rate
+OK   tone usd_dollar
+FAIL gdelt twd_en 202401: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt twd_en 202402: rate limited
+OK   gdelt twd_en 202403: 250 articles
+FAIL gdelt twd_en 202404: rate limited
+OK   gdelt twd_en 202405: 250 articles
+OK   gdelt twd_en 202407: 250 articles
+FAIL gdelt twd_en 202408: rate limited
+OK   gdelt twd_en 202409: 250 articles
+OK   gdelt twd_en 202410: 250 articles
+FAIL gdelt twd_en 202411: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt twd_en 202412: <urlopen error timed out>
+FAIL gdelt twd_en 202501: <urlopen error _ssl.c:994: The handshake operation timed out>
+OK   gdelt twd_en 202502: 250 articles
+FAIL gdelt twd_en 202503: <urlopen error _ssl.c:994: The handshake operation timed out>
+FAIL gdelt twd_en 202504: <urlopen error _ssl.c:994: The handshake operation timed out>
+OK   gdelt twd_en 202505: 250 articles
+FAIL gdelt twd_en 202506: The read operation timed out
+OK   gdelt twd_en 202507: 250 articles
+OK   gdelt twd_en 202508: 250 articles
+FAIL gdelt twd_en 202509: <urlopen error _ssl.c:994: The handshake operation timed out>
+OK   gdelt twd_en 202510: 250 articles
+OK   gdelt twd_en 202511: 250 articles
+FAIL gdelt twd_en 202512: rate limited
+OK   gdelt twd_en 202601: 250 articles
+OK   gdelt twd_en 202602: 250 articles
+OK   gdelt twd_en 202603: 250 articles
+FAIL gdelt twd_en 202604: <urlopen error timed out>
+FAIL gdelt twd_en 202605: rate limited
+OK   gdelt twd_en 202606: 250 articles
+FAIL gdelt twd_en 202607: rate limited
+OK   gdelt twd_en 202608: 250 articles
+FAIL gdelt twd_en 202609: rate limited
+OK   gdelt twd_en 202610: 241 articles
+OK   gdelt twd_en 202611: 158 articles
+OK   gdelt twd_zh 202401: -1 articles
+FAIL gdelt twd_zh 202402: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202403: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202404: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202405: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202406: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202407: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202408: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202409: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202410: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202411: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202412: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202501: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202502: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202503: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202504: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202505: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202506: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202507: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202508: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202509: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202510: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202511: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202512: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202601: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202602: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202603: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202604: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202605: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202606: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202607: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202608: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202609: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202610: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt twd_zh 202611: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202401: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202402: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202403: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202404: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202405: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202406: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202407: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202408: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202409: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202410: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202411: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202412: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202501: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202502: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202503: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202504: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202505: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202506: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202507: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202508: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202509: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202510: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202511: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202512: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202601: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202602: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202603: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202604: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202605: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202606: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202607: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202608: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202609: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202610: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt fed_rate 202611: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202401: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202402: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202403: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202404: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202405: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202406: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202407: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202408: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202409: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202410: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202411: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202412: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202501: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202502: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202503: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202504: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202505: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202506: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202507: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202508: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202509: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202510: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202511: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202512: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202601: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202602: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202603: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202604: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202605: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202606: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202607: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202608: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202609: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202610: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+FAIL gdelt usd_dollar 202611: <urlopen error [Errno 8] nodename nor servname provided, or not known>
