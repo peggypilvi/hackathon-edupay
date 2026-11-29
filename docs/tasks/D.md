@@ -7,3 +7,14 @@ Owner: D · branch `feat/huanan-integration` · H1 H2；H3 H4 P1
 4. 共用 UI、session demo、合併 PR、整合測試及部署；確保沒有 secrets、mock 明示、Demo 可重置。
 ## 交付
 huanan 模組、users/bank_offers/transactions；共用 UI/DB/registry、部署指引。P1 H3 以參考編號/金額/幣別比對，未確認不標收到；H4 虛擬分區，不強制轉入資金。P2 自動換匯需正式授權及法遵，不實作。時間不足先取消 H3/H4 及 Landing 美化。
+
+## 開發 Checklist
+
+- [x] 建立前後端、Compose、`users` migration、共用 UI 和唯讀示範 API。
+- [ ] 接上伺服器端 session、模擬華南連結及使用者隔離驗證。
+- [ ] H1 提供結構化模擬優惠，使用 B 成本引擎驗證資格、期限及非最低成本報價。
+- [ ] H2 實作草稿與人工確認，驗證過期報價／revision、未確認、餘額不足及防重送。
+- [ ] 跑 A–D 整合 Demo 與 GitHub Actions，記錄測試結果及待整合項目。
+- [ ] P0 通過後再評估 H3 交易同步與 H4 虛擬資金專區。
+
+先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、B `options`、C `replan` 注入相依資料，以 D `session`、`quote`、`draft`、`confirm_stale` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的共用骨架及 H1–H4。

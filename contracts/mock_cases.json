@@ -1,0 +1,24 @@
+{
+  "A": {
+    "document_import": ["POST", "/documents/import", 200, {"data": {"extraction_id": "award-review", "proposed_obligations": [], "deductions": [{"id": "award", "obligation_id": "tuition", "amount": "2000", "currency": "USD", "effective_status": "pending_review"}], "incomes": [], "excluded": [], "evidence": []}, "revision": 1}],
+    "obligations": ["GET", "/obligations", 200, {"example": "obligations_response"}],
+    "confirm_stale": ["POST", "/documents/award-review/confirm", 409, {"example": "error_response"}]
+  },
+  "B": {
+    "accounts": ["GET", "/accounts", 200, {"fixture_key": "accounts"}],
+    "allocation": ["POST", "/funding/allocate", 200, {"data": {"allocations": [{"obligation_id": "tuition", "account_id": "a2", "currency": "USD", "amount": "5000", "plan_revision": 1}], "gaps": [{"obligation_id": "tuition", "currency": "USD", "amount": "11330"}, {"obligation_id": "housing", "currency": "USD", "amount": "4000"}]}, "revision": 1}],
+    "options": ["GET", "/obligations/tuition/options", 200, {"data": {"eligible_options": [], "ineligible_options": [{"id": "demo-ach", "obligation_id": "tuition", "method": "ach", "provider": "Mock ACH", "eligible": false, "reason": "US bank account required", "revision": 1}]}, "revision": 1}],
+    "option_missing": ["GET", "/obligations/missing/options", 404, {"error": {"code": "NOT_FOUND", "message": "Obligation not found"}}]
+  },
+  "C": {
+    "rates": ["GET", "/fx/rates", 200, {"fixture_key": "rates"}],
+    "replan": ["POST", "/agent/replan", 200, {"example": "replan_response"}],
+    "replan_stale": ["POST", "/agent/replan", 409, {"example": "error_response"}]
+  },
+  "D": {
+    "session": ["GET", "/session", 200, {"data": {"customer_status": "guest", "is_mock": true}, "revision": 1}],
+    "quote": ["GET", "/huanan/quotes/tuition", 200, {"data": {"quote": {"is_mock": true, "obligation_id": "tuition", "currency": "USD", "valid_until": "2026-12-02T10:30:00+08:00"}, "eligibility": false, "baseline_delta": null, "valid_until": "2026-12-02T10:30:00+08:00"}, "revision": 1}],
+    "draft": ["POST", "/huanan/drafts", 200, {"data": {"draft": {"id": "demo-draft", "obligation_id": "tuition", "option_id": "demo-huanan-wire", "plan_revision": 1, "kind": "wire", "amount": "16330", "currency": "USD", "status": "draft", "is_mock": true}, "requires_extra_confirmation": true}, "revision": 1}],
+    "confirm_stale": ["POST", "/huanan/drafts/demo-draft/confirm", 409, {"example": "error_response"}]
+  }
+}

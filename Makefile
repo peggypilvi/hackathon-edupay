@@ -1,4 +1,4 @@
-.PHONY: up down test openapi
+.PHONY: up down test test-mocks openapi
 up:
 	docker compose up --build
 
@@ -11,3 +11,6 @@ test:
 
 openapi:
 	docker compose run --rm --no-deps -T api python -c 'import json; from app.main import app; print(json.dumps(app.openapi(), ensure_ascii=False, indent=2))'
+
+test-mocks:
+	PYTHONPATH=backend python3 -m unittest discover -s tests/contract -p test_mock_cases.py

@@ -7,3 +7,13 @@ Owner: C · branch `feat/fx-agent` · F6 F7
 4. 通知顯示變化、舊/新計畫、建議行動；換匯圖及策略 UI。事件可重試、去重，拒絕過期 revision。
 ## 交付
 fx/agent 模組、exchange_rates/fx_plans/notifications/agent_runs；至少兩種事件端到端驗收。P1 回測（無未來資料洩漏、三基準同一安全日、報平均與最差值）、新聞事件解釋（不讓 LLM 任意調整數值）、更多通知觸發。不得把交易 confirm 當 Agent tool。
+
+## 開發 Checklist
+
+- [ ] F6 實作可替換匯率 provider，測試缺資料時明確回傳 fixture 來源與 as_of。
+- [ ] F6 使用 B 的缺口與可行方案期限，驗證各風險偏好的換匯步驟總額、最晚日期及資金不足的告警。
+- [ ] F7 串接文件、帳戶與匯率事件，注入 A/B/D 服務，驗證去重、 stale revision 及重試。
+- [ ] F7 顯示通知中的舊值、新值及建議行動，完成換匯與通知畫面的正常、空白與失敗狀態。
+- [ ] 驗證文件補助及匯率變動兩種端到端情境。
+
+先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、B `allocation`／`options` 與 D `quote` 開發，再用 C `rates`、`replan`、`replan_stale` 跑接收端。B 持有資金缺口及成本公式；C 使用結果並回傳換匯步驟給 B。逐項更新 [進度](../PROGRESS.md) 的 F6、F7。

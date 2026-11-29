@@ -6,7 +6,7 @@
 | C | feat/fx-agent | backend/app/modules/fx,agent；frontend/src/features/fx,agent |
 | D | feat/huanan-integration | backend/app/modules/huanan；frontend/src/features/huanan；共用架構 |
 
-D 開始時先提交可跑空 app、依賴鎖定、router registry、DB baseline、共用 UI、環境設定及啟動 README；所有人從 develop 最新版建立分支。D 未完成前可用獨立 fixtures 寫純函式／規格測試，不需等待。
+D 維護可啟動的共用骨架。成員從團隊確認的整合分支開始，透過 [離線 Mock](../contracts/README.md) 測試相依服務，並更新 [進度表](PROGRESS.md)。首次 clone 或整合分支尚未建立時，按 [README](../README.md) 選擇基準。
 
 ```sh
 git switch develop
