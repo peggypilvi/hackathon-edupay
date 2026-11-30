@@ -4,7 +4,7 @@
 
 | 功能 | Owner | 實作狀態 | Mock 狀態 | API 完成度 | 待整合 |
 |---|---|---|---|---|---|
-| 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status` 可用 | Session、模組 router |
+| 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI 與其他模組接 session |
 | F1 文件匯入與確認 | A | 開發中 | 假 Bedrock client 已測；未做線上模型呼叫 | import/confirm API 已實作；需 D session | 核准 model/region、C 事件消費與正式文件驗收 |
 | F2 繳款總覽 | A | 開發中 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；需 D session | 接 B 到帳日與整合驗收 |
 | F3 跨行資金 | B | 開發中：DB 表、帳戶 CRUD、Mock 連結／撤銷、資金總覽 API 已實作 | 合成 Mock 銀行 A/B | `/accounts`、`/connections/mock`、`DELETE /connections/{id}`、`/funding/summary` 可用；需 D session | D session 寫入 `request.state.user_id`；前端頁面 |
