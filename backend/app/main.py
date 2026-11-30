@@ -6,8 +6,10 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.config import FIXTURE_PATH
+from app.modules.huanan.session import router as huanan_session_router
 from app.modules.documents.router import router as documents_router
 from app.modules.payments.router import router as payments_router
+from app.modules.funding.router import router as funding_router
 from app.shared.contracts import DemoStatus, Envelope
 
 app = FastAPI(title="EduPay AI Starter", version="0.1.0")
@@ -63,6 +65,8 @@ def dashboard() -> Envelope[dict]:
     return Envelope(data=fixture, revision=fixture["revision"])
 
 
+router.include_router(huanan_session_router)
 app.include_router(router)
 app.include_router(documents_router)
 app.include_router(payments_router)
+app.include_router(funding_router)

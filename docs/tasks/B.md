@@ -18,3 +18,24 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
 - [ ] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、C `rates`、D `quote` 模擬輸入，再用 B `allocation`、`options`、`option_missing` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的 F3–F5。
+
+## 進度紀錄
+
+- 2026-11-29 計算引擎（純函式，`peggy` 分支，尚未開 PR）
+  - `funding/allocation.py`：`allocate_funds`、`summarize_funding`。信用卡、撤銷授權、未選用帳戶不分配；同一筆外幣不重複使用。
+  - `optimizer/costs.py`：`compare_options`。電匯、信用卡、第三方（模擬）、ACH；不可行附原因；依台幣總成本排名，`offers` 參數讓 D 帶優惠且不置頂。費率在 `optimizer/fees.py`，目前是模擬值。
+  - `funding/cashflow.py`：`calculate_cashflow`。12 個月、匯率區間、信用卡次月還款、換匯步驟、未確認收入另列情境。
+  - 驗證：`cd backend && python -m pytest ../tests/unit/test_b_engine.py`，22 項通過（全部 27 項通過）；`make test-mocks` 通過。
+  - 未做：持有成本與延後扣款利息（P1）、帳戶 CRUD／Mock 連結 API、DB 表、前端畫面、正式費率表。
+- 2026-11-30 F3 API 與 DB（`peggy` 分支）
+  - `funding/models.py`＋migration `0003_funding`：`bank_connections`、`financial_accounts`。
+  - `funding/router.py`、`service.py`：帳戶 CRUD（手動帳戶可改／刪，連結帳戶唯讀）、模擬連結（重複連結不重複建帳戶）、撤銷、資金總覽。
+  - `calculate_cashflow`：A 允許收入沒有日期，這類收入改列 `unscheduled_incomes`，不放進任何月份。
+  - 驗證：全部 34 項通過；Docker PostgreSQL `alembic upgrade head` 成功。
+  - 待整合：A 的 obligations 合進 main 後再做 `/funding/allocate`、`/cashflow`、`/obligations/{id}/options`；D session 接上 `request.state.user_id`；前端頁面。
+- 2026-11-30 合併 A（Tina）、D（Annie）到 `peggy`，接上計算 API
+  - migration 改為 `0003_funding`，接在 A 的 `0002_document_payment` 後（單一 head）。
+  - `POST /funding/allocate`、`GET /cashflow`、`GET /obligations/{id}/options`：款項與收入讀 A 的 `get_obligations`／`get_incomes`（排除 sent/received），帳戶讀 B 表；request 不接受 client 傳款項。
+  - 匯率與付款規則暫用 `fixtures/demo.json`（`funding.service.market_inputs`），C 的 `get_rates` 完成後替換。
+  - 驗證：全部 57 項通過；Docker PostgreSQL 0001→0002→0003 upgrade 成功。
+  - 仍待：D 的 cookie session 寫入 `request.state.user_id`（A、B API 都靠它）；前端頁面。
