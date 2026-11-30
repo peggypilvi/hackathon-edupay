@@ -7,6 +7,23 @@
 - Starter 的 dashboard 與 demo status 為唯讀合成資料。模組 endpoint 保留現行 API Contract，實際路由的 OpenAPI 由 FastAPI 產生。
 - 付款方案、通知與華南頁先保留導覽入口。文件抽取、金融計算、重規劃及模擬交易由各模組接續實作。
 
+## 提案：A 文件與繳費 vertical slice（待審查）
+
+- **變更與原因：** A 新增 PDF/JPEG/PNG 匯入與 manual JSON draft、修正/確認 API、付款 obligation/income/status 讀寫服務。無 Bedrock 設定時只建立待修正草稿，不宣稱完成 AI 抽取；上傳 bytes 不落盤。
+- **影響範圍：** A endpoints 為 `POST /documents/import`、`POST /documents/{id}/confirm`、`GET /obligations`、`GET /incomes`、`PATCH /obligations/{id}/status`。A migration 新增 `documents`、`document_extractions`、`payment_obligations`、`deductions`、`incomes`、revision 與事件 outbox tables。C 可從 A service 取待處理文件事件；B/C 讀取 A 的義務與收入 service。
+- **相容性與遷移：** 文件匯入只新增可選的 `manual` multipart 欄位及 extraction metadata；既有款項/金額格式不變。每個有效更新產生 `event_id` + per-user revision；重送同一確認以 extraction 狀態及 source identity 去重。API 需 D 的已驗證 session 提供 `request.state.user_id`。
+- **驗證方式：** 合成資料測試 PDF/格式拒絕、invalid extractor output、估價與帳單合併、重複匯入、stale revision、收入/抵扣分類、使用者隔離與事件重試；SQLite migration upgrade；前端 type-check/build。
+- **審查結果：** 待 D 與受影響的 B/C owner 審查；目前工作分支實作尚未整合。
+
+## 提案：A 使用 Bedrock Converse 抽取文件（待審查）
+
+- **變更與原因：** A 新增非 agent 的 Bedrock Converse adapter；由單一文件產生 `ImportDraft` JSON，仍由 Pydantic、使用者 review 和明確確認把關。未設定 `BEDROCK_MODEL_ID` 時沿用手動 review。
+- **影響範圍：** A 文件匯入流程；新增 boto3 runtime dependency，Compose 可選轉送 region、model ID 及 AWS credential environment variables。沒有新增 endpoint、資料表或 agent tool。
+- **安全與隱私：** 原始文件 bytes 會送至所選 Bedrock model/region，但不寫入應用程式儲存；使用真實文件前須確認帳戶、模型、區域和資料保留政策。模型沒有確認或交易權限。
+- **相容性與失敗處理：** 保持既有抽取 schema/API；無模型時需手動輸入，無效 JSON 標示需修正，provider/權限錯誤回傳 503。
+- **驗證方式：** 使用假 Converse client 測 PDF/JPEG/PNG request shape、JSON parsing、錯誤處理及 router review；Docker backend tests 和 frontend build。
+- **審查結果：** 待 D 確認 dependency/Compose 共用設定及允許的 Bedrock model/region；尚未用 AWS 憑證做線上呼叫。
+
 ## 待確認
 - Confirm allowed AWS services, Bedrock model/region, competition rules and whether bank sandbox exists.
 - Confirm deployment target and runtime dependency upgrade strategy.

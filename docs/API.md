@@ -1,5 +1,5 @@
 # API Contract v0.1
-共用前綴 `/api/v1`。成功回 `{ "data": ..., "revision": 1 }`；失敗回 `{ "error": {"code":"...","message":"..."} }`。HTTP 400/401/403/404/409/422/503；409 表示 revision 衝突。欄位型別見 DATA.md，金額一律字串。各模組先用 fixtures 模擬下表的待實作合約。
+共用前綴 `/api/v1`。成功回 `{ "data": ..., "revision": 1 }`；失敗回 `{ "error": {"code":"...","message":"..."} }`。HTTP 400/401/403/404/409/413/415/422/503；409 表示 revision 衝突。欄位型別見 DATA.md，金額一律字串。
 
 目前可呼叫的 starter 端點由 D 維護：
 
@@ -11,9 +11,17 @@
 
 實際路由的 OpenAPI 由 FastAPI 在 `/openapi.json` 產生，也可用 `make openapi` 匯出。新增使用者資料端點前，先接上伺服器端 session 和使用者隔離。
 
+A endpoints 已加入 FastAPI，但需經驗證的 session 將 UUID 寫入 server-side
+`request.state.user_id` 才能使用。匯入的 multipart 可含多個 `files`（PDF/JPEG/PNG）
+及可選 `manual` JSON 字串；單檔上限 15 MiB、單次 30 MiB、最多 10 個檔案。
+僅上傳檔案且沒有可用抽取器時回傳 `extraction_status: "needs_correction"`，不會捏造抽取結果；也可只提交 `manual` JSON 草稿。
+確認 request 帶 `expected_revision` 及修正後的 `proposed_obligations[]`、
+`deductions[]`、`incomes[]`、`excluded[]`、`evidence[]`；只有確認後才寫入
+obligations/deductions/incomes。文件與付款回應保留來源頁碼、原文片段；金額為十進位字串。
+
 | Owner | Method / path | Request | Response data |
 |---|---|---|---|
-| A | POST /documents/import | multipart files[] | extraction_id, proposed_obligations[], deductions[], incomes[], excluded[], evidence[] |
+| A | POST /documents/import | multipart files[]? and/or manual? | extraction_id, extraction_status, proposed_obligations[], deductions[], incomes[], excluded[], evidence[] |
 | A | POST /documents/{id}/confirm | edited extraction, expected_revision | obligations[], deductions[], incomes[], event_id |
 | A | GET /obligations | — | obligations[] 含 net_amount/latest_send_date |
 | A | GET /incomes | — | incomes[] |
@@ -40,8 +48,13 @@
 | D | POST /huanan/drafts/{id}/confirm | reviewed,extra_confirmed,idempotency_key,expected_revision | transaction,status,is_mock |
 | D | GET /huanan/transactions | — | transactions[] (P1 sync) |
 
+A status 值為 `funding_pending`、`funding_partial`、`ready`、`sent`、`received`；
+PATCH request 為 `{status, expected_revision}`。`sent` 不代表 `received`。
+收入的 `status` 為 `pending_review` 或 `confirmed`；只有明確確認的 deductions
+會影響 net amount，incomes 不會被當作抵扣。
+
 ## Service contracts（同一 backend 內 Python 函式，不必 HTTP 自呼叫）
-A `get_obligations(user_id)` / `get_incomes(user_id)`；B `allocate_funds(obligations,accounts,rates)` / `compare_options(obligation,accounts,rates,offers=None)` / `calculate_cashflow(snapshot,fx_ranges)`；C `get_rates(currencies)` / `build_fx_plan(snapshot,risk_profile)` / `replan(user_id,event)`；D `get_quote(obligation,snapshot)` / `create_draft(user_id,option_id,revision)`。
+A `get_obligations(user_id)` / `get_incomes(user_id)`，並以 `get_pending_document_events(user_id)` / `mark_document_event_processed(...)` 交接可重試事件；B `allocate_funds(obligations,accounts,rates)` / `compare_options(obligation,accounts,rates,offers=None)` / `calculate_cashflow(snapshot,fx_ranges)`；C `get_rates(currencies)` / `build_fx_plan(snapshot,risk_profile)` / `replan(user_id,event)`；D `get_quote(obligation,snapshot)` / `create_draft(user_id,option_id,revision)`。
 所有 service 回傳結構化結果或 domain error；A/B 更新後觸發 C；C 取得 D quote 後加入 baseline 比較，不因華南而置頂。H1 差額基準為未套華南專屬優惠的最便宜可行方案，若無可行方案顯示 N/A。C 可將只讀工具及計算工具包裝成 Bedrock tool calling；確認交易不暴露給 LLM。
 
 ## 共同例子

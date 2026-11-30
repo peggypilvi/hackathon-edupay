@@ -1,0 +1,56 @@
+{
+  "proposed_obligations": [
+    {
+      "id": "fd7b09c4-a94d-4c48-bc77-ddf4c2786a21",
+      "name": "Tuition",
+      "payee": "Synthetic University",
+      "currency": "USD",
+      "gross_amount": "16830",
+      "due_date": "2027-07-15",
+      "allowed_methods": ["wire"],
+      "reference_no": "DEMO-01",
+      "evidence": [
+        {
+          "page_number": 1,
+          "quote": "Synthetic tuition invoice: total due USD 16,830.",
+          "field_path": "gross_amount"
+        }
+      ]
+    }
+  ],
+  "deductions": [
+    {
+      "id": "42e5b7cd-ec72-4b29-90b5-5258405ad818",
+      "obligation_id": "fd7b09c4-a94d-4c48-bc77-ddf4c2786a21",
+      "amount": "500",
+      "currency": "USD",
+      "condition": "Deposit already paid",
+      "effective_status": "pending_review",
+      "evidence": [
+        {
+          "page_number": 1,
+          "quote": "Deposit received: USD 500.",
+          "field_path": "deductions.deposit"
+        }
+      ]
+    },
+    {
+      "id": "2f7e323e-8052-43fc-9d6f-21eb85d6b620",
+      "obligation_id": "fd7b09c4-a94d-4c48-bc77-ddf4c2786a21",
+      "amount": "2000",
+      "currency": "USD",
+      "condition": "Award application pending",
+      "effective_status": "pending_review",
+      "evidence": [
+        {
+          "page_number": 1,
+          "quote": "Potential award: USD 2,000, subject to approval.",
+          "field_path": "deductions.award"
+        }
+      ]
+    }
+  ],
+  "incomes": [],
+  "excluded": [],
+  "evidence": []
+}

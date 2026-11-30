@@ -6,6 +6,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.config import FIXTURE_PATH
+from app.modules.documents.router import router as documents_router
+from app.modules.payments.router import router as payments_router
 from app.shared.contracts import DemoStatus, Envelope
 
 app = FastAPI(title="EduPay AI Starter", version="0.1.0")
@@ -14,11 +16,24 @@ router = APIRouter(prefix="/api/v1")
 
 @app.exception_handler(HTTPException)
 async def handle_http_error(request: Request, error: HTTPException):
+    detail = error.detail
+    if isinstance(detail, dict) and {"code", "message"} <= detail.keys():
+        code = detail["code"]
+        message = detail["message"]
+    else:
+        code = {
+            400: "BAD_REQUEST",
+            401: "AUTHENTICATION_REQUIRED",
+            404: "NOT_FOUND",
+            405: "METHOD_NOT_ALLOWED",
+            409: "STALE_REVISION",
+            413: "PAYLOAD_TOO_LARGE",
+            415: "UNSUPPORTED_MEDIA_TYPE",
+        }.get(error.status_code, "HTTP_ERROR")
+        message = detail
     return JSONResponse(
         status_code=error.status_code,
-        content={"error": {"code": {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(
-            error.status_code, "HTTP_ERROR"
-        ), "message": error.detail}},
+        content={"error": {"code": code, "message": message}},
         headers=error.headers,
     )
 
@@ -48,5 +63,6 @@ def dashboard() -> Envelope[dict]:
     return Envelope(data=fixture, revision=fixture["revision"])
 
 
-# Add owner routers here once their authenticated service contracts are ready.
 app.include_router(router)
+app.include_router(documents_router)
+app.include_router(payments_router)

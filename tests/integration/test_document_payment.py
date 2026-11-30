@@ -1,0 +1,421 @@
+import json
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.core.database import Base, database_session
+from app.main import app
+from app.modules.documents import router as documents_router
+from app.modules.documents.auth import require_user_id
+from app.modules.documents.extractor import (
+    DocumentExtractionOutputError,
+    DocumentExtractionProviderError,
+)
+from app.modules.documents.models import (
+    Deduction,
+    Document,
+    Income,
+    PaymentObligation,
+)
+from app.modules.documents.service import (
+    get_pending_document_events,
+    mark_document_event_processed,
+)
+from app.shared.models import User
+
+
+@pytest.fixture
+def api():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    user_id = uuid4()
+    with Session(engine) as session:
+        session.add(User(id=user_id, customer_status="guest", is_mock=True))
+        session.commit()
+
+    def override_session():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[require_user_id] = lambda: user_id
+    app.dependency_overrides[database_session] = override_session
+    with TestClient(app) as client:
+        yield client, engine, user_id
+    app.dependency_overrides.clear()
+    if hasattr(app.state, "document_extractor"):
+        del app.state.document_extractor
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+def _manual_import(client):
+    obligation_id = uuid4()
+    form = {
+        "proposed_obligations": [
+            {
+                "id": str(obligation_id),
+                "name": "Tuition",
+                "payee": "Synthetic University",
+                "currency": "USD",
+                "gross_amount": "16830",
+                "due_date": "2027-07-15",
+                "allowed_methods": ["wire"],
+            }
+        ],
+        "deductions": [
+            {
+                "id": str(uuid4()),
+                "obligation_id": str(obligation_id),
+                "amount": "500",
+                "currency": "USD",
+                "effective_status": "pending_review",
+            },
+            {
+                "id": str(uuid4()),
+                "obligation_id": str(obligation_id),
+                "amount": "2000",
+                "currency": "USD",
+                "effective_status": "pending_review",
+            },
+        ],
+        "incomes": [
+            {
+                "name": "Scholarship income",
+                "currency": "TWD",
+                "amount": "10000",
+                "expected_date": "2027-06-01",
+                "status": "confirmed",
+            }
+        ],
+    }
+    return client.post(
+        "/api/v1/documents/import",
+        files={"files": ("synthetic-bill.pdf", b"%PDF-1.7 synthetic", "application/pdf")},
+        data={"manual": json.dumps(form)},
+    )
+
+
+def _confirm(client, response, *, confirm_award=False):
+    imported = response.json()["data"]
+    deductions = imported["deductions"]
+    if deductions:
+        deductions[0]["effective_status"] = "confirmed"
+    if confirm_award and len(deductions) > 1:
+        deductions[1]["effective_status"] = "confirmed"
+    incomes = imported["incomes"]
+    for income in incomes:
+        income["status"] = "confirmed"
+    body = {
+        "expected_revision": response.json()["revision"],
+        "proposed_obligations": imported["proposed_obligations"],
+        "deductions": deductions,
+        "incomes": incomes,
+        "excluded": imported["excluded"],
+        "evidence": imported["evidence"],
+    }
+    return client.post(
+        f"/api/v1/documents/{imported['extraction_id']}/confirm",
+        json=body,
+    )
+
+
+def test_confirmed_deductions_net_income_and_duplicate_upload(api):
+    client, engine, user_id = api
+    first_import = _manual_import(client)
+    assert first_import.status_code == 200
+    first_confirmation = _confirm(client, first_import)
+    assert first_confirmation.status_code == 200
+    first_result = first_confirmation.json()["data"]
+    assert first_result["event_id"]
+    with Session(engine) as session:
+        pending_events = get_pending_document_events(user_id, session)
+        assert pending_events == [{
+            "event_id": first_result["event_id"],
+            "type": "document_confirmed",
+            "revision": 1,
+        }]
+        mark_document_event_processed(
+            user_id,
+            UUID(first_result["event_id"]),
+            succeeded=False,
+            session=session,
+        )
+        assert get_pending_document_events(user_id, session) == pending_events
+        mark_document_event_processed(
+            user_id,
+            UUID(first_result["event_id"]),
+            succeeded=True,
+            session=session,
+        )
+        assert get_pending_document_events(user_id, session) == []
+
+    obligations = client.get("/api/v1/obligations").json()["data"]
+    assert obligations[0]["gross_amount"] == "16830"
+    assert obligations[0]["net_amount"] == "16330"
+    assert obligations[0]["latest_send_date"] == "2027-07-08"
+    assert client.get("/api/v1/incomes").json()["data"][0]["amount"] == "10000"
+
+    duplicate_import = _manual_import(client)
+    assert duplicate_import.status_code == 200
+    second_confirmation = _confirm(client, duplicate_import, confirm_award=True)
+    assert second_confirmation.status_code == 200
+    assert client.get("/api/v1/obligations").json()["data"][0]["net_amount"] == "14330"
+    with Session(engine) as session:
+        assert session.scalar(
+            select(func.count()).select_from(PaymentObligation).where(
+                PaymentObligation.user_id == user_id
+            )
+        ) == 1
+        assert session.scalar(
+            select(func.count()).select_from(Deduction).where(Deduction.user_id == user_id)
+        ) == 2
+        assert session.scalar(
+            select(func.count()).select_from(Income).where(Income.user_id == user_id)
+        ) == 1
+        assert session.scalar(
+            select(func.count()).select_from(Document).where(Document.user_id == user_id)
+        ) == 1
+
+
+def test_import_confirmation_is_idempotent_and_rejects_stale_revision(api):
+    client, _, _ = api
+    imported = _manual_import(client)
+    review = imported.json()["data"]
+    body = {
+        "expected_revision": imported.json()["revision"],
+        "proposed_obligations": review["proposed_obligations"],
+        "deductions": review["deductions"],
+        "incomes": review["incomes"],
+        "excluded": review["excluded"],
+        "evidence": review["evidence"],
+    }
+    stale = dict(body, expected_revision=2)
+    assert client.post(
+        f"/api/v1/documents/{review['extraction_id']}/confirm", json=stale
+    ).status_code == 409
+    route = f"/api/v1/documents/{review['extraction_id']}/confirm"
+    first = client.post(route, json=body)
+    repeated = client.post(route, json=body)
+    assert first.status_code == repeated.status_code == 200
+    assert first.json() == repeated.json()
+
+
+def test_status_revision_and_upload_validation(api):
+    client, _, _ = api
+    imported = _manual_import(client)
+    _confirm(client, imported)
+    obligation = client.get("/api/v1/obligations").json()["data"][0]
+    changed = client.patch(
+        f"/api/v1/obligations/{obligation['id']}/status",
+        json={"status": "sent", "expected_revision": obligation["revision"]},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["data"]["status"] == "sent"
+    assert changed.json()["data"]["revision"] == obligation["revision"] + 1
+    stale = client.patch(
+        f"/api/v1/obligations/{obligation['id']}/status",
+        json={"status": "received", "expected_revision": obligation["revision"]},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "STALE_REVISION"
+    assert client.get("/api/v1/obligations").json()["data"][0]["status"] == "sent"
+    received = client.patch(
+        f"/api/v1/obligations/{obligation['id']}/status",
+        json={"status": "received", "expected_revision": changed.json()["data"]["revision"]},
+    )
+    assert received.status_code == 200
+    assert received.json()["data"]["status"] == "received"
+    unsupported = client.post(
+        "/api/v1/documents/import",
+        files={"files": ("bill.txt", b"not a supported document", "text/plain")},
+    )
+    assert unsupported.status_code == 415
+    numeric_amount = client.post(
+        "/api/v1/documents/import",
+        data={"manual": json.dumps({"proposed_obligations": [{
+            "name": "Tuition",
+            "currency": "USD",
+            "gross_amount": 16830,
+            "due_date": "2027-07-15",
+        }]})},
+    )
+    assert numeric_amount.status_code == 422
+
+
+def test_invalid_extractor_output_is_marked_for_correction(api):
+    class InvalidExtractor:
+        async def extract(self, *, content: bytes, mime_type: str) -> dict:
+            return {"proposed_obligations": [{"gross_amount": "not-money"}]}
+
+    client, _, _ = api
+    app.state.document_extractor = InvalidExtractor()
+    response = client.post(
+        "/api/v1/documents/import",
+        files={"files": ("bill.pdf", b"%PDF-1.7 synthetic", "application/pdf")},
+    )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["extraction_status"] == "needs_correction"
+    assert data["validation_errors"]
+    assert data["proposed_obligations"] == []
+
+
+def test_malformed_bedrock_output_is_marked_for_correction(api):
+    class MalformedExtractor:
+        async def extract(self, *, content: bytes, mime_type: str) -> dict:
+            raise DocumentExtractionOutputError("Model did not return JSON.")
+
+    client, _, _ = api
+    app.state.document_extractor = MalformedExtractor()
+    response = client.post(
+        "/api/v1/documents/import",
+        files={"files": ("bill.pdf", b"%PDF-1.7 synthetic", "application/pdf")},
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["extraction_status"] == "needs_correction"
+    assert data["validation_errors"]
+
+
+def test_bedrock_provider_failure_is_reported_as_unavailable(api):
+    class FailingExtractor:
+        async def extract(self, *, content: bytes, mime_type: str) -> dict:
+            raise DocumentExtractionProviderError("Provider unavailable.")
+
+    client, _, _ = api
+    app.state.document_extractor = FailingExtractor()
+    response = client.post(
+        "/api/v1/documents/import",
+        files={"files": ("bill.pdf", b"%PDF-1.7 synthetic", "application/pdf")},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "DOCUMENT_EXTRACTION_UNAVAILABLE"
+
+
+def test_upload_without_bedrock_configuration_stays_in_manual_review(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(documents_router, "configured_document_extractor", lambda: None)
+    response = client.post(
+        "/api/v1/documents/import",
+        files={"files": ("bill.pdf", b"%PDF-1.7 synthetic", "application/pdf")},
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["extraction_status"] == "needs_correction"
+    assert data["proposed_obligations"] == []
+
+
+def test_extractor_cannot_confirm_deductions_or_incomes(api):
+    class OverconfidentExtractor:
+        async def extract(self, *, content: bytes, mime_type: str) -> dict:
+            obligation_id = uuid4()
+            return {
+                "proposed_obligations": [{
+                    "id": str(obligation_id),
+                    "name": "Tuition",
+                    "currency": "USD",
+                    "gross_amount": "16830",
+                    "due_date": "2027-07-15",
+                }],
+                "deductions": [{
+                    "obligation_id": str(obligation_id),
+                    "amount": "500",
+                    "currency": "USD",
+                    "effective_status": "confirmed",
+                }],
+                "incomes": [{
+                    "name": "Award",
+                    "currency": "USD",
+                    "amount": "2000",
+                    "status": "confirmed",
+                }],
+            }
+
+    client, _, _ = api
+    app.state.document_extractor = OverconfidentExtractor()
+    response = client.post(
+        "/api/v1/documents/import",
+        files={"files": ("bill.pdf", b"%PDF-1.7 synthetic", "application/pdf")},
+    )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["deductions"][0]["effective_status"] == "pending_review"
+    assert data["incomes"][0]["status"] == "pending_review"
+
+
+def test_estimate_and_bill_merge_into_one_obligation_with_both_sources(api):
+    class EstimateAndBillExtractor:
+        async def extract(self, *, content: bytes, mime_type: str) -> dict:
+            is_estimate = b"estimate" in content
+            amount = "16000" if is_estimate else "16830"
+            label = "Estimate" if is_estimate else "Final bill"
+            return {
+                "proposed_obligations": [{
+                    "name": "Tuition",
+                    "payee": "Synthetic University",
+                    "currency": "USD",
+                    "gross_amount": amount,
+                    "due_date": "2027-07-15",
+                    "allowed_methods": ["wire"],
+                    "evidence": [{
+                        "page_number": 1,
+                        "quote": f"{label}: USD {amount}",
+                    }],
+                }]
+            }
+
+    client, engine, user_id = api
+    app.state.document_extractor = EstimateAndBillExtractor()
+    imported = client.post(
+        "/api/v1/documents/import",
+        files=[
+            ("files", ("estimate.pdf", b"%PDF-1.7 estimate", "application/pdf")),
+            ("files", ("bill.pdf", b"%PDF-1.7 final bill", "application/pdf")),
+        ],
+    )
+    assert imported.status_code == 200
+    confirmed = _confirm(client, imported)
+    assert confirmed.status_code == 200
+    obligation = client.get("/api/v1/obligations").json()["data"][0]
+    assert obligation["gross_amount"] == "16830"
+    assert len(obligation["source_document_ids"]) == 2
+    assert {item["quote"] for item in obligation["source_evidence"]} == {
+        "Estimate: USD 16000",
+        "Final bill: USD 16830",
+    }
+    with Session(engine) as session:
+        assert session.scalar(
+            select(func.count()).select_from(PaymentObligation).where(
+                PaymentObligation.user_id == user_id
+            )
+        ) == 1
+
+
+def test_read_services_are_scoped_to_the_verified_user(api):
+    client, engine, _ = api
+    imported = _manual_import(client)
+    _confirm(client, imported)
+    other_user_id = uuid4()
+    with Session(engine) as session:
+        session.add(User(id=other_user_id, customer_status="guest", is_mock=True))
+        session.commit()
+    app.dependency_overrides[require_user_id] = lambda: other_user_id
+    assert client.get("/api/v1/obligations").json()["data"] == []
+    assert client.get("/api/v1/incomes").json()["data"] == []
+
+
+def test_a_endpoints_require_a_verified_server_side_user():
+    response = TestClient(app).get("/api/v1/obligations")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "AUTHENTICATION_REQUIRED"
