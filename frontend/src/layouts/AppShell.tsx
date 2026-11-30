@@ -5,8 +5,8 @@ import { ensureSession } from '../shared/api'
 export const views = [
   { path: 'dashboard', title: '總覽', summary: '查看付款時程、已準備的資金和參考匯率。' },
   { path: 'payments', title: '繳費管理', summary: '查看示範款項與繳費期限。' },
-  { path: 'funding', title: '資金與現金流', summary: '查看各幣別的示範可用餘額。' },
-  { path: 'comparison', title: '付款方案', summary: '付款成本、資格與到帳日由付款比較模組提供。' },
+  { path: 'funding', title: '資金與現金流', summary: '連結帳戶、看既有外幣能付掉多少，以及未來 12 個月台幣夠不夠。' },
+  { path: 'comparison', title: '付款方案', summary: '比較電匯、信用卡等方式的完整台幣成本、到帳日與最晚付款日。' },
   { path: 'fx', title: '智慧換匯', summary: '查看示範匯率與資料時間。' },
   { path: 'notifications', title: 'AI 通知', summary: '文件與匯率變動的重規劃結果會顯示在這裡。' },
   { path: 'huanan', title: '華南金融服務', summary: '模擬報價、帳戶連結及交易確認的整合入口。' },

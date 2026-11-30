@@ -194,6 +194,12 @@ def revoke_connection(session: Session, user_id: UUID, connection_id: UUID) -> d
 DONE_STATUSES = {"sent", "received"}  # 已匯出／已收款的款項不再需要資金
 
 
+def _today():
+    """以台灣日期計算（容器時區是 UTC，跨日前後會差一天）。"""
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("Asia/Taipei")).date()
+
+
 def market_inputs() -> tuple[list[dict], dict]:
     """匯率與付款規則。C 的 get_rates 尚未提供前，先用 fixtures/demo.json（is_mock）。"""
     import json
@@ -233,19 +239,15 @@ def allocate(session: Session, user_id: UUID, selected_account_ids=None) -> dict
 
 def cashflow(session: Session, user_id: UUID, chosen_methods: dict | None = None,
              months: int = 12) -> dict:
-    from datetime import date
-
     from app.modules.funding.cashflow import calculate_cashflow
     inputs, result = allocation_for(session, user_id)
     snapshot = {**inputs, "allocation": result, "chosen_methods": chosen_methods or {},
                 "wire_business_days": inputs["rules"].get("wire_business_days", 5),
-                "today": date.today()}
+                "today": _today()}
     return calculate_cashflow(snapshot, months=months).to_dict()
 
 
 def options(session: Session, user_id: UUID, obligation_id: str, offers=None) -> dict:
-    from datetime import date
-
     from app.modules.optimizer import compare_options
     inputs, result = allocation_for(session, user_id)
     obligation = next((o for o in inputs["obligations"] if o["id"] == obligation_id), None)
@@ -253,5 +255,5 @@ def options(session: Session, user_id: UUID, obligation_id: str, offers=None) ->
         raise _not_found("Obligation")
     return compare_options(obligation, inputs["accounts"], inputs["rates"], offers,
                            allocation=result, connections=inputs["connections"],
-                           rules=inputs["rules"], today=date.today(),
+                           rules=inputs["rules"], today=_today(),
                            revision=inputs["revision"]).to_dict() | {"revision": inputs["revision"]}

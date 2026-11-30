@@ -1,0 +1,185 @@
+// B｜F3–F5 API client。金額一律是十進位字串，前端只顯示、不拿來運算。
+
+export type Envelope<T> = { data: T; revision: number }
+
+export type AccountType = 'deposit' | 'fx_deposit' | 'savings' | 'credit_card'
+
+export type Account = {
+  id: string
+  bank_code: string
+  type: AccountType
+  currency: string
+  balance: string
+  available_amount: string
+  connection_id: string | null
+  source: 'manual' | 'mock'
+  nickname: string | null
+  as_of: string | null
+  card_fee_rate: string | null
+  card_reward_rate: string | null
+  status: 'active' | 'revoked' | 'expired'
+  is_mock: boolean
+}
+
+export type Connection = {
+  id: string
+  bank_code: string
+  scope: string[]
+  status: 'active' | 'revoked' | 'expired'
+  expires_at: string | null
+  last_synced_at: string | null
+  is_mock: boolean
+}
+
+export type FundingSummary = {
+  balances_by_currency: Record<string, string>
+  credit_limits: { account_id: string; currency: string; available_amount: string }[]
+  accounts: Account[]
+  connections: Connection[]
+  excluded_account_ids: string[]
+}
+
+export type AllocationData = {
+  allocations: { obligation_id: string; account_id: string; currency: string; amount: string; plan_revision: number }[]
+  gaps: { obligation_id: string; currency: string; amount: string }[]
+  net_amounts: Record<string, string>
+  revision: number
+}
+
+export type CashflowItem = {
+  source?: 'obligation' | 'fx_step'
+  obligation_id?: string
+  income_id?: string
+  name?: string
+  method?: string
+  currency: string
+  amount: string
+  twd_low: string
+  twd_high: string
+  date?: string
+  status?: 'confirmed' | 'expected'
+  condition?: string | null
+}
+
+export type CashflowMonth = {
+  month: string
+  outflows: CashflowItem[]
+  inflows: CashflowItem[]
+  outflow_twd_low: string
+  outflow_twd_high: string
+  inflow_twd_confirmed: string
+  inflow_twd_expected: string
+  end_balance_twd: string
+  end_balance_twd_with_expected: string
+  shortfall_twd: string
+}
+
+export type Cashflow = {
+  opening_balance_twd: string
+  months: CashflowMonth[]
+  gaps: { month: string; shortfall_twd: string }[]
+  feasible: boolean
+  beyond_window: (CashflowItem & { month: string; kind: string })[]
+  unscheduled_incomes: CashflowItem[]
+  assumptions: string[]
+  revision: number
+}
+
+export type Obligation = {
+  id: string
+  name: string
+  currency: string
+  gross_amount: string
+  net_amount: string
+  due_date: string
+  latest_send_date: string
+  allowed_methods: string[]
+  status: string
+}
+
+export type PaymentOption = {
+  id: string
+  obligation_id: string
+  method: 'wire' | 'card' | 'third_party' | 'ach' | string
+  provider: string
+  eligible: boolean
+  reason: string | null
+  cost_twd: string | null
+  new_cash_twd: string | null
+  fee_breakdown: Record<string, string>
+  arrival_business_days: number | null
+  latest_send_date: string | null
+  offer_applied: boolean
+  is_mock: boolean
+  as_of: string | null
+  rank: number | null
+  delta_vs_best_twd: string | null
+}
+
+export type OptionsData = {
+  eligible_options: PaymentOption[]
+  ineligible_options: PaymentOption[]
+  revision: number
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<Envelope<T>> {
+  const response = await fetch(`/api/v1${path}`, {
+    credentials: 'same-origin',
+    ...init,
+    headers: init?.body ? { 'Content-Type': 'application/json', ...init.headers } : init?.headers,
+  })
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) {
+    const detail = payload?.error?.message
+    const message = typeof detail === 'string' ? detail
+      : response.status === 401 ? '示範工作階段已失效，請重新整理頁面。'
+      : response.status === 422 ? '輸入格式不正確，請檢查欄位。'
+      : '無法連線到 API，請稍後再試。'
+    throw new ApiError(message, response.status)
+  }
+  return payload as Envelope<T>
+}
+
+export const methodNames: Record<string, string> = {
+  wire: '國際電匯',
+  card: '信用卡',
+  third_party: '第三方支付',
+  ach: 'ACH 轉帳',
+}
+
+export const accountTypeNames: Record<AccountType, string> = {
+  deposit: '台幣／活期存款',
+  fx_deposit: '外幣存款',
+  savings: '定存／儲蓄',
+  credit_card: '信用卡',
+}
+
+/** 金額字串加千分位，不轉 number，避免精度問題。 */
+export function money(value: string | null | undefined, currency?: string): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const negative = value.startsWith('-')
+  const [whole, fraction] = (negative ? value.slice(1) : value).split('.')
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  const text = `${negative ? '−' : ''}${grouped}${fraction ? `.${fraction}` : ''}`
+  return currency ? `${currency} ${text}` : text
+}
+
+export function isPositive(value: string | null | undefined): boolean {
+  return !!value && !value.startsWith('-') && /[1-9]/.test(value)
+}
+
+/** ISO 時間轉成使用者當地日期（YYYY-MM-DD）。 */
+export function localDate(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso.slice(0, 10) : d.toLocaleDateString('sv-SE')
+}
+
+/** 匯率來源 fixture 是示範資料，畫面上不要直接顯示代號。 */
+export function providerName(provider: string): string {
+  return provider === 'fixture' ? '一般銀行（示範匯率）' : provider
+}

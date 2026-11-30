@@ -4,6 +4,8 @@ import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
 import { AppShell, views } from '../layouts/AppShell'
 import { DocumentImport } from '../features/documents/DocumentImport'
 import { PaymentsPage } from '../features/payments/PaymentsPage'
+import { FundingPage } from '../features/funding/FundingPage'
+import { ComparisonPage } from '../features/optimizer/ComparisonPage'
 import { getDemo, type Demo } from '../shared/api'
 import './styles.css'
 
@@ -68,7 +70,13 @@ function WorkspacePage({ view }: { view: View }) {
   if (view.path === 'payments') return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
     <PaymentsWorkspace />
   </>
-  const fixtureViews = ['dashboard', 'funding', 'fx']
+  if (view.path === 'funding') return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
+    <FundingPage />
+  </>
+  if (view.path === 'comparison') return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
+    <ComparisonPage />
+  </>
+  const fixtureViews = ['dashboard', 'fx']
   return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
     {fixtureViews.includes(view.path) ? <FixturePage view={view} /> :
       <Panel title="待串接"><p>本頁已保留介面入口，功能由模組負責人接續開發。</p></Panel>}

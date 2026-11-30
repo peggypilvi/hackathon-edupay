@@ -11,11 +11,11 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
 
 ## 開發 Checklist
 
-- [ ] F3 完成帳戶 CRUD 及單一模擬連結／撤銷，驗證信用卡額度與存款分開。
-- [ ] F4 完成資金分配服務，向 C 提供各款項的幣別、已分配資金及缺口，沿用同一 revision；付款方案附最晚匯出日。
-- [ ] F4 完成 12 個月現金流，驗證分批換匯與未確認收入對缺口的影響。
-- [ ] F5 完成付款方案比較，驗證費用、回饋、到帳日、ACH 不可用及華南非最低成本的情境。
-- [ ] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。
+- [x] F3 完成帳戶 CRUD 及單一模擬連結／撤銷，驗證信用卡額度與存款分開。
+- [ ] F4 完成資金分配服務，向 C 提供各款項的幣別、已分配資金及缺口，沿用同一 revision；付款方案附最晚匯出日。（服務與 API 完成；revision 仍待與 A 協調）
+- [x] F4 完成 12 個月現金流，驗證分批換匯與未確認收入對缺口的影響。
+- [x] F5 完成付款方案比較，驗證費用、回饋、到帳日、ACH 不可用及華南非最低成本的情境（費率為模擬值）。
+- [ ] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。（A 已串接；C、D 待做）
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、C `rates`、D `quote` 模擬輸入，再用 B `allocation`、`options`、`option_missing` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的 F3–F5。
 
@@ -43,3 +43,10 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - `attach_session_user`：cookie → `request.state.user_id`，套在 A/B 路由；前端 AppShell 先取 session。
   - 驗證：全部 67 項通過、前端 build 成功；Docker 實測 A/B API 經 cookie 可用、無 cookie 401。
   - 待辦：B 前端頁面（資金、現金流、付款比較）；B 回應的 revision 目前固定 1，需與 A 的 user revision 協調。
+- 2026-12-01 B 前端頁面
+  - `frontend/src/features/funding/`：`FundingPage`（可用資金、帳戶、手動新增／刪除、模擬連結／撤銷、外幣分配與待換金額、12 個月現金流）；`api.ts` 共用型別與 client。
+  - `frontend/src/features/optimizer/ComparisonPage.tsx`：選款項 → 可行方案排名（總成本、新增台幣支出、到帳日、最晚付出日、費用明細）＋不可行原因。
+  - 皆有 loading／error（重試）／empty 狀態；金額字串只做千分位顯示、不轉 float。
+  - 後端計算日期改用台灣日期（容器為 UTC）。
+  - 驗證：前端 type check＋build 成功；後端 67 項通過；Docker 瀏覽器實測：A 確認款項 → 新增台幣帳戶 → 連結模擬銀行 A（USD 3000 先分給學費、住宿不重複使用）→ 撤銷後資金與待換金額恢復 → 付款比較（電匯可行、信用卡額度不足、第三方與 ACH 不可行附原因）。
+  - 未做：前端自動化測試（專案尚無前端測試框架）；帳戶變更通知 C。
