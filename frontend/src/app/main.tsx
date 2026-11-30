@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
 import { AppShell, views } from '../layouts/AppShell'
+import { DocumentImport } from '../features/documents/DocumentImport'
+import { PaymentsPage } from '../features/payments/PaymentsPage'
 import { getDemo, type Demo } from '../shared/api'
 import './styles.css'
 
@@ -63,10 +65,21 @@ function FixturePage({ view }: { view: View }) {
 }
 
 function WorkspacePage({ view }: { view: View }) {
-  const fixtureViews = ['dashboard', 'payments', 'funding', 'fx']
+  if (view.path === 'payments') return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
+    <PaymentsWorkspace />
+  </>
+  const fixtureViews = ['dashboard', 'funding', 'fx']
   return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
     {fixtureViews.includes(view.path) ? <FixturePage view={view} /> :
       <Panel title="待串接"><p>本頁已保留介面入口，功能由模組負責人接續開發。</p></Panel>}
+  </>
+}
+
+function PaymentsWorkspace() {
+  const [refreshKey, setRefreshKey] = useState(0)
+  return <>
+    <DocumentImport onConfirmed={() => setRefreshKey((current) => current + 1)} />
+    <PaymentsPage refreshKey={refreshKey} />
   </>
 }
 

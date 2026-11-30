@@ -1,14 +1,13 @@
 """Create B's bank_connections and financial_accounts tables.
 
-整合注意：A 的 0002_document_payment 也接在 0001_users 後面。兩邊都合進 main 時，
-後合的那一支要把 down_revision 改成另一支的 revision，保持單一 head（Dockerfile 用 upgrade head）。
+接在 A 的 0002_document_payment 之後，保持單一 head（Dockerfile 用 upgrade head）。
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0002_funding"
-down_revision = "0001_users"
+revision = "0003_funding"
+down_revision = "0002_document_payment"
 branch_labels = None
 depends_on = None
 

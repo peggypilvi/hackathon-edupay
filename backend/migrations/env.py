@@ -2,6 +2,7 @@ from alembic import context
 
 from app.core.database import Base, engine
 from app.core.config import database_url
+from app.modules.documents import models as document_models  # Registers A tables.
 from app.modules.funding import models as funding_models  # Registers B tables.
 from app.shared.models import User  # Registers users in Base.metadata.
 

@@ -7,12 +7,29 @@
 - Starter 的 dashboard 與 demo status 為唯讀合成資料。模組 endpoint 保留現行 API Contract，實際路由的 OpenAPI 由 FastAPI 產生。
 - 付款方案、通知與華南頁先保留導覽入口。文件抽取、金融計算、重規劃及模擬交易由各模組接續實作。
 
+## 提案：A 文件與繳費 vertical slice（待審查）
+
+- **變更與原因：** A 新增 PDF/JPEG/PNG 匯入與 manual JSON draft、修正/確認 API、付款 obligation/income/status 讀寫服務。無 Bedrock 設定時只建立待修正草稿，不宣稱完成 AI 抽取；上傳 bytes 不落盤。
+- **影響範圍：** A endpoints 為 `POST /documents/import`、`POST /documents/{id}/confirm`、`GET /obligations`、`GET /incomes`、`PATCH /obligations/{id}/status`。A migration 新增 `documents`、`document_extractions`、`payment_obligations`、`deductions`、`incomes`、revision 與事件 outbox tables。C 可從 A service 取待處理文件事件；B/C 讀取 A 的義務與收入 service。
+- **相容性與遷移：** 文件匯入只新增可選的 `manual` multipart 欄位及 extraction metadata；既有款項/金額格式不變。每個有效更新產生 `event_id` + per-user revision；重送同一確認以 extraction 狀態及 source identity 去重。API 需 D 的已驗證 session 提供 `request.state.user_id`。
+- **驗證方式：** 合成資料測試 PDF/格式拒絕、invalid extractor output、估價與帳單合併、重複匯入、stale revision、收入/抵扣分類、使用者隔離與事件重試；SQLite migration upgrade；前端 type-check/build。
+- **審查結果：** 待 D 與受影響的 B/C owner 審查；目前工作分支實作尚未整合。
+
+## 提案：A 使用 Bedrock Converse 抽取文件（待審查）
+
+- **變更與原因：** A 新增非 agent 的 Bedrock Converse adapter；由單一文件產生 `ImportDraft` JSON，仍由 Pydantic、使用者 review 和明確確認把關。未設定 `BEDROCK_MODEL_ID` 時沿用手動 review。
+- **影響範圍：** A 文件匯入流程；新增 boto3 runtime dependency，Compose 可選轉送 region、model ID 及 AWS credential environment variables。沒有新增 endpoint、資料表或 agent tool。
+- **安全與隱私：** 原始文件 bytes 會送至所選 Bedrock model/region，但不寫入應用程式儲存；使用真實文件前須確認帳戶、模型、區域和資料保留政策。模型沒有確認或交易權限。
+- **相容性與失敗處理：** 保持既有抽取 schema/API；無模型時需手動輸入，無效 JSON 標示需修正，provider/權限錯誤回傳 503。
+- **驗證方式：** 使用假 Converse client 測 PDF/JPEG/PNG request shape、JSON parsing、錯誤處理及 router review；Docker backend tests 和 frontend build。
+- **審查結果：** 待 D 確認 dependency/Compose 共用設定及允許的 Bedrock model/region；尚未用 AWS 憑證做線上呼叫。
+
 ## 提案：B 帳戶／連結 API 與計算引擎參數（待審查）
 
-- **變更與原因：** B 新增 `bank_connections`、`financial_accounts` 表（migration `0002_funding`）及 F3 API：`GET/POST /accounts`、`PATCH/DELETE /accounts/{id}`、`POST /connections/mock`、`DELETE /connections/{id}`（撤銷）、`GET /funding/summary`；另加只讀 `GET /connections`。模擬連結只產生合成帳戶（`MOCK_BANK_A`、`MOCK_BANK_B`），授權 90 天；連結帳戶唯讀，只能撤銷。
+- **變更與原因：** B 新增 `bank_connections`、`financial_accounts` 表（migration `0003_funding`，接在 A 的 `0002_document_payment` 後）及 F3 API：`GET/POST /accounts`、`PATCH/DELETE /accounts/{id}`、`POST /connections/mock`、`DELETE /connections/{id}`（撤銷）、`GET /funding/summary`；另加只讀 `GET /connections`。模擬連結只產生合成帳戶（`MOCK_BANK_A`、`MOCK_BANK_B`），授權 90 天；連結帳戶唯讀，只能撤銷。
 - **服務函式參數：** `allocate_funds`、`compare_options`、`calculate_cashflow` 維持契約位置參數，另加 keyword-only 參數：`deductions`、`connections`、`selected_account_ids`、`allocation`、`rules`、`fees`、`today`、`revision`。`compare_options(offers=...)` 的 offer 欄位為 `provider, base_provider, fx_discount, fee_discount, valid_until, is_mock`；優惠方案和一般方案一起依成本排名，不置頂。
 - **影響範圍：** D 的 H1 用 `compare_options(offers=...)`；C 讀 `calculate_cashflow` 的 `gaps`、`unscheduled_incomes`；A 的 `serialize_obligation` 已含 `net_amount`，B 直接使用、不再重扣抵扣。A 的 `latest_send_date` 目前固定電匯 5 天，建議改呼叫 B `funding.money.latest_send_date`。
-- **相容性與遷移：** 與 A 的 `0002_document_payment` 同樣接在 `0001_users` 後；後合進 main 的一方把 `down_revision` 改成另一方，保持單一 head。B API 和 A 一樣讀 `request.state.user_id`；D 的 cookie session 需在 middleware 或共用 dependency 寫入該值，兩邊才能共用。
+- **相容性與遷移：** migration 已排在 A 之後（單一 head）。B API 和 A 一樣讀 `request.state.user_id`；D 的 cookie session 需在 middleware 或共用 dependency 寫入該值，兩邊才能共用。
 - **驗證方式：** `tests/unit/test_b_engine.py`（引擎，含 A 回傳格式）、`tests/integration/test_funding_api.py`（CRUD、拒絕 float、模擬連結去重、撤銷後不計資金、信用卡不算資產、使用者隔離）；PostgreSQL `alembic upgrade head` 成功。
 - **審查結果：** 待 D 審查；工作分支 `peggy`，尚未開 PR。
 
