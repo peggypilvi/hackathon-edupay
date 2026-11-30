@@ -1,7 +1,7 @@
 # A｜AI 文件理解與繳費管理
 Owner: A · branch `feat/document-payment` · F1 F2 F8
 ## P0 工作順序
-1. 定義 extraction schema，PDF/圖片輸入及手動表單；Bedrock structured output（模型權限待確認）。
+1. 定義 extraction schema，PDF/圖片輸入及手動表單；demo 使用 Gemini structured JSON output，保留 Bedrock adapter 作為可選替代。
 2. 多文件關係：估計 vs 帳單、重複、訂金抵扣、補助、收入；來源頁碼與原文片段；日期/幣別正規化。
 3. 確認頁：使用者可修正、推翻 excluded，確認後才寫 DB；同文件重傳不重複建立款項。
 4. CRUD/讀取 API、淨額、時間軸、手動狀態；付款方案選定後用 B 到帳日重算。
@@ -25,8 +25,9 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 
 目前已加入 A 專屬 SQLAlchemy models/migration、文件匯入與確認 API、
 obligations/incomes/status API，以及繳費工作區 UI。上傳只檢查 PDF/JPEG/PNG
-並在記憶體處理；已提供可選 Bedrock Converse adapter，使用 JSON 抽取而非 agent，
-並由 Pydantic 與使用者 review 把關。未設定 model ID 時仍可手動輸入，無效抽取會標示需修正。
+並在記憶體處理；目前 demo 預設使用 Gemini Developer API structured JSON output，
+另保留可選 Bedrock Converse adapter。抽取使用 JSON 而非 agent，並由 Pydantic
+與使用者 review 把關。未設定 provider credentials 時仍可手動輸入，無效抽取會標示需修正。
 新 API 需 D 將已驗證使用者 UUID 放入 `request.state.user_id` 後才能使用；
 文件確認會建立待處理 `event_id`，尚未串接 C 的重規劃 service。
 
@@ -56,3 +57,13 @@ Docker 後端全測試 28 passed（fake Bedrock/Gemini client）；Gemini live s
 test 另以合成 PDF 完成。
 先前前端 TypeScript check、Vite production build 與 SQLite migration upgrade 成功。
 新 API 仍需 D session 與 C 事件消費整合，所以不可標示為已整合。
+
+## 進度紀錄
+
+- 2026-11-30 合併 B 計算 API 至 `Tina`（merge `659d638`；B 整合 commit `6e50b2a`）
+  - B 的 `plan_inputs` 使用 A 的 `get_obligations`／`get_incomes` 與同一 DB session；資金計畫排除 `sent`／`received` 款項。`/funding/allocate` 不接受 client 傳入款項，`/cashflow` 和 `/obligations/{id}/options` 也從 server-side 資料組裝。
+  - migration 為單一鏈：`0001_users` → `0002_document_payment` → `0003_funding`；`alembic heads` 顯示唯一 head `0003_funding`。
+  - 驗證：Docker 後端測試 62 passed；未發現未解 merge conflict markers；工作樹在本次文件更新前乾淨。
+  - 待處理：D 的 cookie session API 尚未將已驗證 user UUID 寫入 `request.state.user_id`，A/B API 目前仍會要求此值；由 D 統一並接上共用 auth dependency。
+  - 跨模組待整合：C 的匯率／換匯服務完成前，B 仍從 `fixtures/demo.json` 讀取 mock market inputs；B 帳戶 CRUD 目前回傳固定 `REVISION = 1`，需與 A 的共同 user revision 協調。
+  - A 待完成：接 C 消費文件確認 outbox event 並重規劃；F2 依 B 選定付款方式的到帳日計算最晚匯出日，目前仍使用固定五個工作日。
