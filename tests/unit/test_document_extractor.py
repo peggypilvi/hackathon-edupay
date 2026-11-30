@@ -104,6 +104,7 @@ def test_configured_extractor_uses_bedrock_settings(monkeypatch: pytest.MonkeyPa
         calls.append((service_name, kwargs))
         return FakeBedrockClient("{}")
 
+    monkeypatch.setenv("DOCUMENT_EXTRACTION_PROVIDER", "bedrock")
     monkeypatch.setenv("BEDROCK_MODEL_ID", "test-model")
     monkeypatch.setenv("AWS_REGION", "us-west-2")
     monkeypatch.setattr(extractor_module.boto3, "client", create_client)
@@ -121,6 +122,7 @@ def test_configured_extractor_uses_bedrock_settings(monkeypatch: pytest.MonkeyPa
 def test_configured_extractor_is_disabled_without_model_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("DOCUMENT_EXTRACTION_PROVIDER", "bedrock")
     monkeypatch.delenv("BEDROCK_MODEL_ID", raising=False)
     configured_document_extractor.cache_clear()
     try:

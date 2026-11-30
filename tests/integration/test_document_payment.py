@@ -1,8 +1,12 @@
+import asyncio
 import json
+import weakref
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from google.genai import types
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -11,10 +15,13 @@ from app.core.database import Base, database_session
 from app.main import app
 from app.modules.documents import router as documents_router
 from app.modules.documents.auth import require_user_id
+from app.modules.documents import extractor as documents_extractor
 from app.modules.documents.extractor import (
     DocumentExtractionOutputError,
     DocumentExtractionProviderError,
+    GeminiDocumentExtractor,
 )
+from app.modules.documents.schemas import ImportDraft
 from app.modules.documents.models import (
     Deduction,
     Document,
@@ -25,6 +32,7 @@ from app.modules.documents.service import (
     get_pending_document_events,
     mark_document_event_processed,
 )
+from app.modules.documents.schemas import ImportDraft
 from app.shared.models import User
 
 
@@ -302,7 +310,9 @@ def test_bedrock_provider_failure_is_reported_as_unavailable(api):
     assert response.json()["error"]["code"] == "DOCUMENT_EXTRACTION_UNAVAILABLE"
 
 
-def test_upload_without_bedrock_configuration_stays_in_manual_review(api, monkeypatch):
+def test_upload_without_extraction_provider_configuration_stays_in_manual_review(
+    api, monkeypatch
+):
     client, _, _ = api
     monkeypatch.setattr(documents_router, "configured_document_extractor", lambda: None)
     response = client.post(
@@ -314,6 +324,165 @@ def test_upload_without_bedrock_configuration_stays_in_manual_review(api, monkey
     data = response.json()["data"]
     assert data["extraction_status"] == "needs_correction"
     assert data["proposed_obligations"] == []
+
+
+def test_gemini_extractor_sends_pdf_and_requests_schema_json():
+    class FakeResponse:
+        text = '{"proposed_obligations": []}'
+
+    class FakeModelsClient:
+        request: dict[str, object] | None = None
+
+        def generate_content(
+            self,
+            *,
+            model: str,
+            contents: list[object],
+            config: types.GenerateContentConfig,
+        ):
+            kwargs = {"model": model, "contents": contents, "config": config}
+            self.request = kwargs
+            return FakeResponse()
+
+    class FakeGeminiClient:
+        def __init__(self, models: FakeModelsClient):
+            self.models = models
+
+    client = FakeGeminiClient(FakeModelsClient())
+    extractor = GeminiDocumentExtractor(client=client, model_id="gemini-test")
+    payload = asyncio.run(
+        extractor.extract(content=b"synthetic pdf bytes", mime_type="application/pdf")
+    )
+
+    assert payload == {"proposed_obligations": []}
+    assert client.models.request is not None
+    assert client.models.request["model"] == "gemini-test"
+    contents = cast(list[object], client.models.request["contents"])
+    part = cast(types.Part, contents[0])
+    assert part.inline_data is not None
+    assert part.inline_data.mime_type == "application/pdf"
+    assert part.inline_data.data == b"synthetic pdf bytes"
+    config = cast(types.GenerateContentConfig, client.models.request["config"])
+    assert config.response_mime_type == "application/json"
+    assert config.response_json_schema == ImportDraft.model_json_schema()
+
+
+def test_configured_gemini_extractor_uses_demo_model(monkeypatch):
+    class FakeResponse:
+        text = '{"proposed_obligations": []}'
+
+    class FakeModelsClient:
+        request: dict[str, object] | None = None
+
+        def generate_content(
+            self,
+            *,
+            model: str,
+            contents: list[object],
+            config: types.GenerateContentConfig,
+        ):
+            self.request = {"model": model, "contents": contents, "config": config}
+            return FakeResponse()
+
+    created_api_keys = []
+    created_client_refs = []
+    created_models = []
+
+    class FakeClient:
+        def __init__(self, *, api_key: str):
+            created_api_keys.append(api_key)
+            self.models = FakeModelsClient()
+            created_client_refs.append(weakref.ref(self))
+            created_models.append(self.models)
+
+    monkeypatch.setenv("DOCUMENT_EXTRACTION_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-api-key")
+    monkeypatch.setenv("GEMINI_MODEL_ID", "gemini-test")
+    monkeypatch.setattr(
+        documents_extractor.genai,
+        "Client",
+        lambda *, api_key: FakeClient(api_key=api_key),
+    )
+    documents_extractor.configured_document_extractor.cache_clear()
+    try:
+        extractor = documents_extractor.configured_document_extractor()
+        assert isinstance(extractor, GeminiDocumentExtractor)
+        assert created_client_refs[0]() is not None
+        asyncio.run(
+            extractor.extract(content=b"synthetic pdf", mime_type="application/pdf")
+        )
+        assert created_api_keys == ["synthetic-api-key"]
+        request = created_models[0].request
+        assert request is not None
+        assert request["model"] == "gemini-test"
+    finally:
+        documents_extractor.configured_document_extractor.cache_clear()
+
+
+@pytest.mark.parametrize("api_key", ["", "REPLACE_WITH_GEMINI_API_KEY"])
+def test_gemini_provider_without_real_api_key_stays_unconfigured(
+    monkeypatch, api_key
+):
+    monkeypatch.setenv("DOCUMENT_EXTRACTION_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", api_key)
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0")
+    documents_extractor.configured_document_extractor.cache_clear()
+    try:
+        assert documents_extractor.configured_document_extractor() is None
+    finally:
+        documents_extractor.configured_document_extractor.cache_clear()
+
+
+def test_insurance_included_in_tuition_total_is_not_a_second_obligation(api):
+    class IncludedInsuranceExtractor:
+        async def extract(self, *, content: bytes, mime_type: str) -> dict:
+            return {
+                "proposed_obligations": [{
+                    "name": "Tuition",
+                    "payee": "Synthetic University",
+                    "currency": "USD",
+                    "gross_amount": "16830",
+                    "due_date": "2027-07-15",
+                    "evidence": [{
+                        "page_number": 1,
+                        "quote": "Total due USD 16,830, including insurance USD 350.",
+                        "field_path": "gross_amount",
+                    }],
+                }],
+                "excluded": [{
+                    "item_type": "obligation",
+                    "reason": "Insurance is explicitly included in the tuition total.",
+                    "candidate_data": {
+                        "name": "Insurance",
+                        "amount": "350",
+                        "currency": "USD",
+                    },
+                    "evidence": [{
+                        "page_number": 1,
+                        "quote": "including insurance USD 350",
+                    }],
+                }],
+            }
+
+    client, engine, user_id = api
+    app.state.document_extractor = IncludedInsuranceExtractor()
+    imported = client.post(
+        "/api/v1/documents/import",
+        files={"files": ("bill.pdf", b"%PDF-1.7 synthetic", "application/pdf")},
+    )
+
+    assert imported.status_code == 200
+    review = imported.json()["data"]
+    assert len(review["proposed_obligations"]) == 1
+    assert review["excluded"][0]["candidate_data"]["name"] == "Insurance"
+    assert _confirm(client, imported).status_code == 200
+
+    with Session(engine) as session:
+        obligations = session.scalars(
+            select(PaymentObligation).where(PaymentObligation.user_id == user_id)
+        ).all()
+        assert len(obligations) == 1
+        assert obligations[0].name == "Tuition"
 
 
 def test_extractor_cannot_confirm_deductions_or_incomes(api):

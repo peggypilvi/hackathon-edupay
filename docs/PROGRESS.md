@@ -5,7 +5,7 @@
 | 功能 | Owner | 實作狀態 | Mock 狀態 | API 完成度 | 待整合 |
 |---|---|---|---|---|---|
 | 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status` 可用 | Session、模組 router |
-| F1 文件匯入與確認 | A | 開發中 | 假 Bedrock client 已測；未做線上模型呼叫 | import/confirm API 已實作；需 D session | 核准 model/region、C 事件消費與正式文件驗收 |
+| F1 文件匯入與確認 | A | 可獨立驗證 | Gemini `gemini-3.1-flash-lite` 合成 PDF live test 通過並驗證 `ImportDraft`；AWS Nova Lite on-demand TPM 為 0 | import/confirm API 已實作；需 D session | C 事件消費、D session 串接與正式文件驗收 |
 | F2 繳款總覽 | A | 開發中 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；需 D session | 接 B 到帳日與整合驗收 |
 | F3 跨行資金 | B | 頁面骨架 | Dashboard 與離線帳戶 | 契約 | 授權、撤銷及 session |
 | F4 現金流與缺口 | B | 待做 | 離線資金分配案例 | 契約 | 接 A 收支及 C 換匯步驟 |
