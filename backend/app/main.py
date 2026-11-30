@@ -1,12 +1,12 @@
 import json
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.config import FIXTURE_PATH
-from app.modules.huanan.session import router as huanan_session_router
+from app.modules.huanan.session import attach_session_user, router as huanan_session_router
 from app.modules.documents.router import router as documents_router
 from app.modules.payments.router import router as payments_router
 from app.modules.funding.router import router as funding_router
@@ -67,6 +67,8 @@ def dashboard() -> Envelope[dict]:
 
 router.include_router(huanan_session_router)
 app.include_router(router)
-app.include_router(documents_router)
-app.include_router(payments_router)
-app.include_router(funding_router)
+# 使用者資料端點：先由 D 的 session cookie 解析出使用者，再交給各模組的 require_user_id
+session_user = [Depends(attach_session_user)]
+app.include_router(documents_router, dependencies=session_user)
+app.include_router(payments_router, dependencies=session_user)
+app.include_router(funding_router, dependencies=session_user)

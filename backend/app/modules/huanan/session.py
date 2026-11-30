@@ -78,3 +78,21 @@ def link_huanan(
     user.customer_status = "huanan_linked"
     database.commit()
     return session_response(user, response)
+
+
+def attach_session_user(request: Request, token: CookieToken = None) -> None:
+    """把 cookie 對應的模擬使用者寫進 request.state.user_id，供 A/B 的 require_user_id 使用。
+
+    沒有 cookie 時不碰資料庫、不寫入，由各模組的 require_user_id 回 401；不會自動建立使用者。
+    """
+    if token is None or len(token) != 43:
+        return
+    # 只有帶 cookie 才開 DB session；沿用 dependency override，測試可換成 SQLite
+    provider = request.app.dependency_overrides.get(database_session, database_session)
+    sessions = provider()
+    try:
+        user = find_demo_user(next(sessions), token)
+    finally:
+        sessions.close()
+    if user is not None:
+        request.state.user_id = user.id

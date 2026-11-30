@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
+import { ensureSession } from '../shared/api'
 
 export const views = [
   { path: 'dashboard', title: '總覽', summary: '查看付款時程、已準備的資金和參考匯率。' },
@@ -10,7 +12,21 @@ export const views = [
   { path: 'huanan', title: '華南金融服務', summary: '模擬報價、帳戶連結及交易確認的整合入口。' },
 ] as const
 
+type SessionState = 'loading' | 'ready' | 'error'
+
 export function AppShell() {
+  const [session, setSession] = useState<SessionState>('loading')
+  const [attempt, setAttempt] = useState(0)
+
+  // 進工作區先取得模擬 session cookie，各模組 API 才知道是哪位使用者
+  useEffect(() => {
+    const controller = new AbortController()
+    ensureSession(controller.signal)
+      .then(() => setSession('ready'))
+      .catch(() => { if (!controller.signal.aborted) setSession('error') })
+    return () => controller.abort()
+  }, [attempt])
+
   return (
     <div className="app-shell">
       <aside>
@@ -21,7 +37,12 @@ export function AppShell() {
       </aside>
       <div className="workspace">
         <header><span>海外繳費工作區</span><span className="badge">模擬模式</span></header>
-        <main><Outlet /></main>
+        <main>
+          {session === 'ready' && <Outlet />}
+          {session === 'loading' && <p role="status">正在建立示範工作階段…</p>}
+          {session === 'error' && <div role="alert"><p>無法建立示範工作階段，請確認 API 與資料庫已啟動。</p>
+            <button onClick={() => { setSession('loading'); setAttempt(attempt + 1) }}>重試</button></div>}
+        </main>
       </div>
     </div>
   )

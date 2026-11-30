@@ -4,12 +4,12 @@
 
 | 功能 | Owner | 實作狀態 | Mock 狀態 | API 完成度 | 待整合 |
 |---|---|---|---|---|---|
-| 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI 與其他模組接 session |
+| 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI；A/B 端點已透過 `attach_session_user` 接上 session（`peggy`，待 D 確認） |
 | F1 文件匯入與確認 | A | 可獨立驗證 | Gemini `gemini-3.1-flash-lite` 合成 PDF live test 通過並驗證 `ImportDraft`；AWS Nova Lite on-demand TPM 為 0 | import/confirm API 已實作；需 D session | C 事件消費、D session 串接與正式文件驗收 |
 | F2 繳款總覽 | A | 開發中 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；需 D session | 接 B 到帳日與整合驗收 |
-| F3 跨行資金 | B | 開發中：DB 表、帳戶 CRUD、Mock 連結／撤銷、資金總覽 API 已實作 | 合成 Mock 銀行 A/B | `/accounts`、`/connections/mock`、`DELETE /connections/{id}`、`/funding/summary` 可用；需 D session | D session 寫入 `request.state.user_id`；前端頁面 |
-| F4 現金流與缺口 | B | 開發中：`GET /cashflow` 已接 A 款項與收入 | 匯率暫用 fixture | `/cashflow`、`/funding/allocate` 可用；需 D session | C 匯率區間與換匯步驟；前端頁面 |
-| F5 付款比較 | B | 開發中：`GET /obligations/{id}/options` 已接 A 款項（費率為模擬值） | 匯率暫用 fixture | 可用；需 D session | C 匯率、D 優惠（`offers`）；正式費率表；前端頁面 |
+| F3 跨行資金 | B | 開發中：DB 表、帳戶 CRUD、Mock 連結／撤銷、資金總覽 API 已實作 | 合成 Mock 銀行 A/B | `/accounts`、`/connections/mock`、`DELETE /connections/{id}`、`/funding/summary` 可用（session 已接） | D session 寫入 `request.state.user_id`；前端頁面 |
+| F4 現金流與缺口 | B | 開發中：`GET /cashflow` 已接 A 款項與收入 | 匯率暫用 fixture | `/cashflow`、`/funding/allocate` 可用（session 已接） | C 匯率區間與換匯步驟；前端頁面 |
+| F5 付款比較 | B | 開發中：`GET /obligations/{id}/options` 已接 A 款項（費率為模擬值） | 匯率暫用 fixture | 可用（session 已接） | C 匯率、D 優惠（`offers`）；正式費率表；前端頁面 |
 | F6 換匯策略 | C | 頁面骨架 | Dashboard 匯率與離線計畫 | 契約 | 使用 B 缺口與期限 |
 | F7 重規劃與通知 | C | 頁面骨架 | 離線重規劃及過期版本案例 | 契約 | A/B/D 事件與服務 |
 | F8 付款追蹤 | A | 開發中 | 合成款項 | 手動狀態 API 已實作、revision 檢查 | D session、狀態整合驗收；匯出不代表收款 |

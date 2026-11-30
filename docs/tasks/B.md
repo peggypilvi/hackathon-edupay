@@ -39,3 +39,7 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - 匯率與付款規則暫用 `fixtures/demo.json`（`funding.service.market_inputs`），C 的 `get_rates` 完成後替換。
   - 驗證：全部 57 項通過；Docker PostgreSQL 0001→0002→0003 upgrade 成功。
   - 仍待：D 的 cookie session 寫入 `request.state.user_id`（A、B API 都靠它）；前端頁面。
+- 2026-12-01 合併 Tina 新進度（Gemini 抽取），代 D 接上 session
+  - `attach_session_user`：cookie → `request.state.user_id`，套在 A/B 路由；前端 AppShell 先取 session。
+  - 驗證：全部 67 項通過、前端 build 成功；Docker 實測 A/B API 經 cookie 可用、無 cookie 401。
+  - 待辦：B 前端頁面（資金、現金流、付款比較）；B 回應的 revision 目前固定 1，需與 A 的 user revision 協調。

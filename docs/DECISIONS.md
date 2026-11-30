@@ -33,6 +33,13 @@
 - **驗證方式：** `tests/unit/test_b_engine.py`（引擎，含 A 回傳格式）、`tests/integration/test_funding_api.py`（CRUD、拒絕 float、模擬連結去重、撤銷後不計資金、信用卡不算資產、使用者隔離）；PostgreSQL `alembic upgrade head` 成功。
 - **審查結果：** 待 D 審查；工作分支 `peggy`，尚未開 PR。
 
+## D session 接到 A/B 使用者資料端點（B 代為實作，待 D 確認）
+
+- **變更：** `huanan/session.py` 新增 `attach_session_user`，以 cookie 找到模擬使用者後寫入 `request.state.user_id`；`main.py` 以 router dependency 套在 documents、payments、funding 三組路由。A、B 的 `require_user_id` 不變。沒有 cookie 時不碰 DB、不自動建使用者，維持 401。
+- **前端：** `AppShell` 進工作區先呼叫 `GET /api/v1/session` 取得 HttpOnly cookie，成功後才渲染各頁（`shared/api.ts` 的 `ensureSession`）。
+- **驗證：** `tests/integration/test_session_wiring.py`（無 cookie 401、偽造 cookie 401、兩個瀏覽器互相隔離）；Docker 經 Vite proxy 實測 session → 模擬連結 → summary/obligations/cashflow 皆 200。
+- **審查結果：** 待 D（Annie）確認；在 `peggy` 分支。
+
 ## 待確認
 - Confirm allowed AWS services, Bedrock model/region, competition rules and whether bank sandbox exists.
 - Confirm deployment target and runtime dependency upgrade strategy.
