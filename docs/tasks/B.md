@@ -33,3 +33,9 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - `calculate_cashflow`：A 允許收入沒有日期，這類收入改列 `unscheduled_incomes`，不放進任何月份。
   - 驗證：全部 34 項通過；Docker PostgreSQL `alembic upgrade head` 成功。
   - 待整合：A 的 obligations 合進 main 後再做 `/funding/allocate`、`/cashflow`、`/obligations/{id}/options`；D session 接上 `request.state.user_id`；前端頁面。
+- 2026-11-30 合併 A（Tina）、D（Annie）到 `peggy`，接上計算 API
+  - migration 改為 `0003_funding`，接在 A 的 `0002_document_payment` 後（單一 head）。
+  - `POST /funding/allocate`、`GET /cashflow`、`GET /obligations/{id}/options`：款項與收入讀 A 的 `get_obligations`／`get_incomes`（排除 sent/received），帳戶讀 B 表；request 不接受 client 傳款項。
+  - 匯率與付款規則暫用 `fixtures/demo.json`（`funding.service.market_inputs`），C 的 `get_rates` 完成後替換。
+  - 驗證：全部 57 項通過；Docker PostgreSQL 0001→0002→0003 upgrade 成功。
+  - 仍待：D 的 cookie session 寫入 `request.state.user_id`（A、B API 都靠它）；前端頁面。

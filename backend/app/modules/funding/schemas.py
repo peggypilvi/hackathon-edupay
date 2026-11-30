@@ -52,3 +52,9 @@ class MockConnectionRequest(BaseModel):
 
     bank_code: str = Field(min_length=1, max_length=32)
     consent: StrictBool
+
+
+class AllocateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    selected_account_ids: list[str] | None = None

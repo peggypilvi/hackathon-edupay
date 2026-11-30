@@ -187,3 +187,71 @@ def revoke_connection(session: Session, user_id: UUID, connection_id: UUID) -> d
     row.status = "revoked"  # 帳戶保留紀錄，但之後不算可用資金
     session.commit()
     return serialize_connection(row)
+
+
+# --- F3/F4/F5 計算 API 的輸入組裝 ---------------------------------------------
+
+DONE_STATUSES = {"sent", "received"}  # 已匯出／已收款的款項不再需要資金
+
+
+def market_inputs() -> tuple[list[dict], dict]:
+    """匯率與付款規則。C 的 get_rates 尚未提供前，先用 fixtures/demo.json（is_mock）。"""
+    import json
+
+    from app.core.config import FIXTURE_PATH
+    fixture = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+    return fixture.get("rates", []), fixture.get("payment_rules", {})
+
+
+def plan_inputs(session: Session, user_id: UUID) -> dict:
+    from app.modules.payments.service import current_user_revision, get_incomes, get_obligations
+    accounts, connections = funding_inputs(session, user_id)
+    rates, rules = market_inputs()
+    obligations = [o for o in get_obligations(user_id, session) if o["status"] not in DONE_STATUSES]
+    return {"obligations": obligations, "incomes": get_incomes(user_id, session),
+            "accounts": accounts, "connections": connections, "rates": rates, "rules": rules,
+            "revision": current_user_revision(session, user_id)}
+
+
+def allocation_for(session: Session, user_id: UUID, selected_account_ids=None) -> tuple[dict, object]:
+    from app.modules.funding.allocation import allocate_funds
+    inputs = plan_inputs(session, user_id)
+    result = allocate_funds(inputs["obligations"], inputs["accounts"], inputs["rates"],
+                            connections=inputs["connections"],
+                            selected_account_ids=selected_account_ids,
+                            revision=inputs["revision"])
+    return inputs, result
+
+
+def allocate(session: Session, user_id: UUID, selected_account_ids=None) -> dict:
+    inputs, result = allocation_for(session, user_id, selected_account_ids)
+    data = result.to_dict()
+    data["net_amounts"] = {k: fmt(v) for k, v in result.net_amounts.items()}
+    data["revision"] = inputs["revision"]
+    return data
+
+
+def cashflow(session: Session, user_id: UUID, chosen_methods: dict | None = None,
+             months: int = 12) -> dict:
+    from datetime import date
+
+    from app.modules.funding.cashflow import calculate_cashflow
+    inputs, result = allocation_for(session, user_id)
+    snapshot = {**inputs, "allocation": result, "chosen_methods": chosen_methods or {},
+                "wire_business_days": inputs["rules"].get("wire_business_days", 5),
+                "today": date.today()}
+    return calculate_cashflow(snapshot, months=months).to_dict()
+
+
+def options(session: Session, user_id: UUID, obligation_id: str, offers=None) -> dict:
+    from datetime import date
+
+    from app.modules.optimizer import compare_options
+    inputs, result = allocation_for(session, user_id)
+    obligation = next((o for o in inputs["obligations"] if o["id"] == obligation_id), None)
+    if obligation is None:
+        raise _not_found("Obligation")
+    return compare_options(obligation, inputs["accounts"], inputs["rates"], offers,
+                           allocation=result, connections=inputs["connections"],
+                           rules=inputs["rules"], today=date.today(),
+                           revision=inputs["revision"]).to_dict() | {"revision": inputs["revision"]}

@@ -8,8 +8,8 @@
 | F1 文件匯入與確認 | A | 開發中 | 假 Bedrock client 已測；未做線上模型呼叫 | import/confirm API 已實作；需 D session | 核准 model/region、C 事件消費與正式文件驗收 |
 | F2 繳款總覽 | A | 開發中 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；需 D session | 接 B 到帳日與整合驗收 |
 | F3 跨行資金 | B | 開發中：DB 表、帳戶 CRUD、Mock 連結／撤銷、資金總覽 API 已實作 | 合成 Mock 銀行 A/B | `/accounts`、`/connections/mock`、`DELETE /connections/{id}`、`/funding/summary` 可用；需 D session | D session 寫入 `request.state.user_id`；前端頁面 |
-| F4 現金流與缺口 | B | 開發中：`calculate_cashflow` 純函式可獨立驗證 | 離線資金分配案例 | 契約 | 接 A 收支、C 匯率區間與換匯步驟；API 與 UI |
-| F5 付款比較 | B | 開發中：`compare_options` 純函式可獨立驗證（費率為模擬值） | 離線方案案例 | 契約 | 接 C 匯率、D 優惠參數；正式費率表；API 與 UI |
+| F4 現金流與缺口 | B | 開發中：`GET /cashflow` 已接 A 款項與收入 | 匯率暫用 fixture | `/cashflow`、`/funding/allocate` 可用；需 D session | C 匯率區間與換匯步驟；前端頁面 |
+| F5 付款比較 | B | 開發中：`GET /obligations/{id}/options` 已接 A 款項（費率為模擬值） | 匯率暫用 fixture | 可用；需 D session | C 匯率、D 優惠（`offers`）；正式費率表；前端頁面 |
 | F6 換匯策略 | C | 頁面骨架 | Dashboard 匯率與離線計畫 | 契約 | 使用 B 缺口與期限 |
 | F7 重規劃與通知 | C | 頁面骨架 | 離線重規劃及過期版本案例 | 契約 | A/B/D 事件與服務 |
 | F8 付款追蹤 | A | 開發中 | 合成款項 | 手動狀態 API 已實作、revision 檢查 | D session、狀態整合驗收；匯出不代表收款 |

@@ -112,3 +112,62 @@ def test_user_isolation(api):
     assert client.get("/api/v1/accounts").json()["data"] == []
     assert client.patch(f"/api/v1/accounts/{account['id']}", json={"balance": "1"}).status_code == 404
     assert client.delete(f"/api/v1/accounts/{account['id']}").status_code == 404
+
+
+# --- 接 A 的款項：資金分配、現金流、付款比較 ---------------------------------
+
+def _seed_tuition(engine_user):
+    """直接寫 A 的表（合成資料）：學費 USD 16830，已確認抵扣 500 → 淨額 16330。"""
+    from datetime import date
+    from decimal import Decimal
+
+    from app.modules.documents.models import Deduction, PaymentObligation
+    session, user_id = engine_user
+    ob = PaymentObligation(id=uuid4(), user_id=user_id, name="Tuition", currency="USD",
+                           gross_amount=Decimal("16830"), due_date=date(2027, 7, 15),
+                           allowed_methods=["wire", "card", "ach"], source_key="t1")
+    session.add(ob)
+    session.flush()
+    session.add(Deduction(id=uuid4(), user_id=user_id, obligation_id=ob.id, amount=Decimal("500"),
+                          currency="USD", effective_status="confirmed", source_key="d1"))
+    session.commit()
+    return str(ob.id)
+
+
+@pytest.fixture
+def planned(api):
+    client, users, current = api
+    override = app.dependency_overrides[database_session]
+    gen = override()
+    session = next(gen)
+    obligation_id = _seed_tuition((session, users[0]))
+    gen.close()
+    client.post("/api/v1/accounts", json={"bank_code": "B", "currency": "USD", "balance": "5000"})
+    client.post("/api/v1/accounts", json={"bank_code": "T", "currency": "TWD", "balance": "600000"})
+    return client, obligation_id, users, current
+
+
+def test_allocate_uses_server_obligations(planned):
+    client, obligation_id, _, _ = planned
+    data = client.post("/api/v1/funding/allocate", json={}).json()["data"]
+    assert data["net_amounts"][obligation_id] == "16330"
+    assert data["allocations"][0]["amount"] == "5000"
+    assert data["gaps"] == [{"obligation_id": obligation_id, "currency": "USD", "amount": "11330"}]
+    assert client.post("/api/v1/funding/allocate",
+                       json={"obligations": []}).status_code == 422  # 不收 client 款項
+
+
+def test_cashflow_endpoint(planned):
+    client, obligation_id, _, _ = planned
+    data = client.get("/api/v1/cashflow?months=24").json()["data"]
+    out = [o for m in data["months"] for o in m["outflows"] if o.get("obligation_id") == obligation_id]
+    assert out and out[0]["amount"] == "11330" and out[0]["date"] == "2027-07-08"
+
+
+def test_options_endpoint_and_isolation(planned):
+    client, obligation_id, users, current = planned
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert data["eligible_options"] and data["eligible_options"][0]["rank"] == 1
+    assert any(o["method"] == "ach" for o in data["ineligible_options"])
+    current["user"] = users[1]
+    assert client.get(f"/api/v1/obligations/{obligation_id}/options").status_code == 404
