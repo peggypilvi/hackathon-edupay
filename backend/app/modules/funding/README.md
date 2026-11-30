@@ -10,3 +10,17 @@
 | `money.latest_send_date(due_date, business_days=5)` | 最晚匯出日，只排除週末 |
 
 測試：`tests/unit/test_b_engine.py`。API router、DB 表尚未實作。
+
+## API（F3）
+
+| Method / path | 說明 |
+|---|---|
+| `GET /api/v1/accounts` | 目前使用者的所有帳戶，含 `status`（連結撤銷／過期時非 active） |
+| `POST /api/v1/accounts` | 新增手動帳戶；金額用字串，拒絕 JSON number |
+| `PATCH/DELETE /api/v1/accounts/{id}` | 只限手動帳戶；連結帳戶回 409 |
+| `GET /api/v1/connections` | 連結清單 |
+| `POST /api/v1/connections/mock` | `{bank_code: "MOCK_BANK_A"\|"MOCK_BANK_B", consent: true}`，產生合成帳戶 |
+| `DELETE /api/v1/connections/{id}` | 撤銷授權；帳戶保留但不再計入可用資金 |
+| `GET /api/v1/funding/summary` | 各幣別可用存款、信用卡額度（不算資產）、排除的帳戶 |
+
+使用者由 `request.state.user_id` 決定（見 `auth.py`），需要 D 的 session 寫入。

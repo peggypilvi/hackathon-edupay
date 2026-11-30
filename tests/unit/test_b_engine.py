@@ -278,3 +278,30 @@ def test_cashflow_fx_steps_move_twd_outflow_earlier(demo):
 def test_cashflow_reports_items_beyond_window(demo):
     result = calculate_cashflow(snapshot(demo), RANGES, months=3)
     assert {b["obligation_id"] for b in result.beyond_window} == {"tuition", "housing"}
+
+
+# --- A 實際回傳格式（payments.service.serialize_obligation / get_incomes）---
+
+def test_engine_accepts_a_service_shapes():
+    from app.modules.funding import allocate_funds, calculate_cashflow
+    obligation = {"id": "7f1c0b5e-0000-0000-0000-000000000001", "name": "Tuition",
+                  "currency": "USD", "gross_amount": "16830", "net_amount": "16330",
+                  "due_date": "2027-07-15", "latest_send_date": "2027-07-08",
+                  "allowed_methods": ["wire"], "status": "funding_pending", "revision": 1}
+    accounts = [{"id": "u1", "type": "deposit", "currency": "USD", "balance": "5000",
+                 "available_amount": "5000", "status": "active"},
+                {"id": "t1", "type": "deposit", "currency": "TWD", "balance": "600000",
+                 "available_amount": "600000", "status": "active"}]
+    result = allocate_funds([obligation], accounts)
+    assert result.gap_for(obligation["id"]) == Decimal("11330")  # 用 A 已算好的 net_amount
+
+    incomes = [{"id": "i1", "name": "Scholarship", "currency": "USD", "amount": "2000",
+                "expected_date": None, "status": "pending_review", "condition": "GPA"},
+               {"id": "i2", "name": "Gift", "currency": "TWD", "amount": "10000",
+                "expected_date": "2027-03-01", "status": "pending_review", "condition": None}]
+    flow = calculate_cashflow({"obligations": [obligation], "accounts": accounts,
+                               "incomes": incomes, "rates": FIXTURE["rates"], "today": "2026-12-01"})
+    data = flow.to_dict()
+    assert [i["income_id"] for i in data["unscheduled_incomes"]] == ["i1"]
+    march = next(m for m in data["months"] if m["month"] == "2027-03")
+    assert march["inflow_twd_expected"] == "10000" and march["inflow_twd_confirmed"] == "0"

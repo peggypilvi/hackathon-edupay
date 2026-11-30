@@ -7,7 +7,7 @@
 | 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status` 可用 | Session、模組 router |
 | F1 文件匯入與確認 | A | 待做 | 離線抽取與確認案例 | 契約 | 上傳、人工確認、事件給 C |
 | F2 繳款總覽 | A | 頁面骨架 | Dashboard 與離線款項 | 義務 API 為契約 | 接 A 淨額及 B 到帳日 |
-| F3 跨行資金 | B | 開發中：資金分配與總覽純函式可獨立驗證 | Dashboard 與離線帳戶 | 契約；`allocate_funds`、`summarize_funding` 可呼叫 | 帳戶 CRUD、Mock 連結、session |
+| F3 跨行資金 | B | 開發中：DB 表、帳戶 CRUD、Mock 連結／撤銷、資金總覽 API 已實作 | 合成 Mock 銀行 A/B | `/accounts`、`/connections/mock`、`DELETE /connections/{id}`、`/funding/summary` 可用；需 D session | D session 寫入 `request.state.user_id`；前端頁面 |
 | F4 現金流與缺口 | B | 開發中：`calculate_cashflow` 純函式可獨立驗證 | 離線資金分配案例 | 契約 | 接 A 收支、C 匯率區間與換匯步驟；API 與 UI |
 | F5 付款比較 | B | 開發中：`compare_options` 純函式可獨立驗證（費率為模擬值） | 離線方案案例 | 契約 | 接 C 匯率、D 優惠參數；正式費率表；API 與 UI |
 | F6 換匯策略 | C | 頁面骨架 | Dashboard 匯率與離線計畫 | 契約 | 使用 B 缺口與期限 |

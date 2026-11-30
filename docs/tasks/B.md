@@ -27,3 +27,9 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - `funding/cashflow.py`：`calculate_cashflow`。12 個月、匯率區間、信用卡次月還款、換匯步驟、未確認收入另列情境。
   - 驗證：`cd backend && python -m pytest ../tests/unit/test_b_engine.py`，22 項通過（全部 27 項通過）；`make test-mocks` 通過。
   - 未做：持有成本與延後扣款利息（P1）、帳戶 CRUD／Mock 連結 API、DB 表、前端畫面、正式費率表。
+- 2026-11-30 F3 API 與 DB（`peggy` 分支）
+  - `funding/models.py`＋migration `0002_funding`：`bank_connections`、`financial_accounts`。
+  - `funding/router.py`、`service.py`：帳戶 CRUD（手動帳戶可改／刪，連結帳戶唯讀）、模擬連結（重複連結不重複建帳戶）、撤銷、資金總覽。
+  - `calculate_cashflow`：A 允許收入沒有日期，這類收入改列 `unscheduled_incomes`，不放進任何月份。
+  - 驗證：全部 34 項通過；Docker PostgreSQL `alembic upgrade head` 成功。
+  - 待整合：A 的 obligations 合進 main 後再做 `/funding/allocate`、`/cashflow`、`/obligations/{id}/options`；D session 接上 `request.state.user_id`；前端頁面。

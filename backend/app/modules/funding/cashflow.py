@@ -80,6 +80,7 @@ class CashflowResult:
     beyond_window: list[dict]
     assumptions: list[str]
     revision: int
+    unscheduled_incomes: list[dict] = field(default_factory=list)
 
     @property
     def gaps(self) -> list[dict]:
@@ -94,6 +95,7 @@ class CashflowResult:
         return {"opening_balance_twd": fmt(self.opening_balance_twd),
                 "months": [m.to_dict() for m in self.months], "gaps": self.gaps,
                 "feasible": self.feasible, "beyond_window": self.beyond_window,
+                "unscheduled_incomes": self.unscheduled_incomes,
                 "assumptions": self.assumptions, "revision": self.revision}
 
 
@@ -111,6 +113,7 @@ def calculate_cashflow(snapshot: Mapping[str, Any], fx_ranges: Any = None, *,
     wire_days = int(snapshot.get("wire_business_days", DEFAULT_WIRE_BUSINESS_DAYS))
     chosen = snapshot.get("chosen_methods") or {}
     beyond: list[dict] = []
+    unscheduled: list[dict] = []
     assumptions = [
         "外幣以匯率區間換算台幣，保守餘額用支出上限、收入下限",
         f"電匯在最晚匯出日（截止日前 {wire_days} 個營業日，只排除週末）所在月份付出",
@@ -193,11 +196,15 @@ def calculate_cashflow(snapshot: Mapping[str, Any], fx_ranges: Any = None, *,
         currency = income["currency"]
         low, high = twd(currency, dec(income["amount"]))
         status = "confirmed" if income.get("status") == "confirmed" else "expected"
-        place(_month(to_date(income["expected_date"])), "in",
-              {"income_id": str(income.get("id", "")), "name": income.get("name", ""),
-               "currency": currency, "amount": fmt(dec(income["amount"])),
-               "twd_low": low, "twd_high": high, "status": status,
-               "condition": income.get("condition")})
+        item = {"income_id": str(income.get("id", "")), "name": income.get("name", ""),
+                "currency": currency, "amount": fmt(dec(income["amount"])),
+                "twd_low": low, "twd_high": high, "status": status,
+                "condition": income.get("condition")}
+        if not income.get("expected_date"):
+            # A 允許收入沒有入帳日：不放進任何月份，另列待補日期
+            unscheduled.append(item)
+            continue
+        place(_month(to_date(income["expected_date"])), "in", item)
 
     balance = opening
     balance_expected = opening
@@ -210,5 +217,8 @@ def calculate_cashflow(snapshot: Mapping[str, Any], fx_ranges: Any = None, *,
         row.end_balance_twd_with_expected = balance_expected
         row.shortfall_twd = max(ZERO, -balance)
 
-    return CashflowResult(opening, [rows[m] for m in window], beyond, assumptions, revision)
+    if unscheduled:
+        assumptions.append("沒有入帳日期的收入不計入任何月份，請補上日期")
+    return CashflowResult(opening, [rows[m] for m in window], beyond, assumptions, revision,
+                          unscheduled)
 

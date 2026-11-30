@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.config import FIXTURE_PATH
+from app.modules.funding.router import router as funding_router
 from app.shared.contracts import DemoStatus, Envelope
 
 app = FastAPI(title="EduPay AI Starter", version="0.1.0")
@@ -50,3 +51,4 @@ def dashboard() -> Envelope[dict]:
 
 # Add owner routers here once their authenticated service contracts are ready.
 app.include_router(router)
+app.include_router(funding_router)
