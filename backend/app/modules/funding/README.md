@@ -31,6 +31,32 @@
 
 匯率用 C 的 `fx.rates.get_rates(session=, user_id=)`（含該使用者的示範匯率事件），付款規則仍讀 `fixtures/demo.json`。使用者由 `request.state.user_id` 決定（見 `auth.py`），由 D 的 session 寫入。
 
+## 帳戶細節（手動輸入）
+
+- **共用欄位：** `nickname`、`bank_id`（參考資料的銀行代號）、`reserved_amount`（保留不動用）、`note`。
+- **信用卡：** `card_product_id`（參考資料卡片，選了會自動帶入海外手續費與回饋）、`card_fee_rate`、`card_reward_rate`、`statement_day`、`payment_due_day`。現金流依結帳日與繳款日，把刷卡款排在實際繳款月。
+- **定存：** `start_date`、`maturity_date`、`interest_rate`、`auto_renew`。未到期的定存不算現在可用：只分配給最晚匯出日在到期日之後的款項；台幣定存在到期月列為現金流收入。
+- 不屬於該類型的欄位會自動清掉。`PATCH /accounts/{id}` 可修改上述欄位，只限手動帳戶。
+- `/funding/summary` 另回 `locked_deposits`（未到期定存）與 `reserved_by_currency`。
+
+## 華南模擬帳戶 API
+
+`POST /connections/mock {bank_code: "HNCB"}` 模擬「華南導入 EduPay 後，提供帳戶 API」的情境。它會回傳活存、美元外幣活存、一年期定存（含起存日、到期日、利率）、信用卡（含結帳日、繳款日、費率），全部標示 `is_mock`。其他銀行受法規限制無法連結，改用手動輸入。
+
+## 公開參考資料（`optimizer/bank_rates.py`、`optimizer/reference_data.json`）
+
+| Method / path | 說明 |
+|---|---|
+| `GET /api/v1/reference/banks` | 銀行清單、最新官網牌告（即期與現鈔）、掛牌時間、電匯收費、核對等級（官網資料、第三方整理、模擬值）、來源連結與來源頁變動狀態 |
+| `GET /api/v1/reference/cards` | 信用卡參考資料（海外手續費、回饋、條件說明、來源） |
+| `POST /api/v1/reference/refresh` | 手動更新牌告；仍受 TTL 限制 |
+
+- **自動更新匯率：** 元大、玉山兩家，讀取時若最新一筆超過 `BANK_RATES_TTL_SECONDS`（預設 900 秒）就重新抓取。也可以排程執行 `python -m app.modules.optimizer.bank_rates`（加上 `--sources` 會一併檢查收費與卡片的來源頁）。抓取失敗就沿用上一筆，並顯示掛牌時間。
+- **沒有自動抓取的銀行：** 國泰世華的頁面會拒絕程式化讀取；臺灣銀行有機器人驗證；華南的頁面用網頁程式載入；郵局找不到公開牌告。這些都不繞過，畫面上會說明原因。
+- **收費與卡片：** 由人工整理，附來源與核對日期，不會自動改數字。來源頁內容若變動，就標成「待重新核對」。
+- **付款比較：** 每家有牌告的銀行各產生一個電匯方案，使用該行的牌告與收費（`compare_options(wire_fees=...)`）；C 的報價（示範匯率）保留在第一個，信用卡與第三方用它估值。
+- 測試時 `tests/conftest.py` 設 `BANK_RATES_MODE=off`，不連網。
+
 ## 與 C 的串接
 
 - **匯率：** 資金分配、付款比較、現金流都用 C 的 `get_rates`，和「智慧換匯」「AI 通知」看到的是同一份報價。

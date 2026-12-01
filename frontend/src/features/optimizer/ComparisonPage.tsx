@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, methodNames, money, providerName, type Obligation, type OptionsData, type PaymentOption, type PaymentSelection } from '../funding/api'
+import {
+  api, localDate, methodNames, money, providerName, rateToPercent, verificationNames,
+  type BankRef, type Obligation, type OptionsData, type PaymentOption, type PaymentSelection, type ReferenceBanks,
+} from '../funding/api'
 import '../funding/funding.css'
 
 type Load<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T }
@@ -46,6 +49,8 @@ function OptionCard({ option, currency, selected, busy, onSelect }: CardProps) {
       <span>需新增台幣支出 TWD {money(option.new_cash_twd)}</span>
       <span>到帳約 {option.arrival_business_days ?? '—'} 個營業日</span>
       <span>最晚 {option.latest_send_date ?? '—'} 付出</span>
+      {!option.is_mock && option.method === 'wire' && option.as_of &&
+        <span>匯率：{providerName(option.provider)} 官網牌告即期賣出（掛牌 {option.as_of}）</span>}
     </div>
     <details><summary className="b-muted">費用明細</summary>
       <ul className="b-breakdown">{Object.entries(option.fee_breakdown).map(([key, value]) => <li key={key}>
@@ -135,6 +140,56 @@ function Options({ obligation }: { obligation: Obligation }) {
   </>
 }
 
+function wireText(wire: NonNullable<BankRef['wire']>) {
+  const fee = wire.fee_rate === '0'
+    ? (wire.fee_min_twd === '0' ? '免手續費' : `手續費 TWD ${money(wire.fee_min_twd)}`)
+    : `手續費 ${rateToPercent(wire.fee_rate)}%（${money(wire.fee_min_twd)}–${money(wire.fee_max_twd)}）`
+  return `${wire.channel}：${fee}＋郵電費 TWD ${money(wire.cable_fee_twd)}`
+}
+
+/** 各銀行官網牌告與電匯收費（B 的參考資料 API）。 */
+function BankReferencePanel({ currency }: { currency: string }) {
+  const [data, setData] = useState<ReferenceBanks | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = () => api<ReferenceBanks>('/reference/banks').then((r) => { setData(r.data); setError('') })
+    .catch((caught) => setError(errorText(caught)))
+  useEffect(() => { load() }, [])
+  async function refresh() {
+    setBusy(true)
+    try { await api('/reference/refresh', { method: 'POST' }); await load() }
+    catch (caught) { setError(errorText(caught)) } finally { setBusy(false) }
+  }
+
+  return <section className="b-panel" aria-labelledby="b-reference">
+    <h2 id="b-reference">各銀行牌告匯率與電匯收費（公開資料）</h2>
+    {error && <p role="alert" className="b-error-text">{error}</p>}
+    {!data ? !error && <p role="status">載入中…</p> : <>
+      <p className="b-muted">{data.disclaimer} 匯率每 {Math.round(data.rates_ttl_seconds / 60)} 分鐘自動從銀行官網更新
+        {data.rates_fetched_at ? `（最近一次 ${localDate(data.rates_fetched_at)} ${new Date(data.rates_fetched_at).toLocaleTimeString('zh-TW')}）` : '（尚未取得）'}
+        {data.rates_mode === 'off' && '；目前環境已關閉自動抓取'}。收費與卡片資料整理於 {data.checked_at}。</p>
+      <div className="b-table-wrap"><table className="b-table b-ref-table">
+        <thead><tr><th>銀行</th><th>{currency} 即期買入／賣出</th><th>掛牌時間</th><th>電匯收費</th><th>資料來源</th></tr></thead>
+        <tbody>{data.banks.map((bank) => {
+          const rate = bank.rates.find((r) => r.currency === currency)
+          return <tr key={bank.id}>
+            <th scope="row">{bank.name}</th>
+            <td>{rate ? `${rate.spot_buy} ／ ${rate.spot_sell}` : <small>{bank.rate_unavailable_reason ?? '無此幣別'}</small>}</td>
+            <td>{rate?.board_time ?? '—'}</td>
+            <td>{bank.wire ? <>{wireText(bank.wire)}<small>{bank.wire.note}</small></> : <small>尚未整理（試算用模擬值）</small>}</td>
+            <td>{bank.wire && <span className={`b-tag ${bank.wire.verification === 'official' ? 'b-tag-selected' : 'b-tag-warn'}`}>
+              {verificationNames[bank.wire.verification]}</span>}
+              {bank.wire?.source_check?.status === 'changed' && <span className="b-tag b-tag-warn">來源頁已變動，待重新核對</span>}
+              {bank.wire && <a href={bank.wire.source_url} target="_blank" rel="noreferrer"> 收費來源</a>}
+              {bank.rate_source_url && <a href={bank.rate_source_url} target="_blank" rel="noreferrer"> 匯率頁</a>}</td>
+          </tr>
+        })}</tbody>
+      </table></div>
+      <button type="button" className="b-secondary" disabled={busy} onClick={refresh}>{busy ? '更新中…' : '立即更新匯率'}</button>
+    </>}
+  </section>
+}
+
 export function ComparisonPage() {
   const [state, setState] = useState<Load<Obligation[]>>({ status: 'loading' })
   const [selected, setSelected] = useState('')
@@ -167,5 +222,6 @@ export function ComparisonPage() {
       </div>
       <Options obligation={obligation} />
     </section>
+    <BankReferencePanel currency={obligation.currency} />
   </div>
 }

@@ -1,0 +1,331 @@
+"""各銀行公開牌告匯率與收費參考資料（B：F5 付款比較的真實費率來源）。
+
+- 匯率：從銀行官網公開頁面讀取即期／現鈔牌告，存進 `bank_rate_snapshots`。讀取時若最新一筆超過
+  `BANK_RATES_TTL_SECONDS`（預設 900 秒）就重新抓取；也可用 `python -m app.modules.optimizer.bank_rates`
+  排程更新。抓不到時沿用上一筆並標示時間，不捏造數字。
+- 收費表與信用卡：`reference_data.json` 由人工整理並標示來源與核對等級；`check_sources` 會讀取來源頁
+  計算內容 hash，頁面有變動就標示需要重新核對（不自動改數字）。
+- 只低頻讀取公開頁面，使用可辨識的 User-Agent；遇到機器人驗證或拒絕程式化讀取的網站就不抓。
+- `BANK_RATES_MODE=off` 時完全不連網（測試預設）。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import logging
+import os
+import re
+import sys
+import threading
+import urllib.request
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from functools import lru_cache
+from pathlib import Path
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.modules.funding.models import BankRateSnapshot, ReferenceSourceCheck
+from app.modules.optimizer.fees import DEFAULT_FEES, FeeSchedule
+
+logger = logging.getLogger("edupay.bank_rates")
+
+DATA_PATH = Path(__file__).with_name("reference_data.json")
+USER_AGENT = "EduPay-hackathon-demo/0.1 (low-frequency public rate reader)"
+TAIPEI = ZoneInfo("Asia/Taipei")
+CURRENCIES = ("USD", "EUR", "JPY", "GBP", "AUD", "CAD", "HKD", "CNY", "SGD", "CHF", "NZD")
+_refresh_lock = threading.Lock()
+
+
+@lru_cache(maxsize=1)
+def reference_data() -> dict:
+    return json.loads(DATA_PATH.read_text(encoding="utf-8"))
+
+
+def banks() -> list[dict]:
+    return reference_data()["banks"]
+
+
+def bank(bank_id: str | None) -> dict | None:
+    return next((b for b in banks() if b["id"] == bank_id), None)
+
+
+def cards() -> list[dict]:
+    return reference_data()["cards"]
+
+
+def card(card_id: str | None) -> dict | None:
+    return next((c for c in cards() if c["id"] == card_id), None)
+
+
+def mode() -> str:
+    return os.getenv("BANK_RATES_MODE", "live").strip().lower()
+
+
+def ttl_seconds() -> int:
+    return int(os.getenv("BANK_RATES_TTL_SECONDS", "900") or 900)
+
+
+# ------------------------------------------------------------------ 解析（純函式，可用存下的頁面測試）
+
+def _text(page: str) -> str:
+    page = re.sub(r"<script.*?</script>|<style.*?</style>", " ", page, flags=re.S | re.I)
+    page = re.sub(r"<[^>]+>", " ", page)
+    return re.sub(r"\s+", " ", html.unescape(page))
+
+
+def _num(value: str) -> Decimal | None:
+    try:
+        number = Decimal(value)
+    except (InvalidOperation, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def parse_yuanta(page: str) -> tuple[list[dict], str | None]:
+    """元大：表格依序為 即期買入、即期賣出、現鈔買入、現鈔賣出；日期為民國年。"""
+    text = _text(page)
+    rows = []
+    for m in re.finditer(r"\(\s*([A-Z]{3})\s*\)\s+([\d.\-]+)\s+([\d.\-]+)\s+([\d.\-]+)\s+([\d.\-]+)", text):
+        currency = m.group(1)
+        if currency not in CURRENCIES or any(r["currency"] == currency for r in rows):
+            continue
+        rows.append({"currency": currency, "spot_buy": _num(m.group(2)), "spot_sell": _num(m.group(3)),
+                     "cash_buy": _num(m.group(4)), "cash_sell": _num(m.group(5))})
+    board_time = None
+    if (d := re.search(r"掛牌日期[:：]\s*(\d{2,3})/(\d{1,2})/(\d{1,2})", text)) and \
+            (t := re.search(r"更新時間[:：]\s*(\d{1,2}:\d{2}:\d{2})", text)):
+        year = int(d.group(1)) + 1911
+        board_time = f"{year:04d}-{int(d.group(2)):02d}-{int(d.group(3)):02d} {t.group(1)}"
+    return rows, board_time
+
+
+def parse_esun(page: str) -> tuple[list[dict], str | None]:
+    """玉山：每列為 即期買入／賣出、網銀優惠買入／賣出、現金買入／賣出。"""
+    text = _text(page)
+    rows = []
+    pattern = r"\b([A-Z]{3}) 銀行買入 銀行賣出 (\S+) (\S+) (\S+) (\S+)(?: (\S+) (\S+))?"
+    for m in re.finditer(pattern, text):
+        currency = m.group(1)
+        if currency not in CURRENCIES or any(r["currency"] == currency for r in rows):
+            continue
+        rows.append({"currency": currency, "spot_buy": _num(m.group(2)), "spot_sell": _num(m.group(3)),
+                     "cash_buy": _num(m.group(6) or ""), "cash_sell": _num(m.group(7) or "")})
+    board_time = None
+    if d := re.search(r"資料日期[:：]\s*(\d{4})年(\d{2})月(\d{2})日\s*(\d{2}:\d{2}:\d{2})", text):
+        board_time = f"{d.group(1)}-{d.group(2)}-{d.group(3)} {d.group(4)}"
+    return rows, board_time
+
+
+PARSERS: dict[str, Callable[[str], tuple[list[dict], str | None]]] = {
+    "yuanta": parse_yuanta,
+    "esun": parse_esun,
+}
+
+
+def _http_get(url: str, timeout: float = 10.0) -> str:
+    from urllib.parse import quote
+    url = quote(url, safe=":/?&=%#+,;@")  # 中文路徑要先編碼
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-TW"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 固定 https 來源
+        return response.read().decode("utf-8", errors="replace")
+
+
+Fetcher = Callable[[str], str]
+
+
+# ------------------------------------------------------------------ 抓取與儲存
+
+def latest_fetch(session: Session) -> datetime | None:
+    value = session.scalar(select(func.max(BankRateSnapshot.fetched_at)))
+    if value is not None and value.tzinfo is None:  # SQLite 不存時區
+        value = value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def refresh(session: Session, *, fetch: Fetcher | None = None, force: bool = False,
+            now: datetime | None = None) -> dict:
+    """抓取所有有公開來源的銀行。成功的銀行各寫一批快照；失敗的保留上一筆。呼叫端不需 commit。"""
+    if mode() == "off" and fetch is None:
+        return {"status": "off", "banks": {}}
+    now = now or datetime.now(timezone.utc)
+    if not _refresh_lock.acquire(blocking=False):
+        return {"status": "busy", "banks": {}}
+    try:
+        last = latest_fetch(session)
+        if not force and last is not None and now - last < timedelta(seconds=ttl_seconds()):
+            return {"status": "fresh", "banks": {}}
+        fetch = fetch or _http_get
+        results: dict[str, str] = {}
+        for item in banks():
+            source = item.get("rate_source")
+            if not source:
+                continue
+            parser = PARSERS.get(source["parser"])
+            try:
+                rows, board_time = parser(fetch(source["url"]))
+            except Exception as error:  # noqa: BLE001 網路／版面變動：記錄後沿用上一筆
+                logger.warning("bank rate fetch failed bank=%s error=%s", item["id"], type(error).__name__)
+                results[item["id"]] = f"failed:{type(error).__name__}"
+                continue
+            rows = [r for r in rows if r["spot_sell"] and r["spot_buy"]]
+            if not rows:
+                results[item["id"]] = "failed:NO_RATES"
+                continue
+            for row in rows:
+                session.add(BankRateSnapshot(id=uuid4(), bank_id=item["id"], board_time=board_time,
+                                             source_url=source["url"], fetched_at=now, **row))
+            results[item["id"]] = f"ok:{len(rows)}"
+        session.commit()
+        return {"status": "refreshed", "banks": results}
+    finally:
+        _refresh_lock.release()
+
+
+def _fmt(value: Decimal | None) -> str | None:
+    return None if value is None else format(value.normalize(), "f")
+
+
+def current_rates(session: Session, *, auto_refresh: bool = True) -> list[dict]:
+    """每家銀行每個幣別最新一筆牌告。需要時先自動更新（TTL 內不重抓）。"""
+    if auto_refresh and mode() != "off":
+        try:
+            refresh(session)
+        except Exception as error:  # noqa: BLE001 更新失敗不影響讀取舊資料
+            session.rollback()
+            logger.warning("bank rate refresh failed: %s", type(error).__name__)
+    newest = (select(BankRateSnapshot.bank_id, BankRateSnapshot.currency,
+                     func.max(BankRateSnapshot.fetched_at).label("fetched_at"))
+              .group_by(BankRateSnapshot.bank_id, BankRateSnapshot.currency).subquery())
+    rows = session.scalars(select(BankRateSnapshot).join(newest, (BankRateSnapshot.bank_id == newest.c.bank_id)
+                                                         & (BankRateSnapshot.currency == newest.c.currency)
+                                                         & (BankRateSnapshot.fetched_at == newest.c.fetched_at))
+                           .order_by(BankRateSnapshot.bank_id, BankRateSnapshot.currency)).all()
+    out = []
+    for row in rows:
+        fetched = row.fetched_at if row.fetched_at.tzinfo else row.fetched_at.replace(tzinfo=timezone.utc)
+        out.append({"bank_id": row.bank_id, "currency": row.currency,
+                    "spot_buy": _fmt(row.spot_buy), "spot_sell": _fmt(row.spot_sell),
+                    "cash_buy": _fmt(row.cash_buy), "cash_sell": _fmt(row.cash_sell),
+                    "board_time": row.board_time, "fetched_at": fetched.isoformat(),
+                    "source_url": row.source_url, "is_mock": False})
+    return out
+
+
+def rates_for_comparison(session: Session, currency: str) -> list[dict]:
+    """轉成 compare_options 的 rate 格式：每家銀行一筆，provider 為銀行簡稱。"""
+    out = []
+    for row in current_rates(session):
+        if row["currency"] != currency:
+            continue
+        info = bank(row["bank_id"]) or {}
+        out.append({"currency": currency, "bid": row["spot_buy"], "ask": row["spot_sell"],
+                    "provider": info.get("short_name", row["bank_id"]), "bank_id": row["bank_id"],
+                    "source": "bank_board", "as_of": row["board_time"] or row["fetched_at"],
+                    "fetched_at": row["fetched_at"], "is_mock": False})
+    return out
+
+
+def wire_fee_schedule(bank_id: str) -> FeeSchedule | None:
+    """銀行的電匯收費（reference_data.json）轉成 FeeSchedule；沒有資料回 None（沿用模擬值）。"""
+    info = bank(bank_id)
+    wire = info and info.get("wire")
+    if not wire:
+        return None
+    from dataclasses import replace
+    return replace(DEFAULT_FEES, wire_fee_rate=Decimal(wire["fee_rate"]),
+                   wire_fee_min_twd=Decimal(wire["fee_min_twd"]),
+                   wire_fee_max_twd=Decimal(wire["fee_max_twd"]),
+                   wire_cable_fee_twd=Decimal(wire["cable_fee_twd"]), is_mock=False)
+
+
+# ------------------------------------------------------------------ 來源頁變動偵測
+
+def source_urls() -> list[str]:
+    urls = [b["wire"]["source_url"] for b in banks() if b.get("wire")]
+    urls += [u for c in cards() for u in c.get("source_urls", [])]
+    return sorted(set(urls))
+
+
+def check_sources(session: Session, *, fetch: Fetcher | None = None, now: datetime | None = None) -> dict:
+    """讀取收費表／卡片來源頁，內容 hash 有變就標 changed（需人工重新核對 reference_data.json）。"""
+    fetch = fetch or _http_get
+    now = now or datetime.now(timezone.utc)
+    summary: dict[str, str] = {}
+    for url in source_urls():
+        row = session.get(ReferenceSourceCheck, url)
+        try:
+            digest = hashlib.sha256(fetch(url).encode("utf-8")).hexdigest()
+        except Exception:  # noqa: BLE001
+            digest = None
+        if row is None:
+            row = ReferenceSourceCheck(source_url=url, content_hash=digest,
+                                       status="first_seen" if digest else "unreachable", checked_at=now)
+            session.add(row)
+        elif digest is None:
+            row.status, row.checked_at = "unreachable", now
+        elif row.content_hash is None:  # 之前讀不到，這次第一次取得內容
+            row.status, row.content_hash, row.checked_at = "first_seen", digest, now
+        elif row.content_hash and digest != row.content_hash:
+            row.status, row.content_hash, row.checked_at, row.changed_at = "changed", digest, now, now
+        else:
+            row.status = "changed" if row.status == "changed" else "unchanged"
+            row.content_hash, row.checked_at = digest, now
+        summary[url] = row.status
+    session.commit()
+    return summary
+
+
+def source_status(session: Session) -> dict[str, dict]:
+    out = {}
+    for row in session.scalars(select(ReferenceSourceCheck)).all():
+        checked = row.checked_at if row.checked_at.tzinfo else row.checked_at.replace(tzinfo=timezone.utc)
+        out[row.source_url] = {"status": row.status, "checked_at": checked.isoformat()}
+    return out
+
+
+def catalog(session: Session) -> dict:
+    """GET /reference/banks、/reference/cards 的資料：銀行、收費、最新牌告、來源狀態。"""
+    rates = current_rates(session)
+    checks = source_status(session)
+    data = reference_data()
+    bank_items = []
+    for item in data["banks"]:
+        wire = dict(item["wire"]) if item.get("wire") else None
+        if wire:
+            wire["source_check"] = checks.get(wire["source_url"])
+        bank_items.append({
+            "id": item["id"], "name": item["name"], "short_name": item["short_name"],
+            "rates": [r for r in rates if r["bank_id"] == item["id"]],
+            "rate_source_url": (item.get("rate_source") or {}).get("url") or item.get("rate_page_url"),
+            "rate_auto_update": bool(item.get("rate_source")),
+            "rate_unavailable_reason": item.get("rate_unavailable_reason"),
+            "wire": wire,
+        })
+    card_items = [{**c, "source_checks": {u: checks.get(u) for u in c.get("source_urls", [])}}
+                  for c in data["cards"]]
+    last = latest_fetch(session)
+    return {"checked_at": data["checked_at"], "disclaimer": data["disclaimer"],
+            "verification_levels": data["verification_levels"], "banks": bank_items, "cards": card_items,
+            "rates_fetched_at": last.isoformat() if last else None,
+            "rates_mode": mode(), "rates_ttl_seconds": ttl_seconds()}
+
+
+def main() -> int:
+    """排程用：python -m app.modules.optimizer.bank_rates [--sources]"""
+    from app.core.database import engine
+    with Session(engine()) as session:
+        print(json.dumps(refresh(session, force=True), ensure_ascii=False))
+        if "--sources" in sys.argv:
+            print(json.dumps(check_sources(session), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

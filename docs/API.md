@@ -37,6 +37,9 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 | B | POST /funding/allocate | selected_account_ids?（款項與帳戶由伺服器讀，不收 client 款項） | allocations[],gaps[],net_amounts,revision,funding_revision |
 | B | GET /cashflow | months? | months[],gaps[],feasible,beyond_window[],unscheduled_incomes[],assumptions[],fx_plan,rates[],funding_revision |
 | B | GET /obligations/{id}/options | — | eligible_options[],ineligible_options[],huanan_linked,partner_offer,selection,funding_revision |
+| B | GET /reference/banks | — | banks[]（rates[], wire, verification, source_url）,rates_fetched_at,disclaimer |
+| B | GET /reference/cards | — | cards[]（overseas_fee_rate, reward_rate, reward_note, verification, source_urls） |
+| B | POST /reference/refresh | — | status,banks{} |
 | B | PUT /obligations/{id}/selected-option | option_id,expected_revision | selection |
 | B | DELETE /obligations/{id}/selected-option | — | obligation_id,removed |
 

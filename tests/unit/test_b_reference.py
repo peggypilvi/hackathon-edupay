@@ -1,0 +1,141 @@
+"""B 參考資料：銀行牌告解析、更新規則、各行電匯收費、帳戶細節的計算規則（不連網）。"""
+
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.core.database import Base
+from app.main import app  # noqa: F401  registers all tables (users, A, B, C)
+from app.modules.funding.allocation import allocate_funds, summarize_funding
+from app.modules.funding.cashflow import calculate_cashflow
+from app.modules.funding.money import card_payment_date
+from app.modules.optimizer import bank_rates, compare_options
+
+# 與官網版面相同結構的最小片段（數字為測試值）
+YUANTA_PAGE = """<div>掛牌日期： 115/12/1 更新時間： 23:55:04</div><table>
+<tr><td>美 元 (USD)</td><td>32.8750</td><td>33.0110</td><td>32.6250</td><td>33.2390</td></tr>
+<tr><td>日 圓 (JPY)</td><td>0.2040</td><td>0.2072</td><td>0.1998</td><td>0.2094</td></tr>
+<tr><td>韓 元(KRW)</td><td>-</td><td>-</td><td>0.0233</td><td>0.0263</td></tr></table>"""
+ESUN_PAGE = """<p>資料日期： 2026年12月02日 00:01:20</p><table>
+<tr><td>美元 USD</td><td>銀行買入</td><td>銀行賣出</td><td>32.91</td><td>33.01</td><td>-</td><td>-</td>
+<td>32.66</td><td>33.21</td></tr>
+<tr><td>歐元 EUR</td><td>銀行買入</td><td>銀行賣出</td><td>35.65</td><td>36.05</td><td>-</td><td>-</td>
+<td>35.36</td><td>36.36</td></tr></table>"""
+PAGES = {"https://www.yuantabank.com.tw/bank/exchangeRate/hostccy.do": YUANTA_PAGE,
+         "https://www.esunbank.com/zh-tw/personal/deposit/rate/forex/foreign-exchange-rates": ESUN_PAGE}
+
+
+@pytest.fixture
+def session():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as s:
+        yield s
+    engine.dispose()
+
+
+def test_parse_yuanta_and_esun():
+    rows, board = bank_rates.parse_yuanta(YUANTA_PAGE)
+    assert board == "2026-12-01 23:55:04"
+    usd = next(r for r in rows if r["currency"] == "USD")
+    assert (usd["spot_buy"], usd["spot_sell"], usd["cash_sell"]) == \
+        (Decimal("32.8750"), Decimal("33.0110"), Decimal("33.2390"))
+    assert "KRW" not in {r["currency"] for r in rows}  # 沒有即期報價的幣別不收
+    rows, board = bank_rates.parse_esun(ESUN_PAGE)
+    assert board == "2026-12-02 00:01:20"
+    assert {r["currency"]: str(r["spot_sell"]) for r in rows} == {"USD": "33.01", "EUR": "36.05"}
+
+
+def test_refresh_ttl_and_failure_keeps_last(session, monkeypatch):
+    monkeypatch.setenv("BANK_RATES_MODE", "live")
+    now = datetime(2026, 12, 2, 1, 0, tzinfo=timezone.utc)
+    result = bank_rates.refresh(session, fetch=PAGES.__getitem__, now=now)
+    assert result["banks"] == {"yuanta": "ok:2", "esun": "ok:2"}
+    # TTL 內不重抓
+    assert bank_rates.refresh(session, fetch=PAGES.__getitem__, now=now + timedelta(minutes=5))["status"] == "fresh"
+
+    def broken(url):
+        raise OSError("down")
+
+    later = now + timedelta(hours=1)
+    assert bank_rates.refresh(session, fetch=broken, now=later)["banks"]["yuanta"] == "failed:OSError"
+    rates = bank_rates.current_rates(session, auto_refresh=False)
+    usd = next(r for r in rates if r["bank_id"] == "yuanta" and r["currency"] == "USD")
+    assert usd["spot_sell"] == "33.011" and usd["board_time"] == "2026-12-01 23:55:04"
+    assert all(not r["is_mock"] for r in rates)
+
+
+def test_off_mode_never_fetches(session, monkeypatch):
+    monkeypatch.setenv("BANK_RATES_MODE", "off")
+    assert bank_rates.refresh(session)["status"] == "off"
+    assert bank_rates.current_rates(session) == []
+
+
+def test_each_bank_wire_fees_used_in_comparison(session, monkeypatch):
+    monkeypatch.setenv("BANK_RATES_MODE", "live")
+    bank_rates.refresh(session, fetch=PAGES.__getitem__, force=True)
+    rates = bank_rates.rates_for_comparison(session, "USD")
+    fees = {r["provider"]: bank_rates.wire_fee_schedule(r["bank_id"]) for r in rates}
+    obligation = {"id": "t", "currency": "USD", "gross_amount": "10000", "due_date": "2027-07-15",
+                  "allowed_methods": ["wire"]}
+    result = compare_options(obligation, [], rates, wire_fees=fees, today="2026-12-02")
+    by = {o.provider: o for o in result.eligible_options}
+    assert set(by) == {"元大", "玉山"}
+    # 元大：0.05%（330,110 × 0.0005 = 165 → 最低 200）＋郵電 400；玉山網銀：固定 100＋郵電 300
+    assert by["元大"].fee_breakdown["wire_fee_twd"] == Decimal("200")
+    assert by["元大"].fee_breakdown["cable_fee_twd"] == Decimal("400")
+    assert by["玉山"].fee_breakdown["wire_fee_twd"] == Decimal("100")
+    assert by["玉山"].fee_breakdown["cable_fee_twd"] == Decimal("300")
+    assert not by["元大"].is_mock and by["元大"].as_of == "2026-12-01 23:55:04"
+    assert len({o.id for o in result.eligible_options}) == 2  # 中文名稱的方案 id 不會撞號
+
+
+def test_source_check_flags_changed_pages(session):
+    content = {u: "v1" for u in bank_rates.source_urls()}
+    first = bank_rates.check_sources(session, fetch=content.__getitem__)
+    assert set(first.values()) == {"first_seen"}
+    url = bank_rates.source_urls()[0]
+    content[url] = "v2"
+    second = bank_rates.check_sources(session, fetch=content.__getitem__)
+    assert second[url] == "changed" and list(second.values()).count("changed") == 1
+
+
+def test_card_payment_date_follows_statement_cycle():
+    assert card_payment_date("2027-07-10", 5, 20) == date(2027, 8, 20)   # 過了 5 日結帳 → 下期
+    assert card_payment_date("2027-07-03", 5, 20) == date(2027, 7, 20)   # 本期帳單當月 20 日繳
+    assert card_payment_date("2027-07-03", 25, 10) == date(2027, 8, 10)  # 繳款日在結帳後次月
+    assert card_payment_date("2027-01-31", None, None) == date(2027, 2, 28)
+
+
+def _acct(i, currency, balance, **extra):
+    return {"id": i, "type": extra.pop("type", "deposit"), "currency": currency, "balance": balance,
+            "status": "active", **extra}
+
+
+def test_time_deposit_and_reserved_amount_rules():
+    obligation = {"id": "t", "currency": "USD", "gross_amount": "8000", "due_date": "2027-02-15"}
+    accounts = [_acct("fd", "USD", "5000", type="savings", maturity_date="2027-06-30"),
+                _acct("cur", "USD", "6000", reserved_amount="1000")]
+    result = allocate_funds([obligation], accounts)
+    # 定存 6/30 才到期，趕不上 2 月的學費；活存保留 1,000 不動用
+    assert [(a.account_id, a.amount) for a in result.allocations] == [("cur", Decimal("5000"))]
+    assert result.gap_for("t") == Decimal("3000")
+    summary = summarize_funding(accounts, today="2026-12-02")
+    assert summary["balances_by_currency"] == {"USD": "5000"}
+    assert summary["locked_deposits"][0]["maturity_date"] == "2027-06-30"
+    assert summary["reserved_by_currency"] == {"USD": "1000"}
+
+
+def test_twd_time_deposit_matures_into_cashflow():
+    snapshot = {"obligations": [], "accounts": [
+        _acct("twd", "TWD", "100000"),
+        _acct("fd", "TWD", "200000", type="savings", maturity_date="2027-03-15", nickname="一年期定存")],
+        "rates": [], "today": "2026-12-02"}
+    flow = calculate_cashflow(snapshot, months=6)
+    assert flow.opening_balance_twd == Decimal("100000")
+    march = next(m for m in flow.months if m.month == "2027-03")
+    assert march.inflow_twd_confirmed == Decimal("200000")
+    assert march.inflows[0]["source"] == "deposit_maturity"

@@ -71,3 +71,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .b-option-selected { border-color: #263650; box-shadow: 0 0 0 2px #263650 inset; }
 .b-option .b-secondary { width: fit-content; }
 .b-tag-selected { color: #1d5a37 !important; background: #ecf7f0; font-weight: 700; }
+.b-actions { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.b-source a { margin-left: .35rem; }
+.b-ref-table td, .b-ref-table th { white-space: normal; }
+.b-ref-table td:first-child { min-width: 7rem; }

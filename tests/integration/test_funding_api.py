@@ -492,3 +492,86 @@ def test_selection_survives_unrelated_funding_change(planned):
     assert _selected_arrival_business_days(session, row) == chosen["arrival_business_days"]
     gen.close()
     assert obligation["latest_send_date"] == expected
+
+
+# --- 帳戶細節、參考資料、華南模擬 API ---------------------------------------------
+
+def test_card_from_reference_fills_terms_and_edit(api):
+    client, _, _ = api
+    cards = client.get("/api/v1/reference/cards").json()["data"]
+    cube = next(c for c in cards if c["id"] == "cathay-cube")
+    created = client.post("/api/v1/accounts", json={
+        "bank_code": "國泰世華", "type": "credit_card", "currency": "TWD", "balance": "0",
+        "available_amount": "100000", "card_product_id": "cathay-cube", "nickname": "我的 CUBE",
+        "statement_day": 5, "payment_due_day": 20,
+        "maturity_date": "2027-01-01"})  # 非定存的欄位會被清掉
+    assert created.status_code == 201, created.text
+    account = created.json()["data"]
+    assert account["card_fee_rate"] == cube["overseas_fee_rate"] and account["card_reward_rate"] == "0.012"
+    assert account["bank_id"] == "cathay" and account["maturity_date"] is None
+    edited = client.patch(f"/api/v1/accounts/{account['id']}", json={
+        "nickname": "CUBE（主卡）", "available_amount": "80000", "statement_day": 10}).json()["data"]
+    assert edited["nickname"] == "CUBE（主卡）" and edited["available_amount"] == "80000"
+    assert edited["statement_day"] == 10 and edited["card_fee_rate"] == "0.015"  # 沒換卡：費率不變
+    switched = client.patch(f"/api/v1/accounts/{account['id']}",
+                            json={"card_product_id": "esun-unicard"}).json()["data"]
+    assert switched["card_reward_rate"] is None and switched["bank_id"] == "cathay"
+
+
+def test_time_deposit_fields_and_validation(api):
+    client, _, _ = api
+    bad = client.post("/api/v1/accounts", json={
+        "bank_code": "X", "type": "savings", "currency": "TWD", "balance": "1",
+        "start_date": "2027-01-01", "maturity_date": "2026-01-01"})
+    assert bad.status_code == 422
+    unknown = client.post("/api/v1/accounts", json={
+        "bank_code": "X", "currency": "TWD", "balance": "1", "bank_id": "nope"})
+    assert unknown.status_code == 422 and unknown.json()["error"]["code"] == "UNKNOWN_BANK"
+    created = client.post("/api/v1/accounts", json={
+        "bank_code": "郵局", "bank_id": "post", "type": "savings", "currency": "TWD", "balance": "300000",
+        "start_date": "2026-06-01", "maturity_date": "2027-06-01", "interest_rate": "0.0165",
+        "auto_renew": True}).json()["data"]
+    assert created["maturity_date"] == "2027-06-01" and created["interest_rate"] == "0.0165"
+    summary = client.get("/api/v1/funding/summary").json()["data"]
+    assert summary["balances_by_currency"] == {}  # 未到期定存不算現在可用
+    assert summary["locked_deposits"][0]["amount"] == "300000"
+
+
+def test_huanan_mock_api_returns_detailed_accounts(api):
+    client, _, _ = api
+    data = client.post("/api/v1/connections/mock", json={"bank_code": "HNCB", "consent": True}).json()["data"]
+    by_type = {a["type"]: a for a in data["accounts"]}
+    assert set(by_type) == {"deposit", "fx_deposit", "savings", "credit_card"}
+    assert by_type["savings"]["maturity_date"] == "2027-03-15" and by_type["savings"]["bank_id"] == "hncb"
+    assert by_type["credit_card"]["statement_day"] == 5 and by_type["credit_card"]["payment_due_day"] == 20
+    assert all(a["is_mock"] and a["source"] == "mock" for a in data["accounts"])
+    # 連結帳戶唯讀
+    assert client.patch(f"/api/v1/accounts/{by_type['deposit']['id']}", json={"balance": "1"}).status_code == 409
+
+
+def test_reference_banks_endpoint_lists_sources(api):
+    client, _, _ = api
+    data = client.get("/api/v1/reference/banks").json()["data"]
+    by = {b["id"]: b for b in data["banks"]}
+    assert by["yuanta"]["rate_auto_update"] and by["yuanta"]["wire"]["verification"] == "official"
+    assert not by["cathay"]["rate_auto_update"] and by["cathay"]["rate_unavailable_reason"]
+    assert by["bot"]["wire"] is None and data["rates_mode"] == "off"
+
+
+def test_options_include_bank_board_rates(planned):
+    from app.modules.optimizer import bank_rates
+    pages = {  # 與官網結構相同的最小片段（測試值）
+        "https://www.yuantabank.com.tw/bank/exchangeRate/hostccy.do":
+            "掛牌日期： 115/12/1 更新時間： 23:55:04 美 元 (USD) 32.8750 33.0110 32.6250 33.2390",
+        "https://www.esunbank.com/zh-tw/personal/deposit/rate/forex/foreign-exchange-rates":
+            "資料日期： 2026年12月02日 00:01:20 美元 USD 銀行買入 銀行賣出 32.91 33.01 - - 32.66 33.21",
+    }
+    client, obligation_id, _, _ = planned
+    gen, session = _session_for(planned)
+    bank_rates.refresh(session, fetch=pages.__getitem__, force=True)
+    gen.close()
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    providers = {o["provider"] for o in data["eligible_options"] if o["method"] == "wire"}
+    assert {"元大", "玉山", "fixture"} <= providers
+    yuanta = next(o for o in data["eligible_options"] if o["provider"] == "元大")
+    assert yuanta["is_mock"] is False and yuanta["fee_breakdown"]["cable_fee_twd"] == "400"

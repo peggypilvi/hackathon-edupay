@@ -17,6 +17,16 @@ export type Account = {
   as_of: string | null
   card_fee_rate: string | null
   card_reward_rate: string | null
+  bank_id: string | null
+  card_product_id: string | null
+  statement_day: number | null
+  payment_due_day: number | null
+  start_date: string | null
+  maturity_date: string | null
+  interest_rate: string | null
+  auto_renew: boolean | null
+  reserved_amount: string | null
+  note: string | null
   status: 'active' | 'revoked' | 'expired'
   is_mock: boolean
 }
@@ -37,6 +47,66 @@ export type FundingSummary = {
   accounts: Account[]
   connections: Connection[]
   excluded_account_ids: string[]
+  /** 未到期定存：現在不能用，到期後才算 */
+  locked_deposits?: { account_id: string; currency: string; amount: string; maturity_date: string }[]
+  reserved_by_currency?: Record<string, string>
+}
+
+export type Verification = 'official' | 'secondary' | 'mock'
+
+export type BankRate = {
+  bank_id: string
+  currency: string
+  spot_buy: string | null
+  spot_sell: string | null
+  cash_buy: string | null
+  cash_sell: string | null
+  board_time: string | null
+  fetched_at: string
+  source_url: string
+}
+
+export type BankRef = {
+  id: string
+  name: string
+  short_name: string
+  rates: BankRate[]
+  rate_source_url: string | null
+  rate_auto_update: boolean
+  rate_unavailable_reason: string | null
+  wire: null | {
+    channel: string
+    fee_rate: string
+    fee_min_twd: string
+    fee_max_twd: string
+    cable_fee_twd: string
+    full_amount_extra_twd?: string
+    verification: Verification
+    source_url: string
+    note: string
+    source_check?: { status: string; checked_at: string } | null
+  }
+}
+
+export type CardRef = {
+  id: string
+  bank_id: string
+  name: string
+  overseas_fee_rate: string | null
+  reward_rate: string | null
+  reward_note: string
+  verification: Verification
+  source_urls: string[]
+}
+
+export type ReferenceBanks = {
+  checked_at: string
+  disclaimer: string
+  verification_levels: Record<Verification, string>
+  banks: BankRef[]
+  rates_fetched_at: string | null
+  rates_mode: string
+  rates_ttl_seconds: number
 }
 
 export type AllocationData = {
@@ -222,5 +292,32 @@ export function localDate(iso: string | null | undefined): string {
 
 /** 匯率來源 fixture 是示範資料，畫面上不要直接顯示代號。 */
 export function providerName(provider: string): string {
-  return provider === 'fixture' ? '一般銀行（示範匯率）' : provider
+  return provider === 'fixture' ? '示範匯率（非真實報價）' : provider
+}
+
+export const verificationNames: Record<Verification, string> = {
+  official: '官網資料',
+  secondary: '第三方整理・待核對',
+  mock: '模擬值',
+}
+
+/** 小數比率字串（"0.015"）轉成百分比文字（"1.5"），只做字串位移、不轉 float。 */
+export function rateToPercent(rate: string | null | undefined): string {
+  if (rate === null || rate === undefined || rate === '') return ''
+  const [whole, fraction = ''] = rate.split('.')
+  const digits = whole + fraction.padEnd(2, '0')
+  const intPart = digits.slice(0, whole.length + 2).replace(/^0+(?=\d)/, '')
+  const rest = digits.slice(whole.length + 2).replace(/0+$/, '')
+  return rest ? `${intPart}.${rest}` : intPart
+}
+
+/** 百分比文字（"1.5"）轉成小數比率字串（"0.015"）；格式不對回 null。 */
+export function percentToRate(percent: string): string | null {
+  const text = percent.trim()
+  if (!/^\d+(\.\d+)?$/.test(text)) return null
+  const [whole, fraction = ''] = text.split('.')
+  const padded = whole.padStart(3, '0')
+  const intPart = padded.slice(0, -2).replace(/^0+(?=\d)/, '')
+  const decimals = (padded.slice(-2) + fraction).replace(/0+$/, '')
+  return decimals ? `${intPart}.${decimals}` : intPart
 }

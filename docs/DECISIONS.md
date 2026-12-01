@@ -91,6 +91,30 @@
 - **選定方案與資金版本（給 A）：** A 的 `latest_send_date` 會在 `selection.funding_revision` 和目前版本不同時，退回預設 5 天。為了讓新增帳戶這類不影響到帳日的變更不會讓選擇失效，B 在通知 C 之前先跑 `refresh_selections`：方案仍可用就更新快照的 `funding_revision`，不可用就維持過期。A 的程式不必修改。測試：`test_selection_survives_unrelated_funding_change`。
 - **待 C（Rita）確認：** `funding_changed` 的通知文案；B 改在 C 前端「重新規劃」之外自動觸發，是否需要合併短時間內的多次變更（目前每次變更送一次）。
 
+## 提案：B 公開銀行參考資料、帳戶細節、華南模擬帳戶 API（待 C、D 審查）
+
+- **變更：**
+  - 新增 migration `0007_reference_accounts`（接在 C 的 `0006_fx_agent` 後）：
+    - `financial_accounts` 加帳戶細節欄位：卡片、結帳日與繳款日、定存起存日與到期日、利率、保留金額。
+    - 新表 `bank_rate_snapshots`（官網牌告）與 `reference_source_checks`（來源頁變動偵測）。
+  - 新增 `GET /reference/banks`、`GET /reference/cards`、`POST /reference/refresh`。
+  - 付款比較改成每家有牌告的銀行各一個電匯方案，用該行的真實牌告與收費。
+  - `MOCK_BANKS` 新增 `HNCB`（華南模擬帳戶 API）。
+- **資料來源與限制：**
+  - 只自動讀取元大、玉山的公開牌告頁：低頻（TTL 15 分鐘），User-Agent 可辨識，失敗就沿用上一筆。
+  - 國泰世華拒絕程式化讀取、臺灣銀行有機器人驗證，都不繞過。華南的頁面用網頁程式載入，郵局找不到可讀取的公開牌告。
+  - 收費與信用卡由人工整理，附來源、核對等級與日期；元大收費為官網公告，其他多為第三方整理、待核對。
+  - 不符合 AWS 規範所說的「大量網路爬取」。
+- **給 C（Rita）：**
+  - 目前 C 的 `get_rates` 仍以 fixture 為基準（USD 32.0），比真實牌告低，所以「示範匯率」方案常排第一。建議 C 的基準匯率改用 B 的 `bank_rates.current_rates`（例如各行即期賣出的中位數），示範匯率事件再在上面覆寫；資金分配、現金流、換匯計畫也就都用真實基準。
+  - B 已把 fixture 方案標成「示範匯率（非真實報價）」。
+  - 智慧換匯頁也可以列出各行牌告。
+- **給 D（Annie）：**
+  - `HNCB` 模擬連結與 D 的「連結華南」（`customer_status`）目前是兩件事。建議 D 的連結流程同時呼叫 B 的 `connect_mock_bank(..., "HNCB")`，讓使用者連結華南後，帳戶就自動帶入。
+  - 華南的官網牌告尚未接上，H1 仍用 D 的模擬優惠。
+  - 新增共用 `tests/conftest.py`（測試不連網）與 `.env.example` 的 `BANK_RATES_MODE`、`BANK_RATES_TTL_SECONDS`。
+- **驗證：** `tests/unit/test_b_reference.py` 8 項（兩家解析、TTL 與失敗沿用、off 模式、各行收費、來源變動、帳單週期、定存與保留規則、定存到期進現金流）；整合測試新增 5 項。PostgreSQL 的 upgrade、downgrade、upgrade 都成功；容器內實際抓到元大 11 個幣別、玉山 10 個。
+
 ## 待確認
 - Confirm Bedrock model access/quotas in A's new Sandbox profile and whether a bank sandbox exists.
 - Confirm deployment target and runtime dependency upgrade strategy.

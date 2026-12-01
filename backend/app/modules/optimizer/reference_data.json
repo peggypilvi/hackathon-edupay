@@ -1,0 +1,110 @@
+{
+  "checked_at": "2026-12-02",
+  "disclaimer": "參考資料整理自各銀行公開網頁或公開報導，僅供試算；實際費用、匯率與回饋以銀行當時公告與交易為準。",
+  "verification_levels": {
+    "official": "銀行官網或官方文件",
+    "secondary": "第三方整理或新聞報導，尚待以官網核對",
+    "mock": "示範用模擬值"
+  },
+  "banks": [
+    {
+      "id": "yuanta",
+      "name": "元大商業銀行",
+      "short_name": "元大",
+      "rate_source": {"url": "https://www.yuantabank.com.tw/bank/exchangeRate/hostccy.do", "parser": "yuanta"},
+      "wire": {
+        "channel": "臨櫃／一般電匯",
+        "fee_rate": "0.0005", "fee_min_twd": "200", "fee_max_twd": "800", "cable_fee_twd": "400",
+        "full_amount_extra_twd": "800",
+        "verification": "official",
+        "source_url": "https://www.yuantabank.com.tw/bankwebIMG/dwn/DWN_5a0e233ae70000002c79919ec1358e3f.pdf",
+        "note": "依民國 113 年 6 月 3 日起適用的收費標準公告；全額到行另加收。"
+      }
+    },
+    {
+      "id": "esun",
+      "name": "玉山商業銀行",
+      "short_name": "玉山",
+      "rate_source": {"url": "https://www.esunbank.com/zh-tw/personal/deposit/rate/forex/foreign-exchange-rates", "parser": "esun"},
+      "wire": {
+        "channel": "網路銀行（費用外收）",
+        "fee_rate": "0", "fee_min_twd": "100", "fee_max_twd": "100", "cable_fee_twd": "300",
+        "full_amount_extra_twd": "600",
+        "verification": "secondary",
+        "source_url": "https://uptogo.com.tw/國際/玉山-國際匯款-手續費？/",
+        "note": "網銀匯出手續費固定 NT$100、郵電費 NT$300；臨櫃為 0.05%（最低 100、最高 800）。"
+      }
+    },
+    {
+      "id": "cathay",
+      "name": "國泰世華商業銀行",
+      "short_name": "國泰世華",
+      "rate_source": null,
+      "rate_unavailable_reason": "官網匯率頁會拒絕程式化讀取，未自動抓取；請到官網查看。",
+      "rate_page_url": "https://www.cathaybk.com.tw/cathaybk/personal/product/deposit/currency-billboard/",
+      "wire": {
+        "channel": "網路銀行",
+        "fee_rate": "0", "fee_min_twd": "0", "fee_max_twd": "0", "cable_fee_twd": "300",
+        "full_amount_extra_twd": "500",
+        "verification": "secondary",
+        "source_url": "https://cathaybk.com.tw/cathaybk/-/media/e403a02433ac4568b94fe429386b4bc5",
+        "note": "官方權益說明文件列網銀匯出郵電費優惠價每筆 NT$300（文件為特定卡友／客群權益，一般客戶是否相同待核對）；網銀免手續費、臨櫃手續費 200＋郵電費 400 為第三方整理。"
+      }
+    },
+    {
+      "id": "hncb",
+      "name": "華南商業銀行",
+      "short_name": "華南",
+      "rate_source": null,
+      "rate_unavailable_reason": "官網匯率由網頁程式載入，尚未接上；示範中華南報價由華南服務模組（模擬）提供。",
+      "rate_page_url": "https://www.hncb.com.tw/wps/portal/HNCB/exrate",
+      "wire": null
+    },
+    {
+      "id": "bot",
+      "name": "臺灣銀行",
+      "short_name": "台銀",
+      "rate_source": null,
+      "rate_unavailable_reason": "官網匯率下載有機器人驗證，不自動抓取。",
+      "rate_page_url": "https://rate.bot.com.tw/xrt",
+      "wire": null
+    },
+    {
+      "id": "post",
+      "name": "中華郵政",
+      "short_name": "郵局",
+      "rate_source": null,
+      "rate_unavailable_reason": "未找到可程式化讀取的公開外幣牌告。",
+      "rate_page_url": null,
+      "wire": null
+    }
+  ],
+  "cards": [
+    {
+      "id": "cathay-cube",
+      "bank_id": "cathay",
+      "name": "國泰世華 CUBE 卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.012",
+      "reward_note": "固定回饋方案一般消費 1.2%、海外實體消費 2.5%；趣旅行權益海外實體最高 3.3%（需切換權益、依等級）。學費等教育類或線上付款是否適用回饋依銀行規定。",
+      "verification": "secondary",
+      "source_urls": [
+        "https://udn.com/news/story/7239/9654250",
+        "https://uptogo.com.tw/財經/cube卡國外手續費多少？/"
+      ]
+    },
+    {
+      "id": "esun-unicard",
+      "bank_id": "esun",
+      "name": "玉山 Unicard",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": null,
+      "reward_note": "百大指定特店依方案最高 4.5% 玉山 e point；海外實體商店登錄活動最高 1.5%。學費不在指定特店，基本回饋待以官網核對，試算時以 0 計。",
+      "verification": "secondary",
+      "source_urls": [
+        "https://www.money101.com.tw/blog/玉山unicard全解析",
+        "https://udn.com/news/story/7239/9658856"
+      ]
+    }
+  ]
+}

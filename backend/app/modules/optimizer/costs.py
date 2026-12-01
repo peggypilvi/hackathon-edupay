@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -46,7 +47,10 @@ class PaymentOption:
 
     @property
     def id(self) -> str:
-        slug = re.sub(r"[^a-z0-9]+", "-", self.provider.lower()).strip("-") or "default"
+        slug = re.sub(r"[^a-z0-9]+", "-", self.provider.lower()).strip("-")
+        if not slug or slug != self.provider.lower():  # 中文等名稱：加短雜湊避免撞號
+            digest = hashlib.sha1(self.provider.encode("utf-8")).hexdigest()[:8]
+            slug = f"{slug}-{digest}" if slug else digest
         return f"{self.obligation_id}-{self.method}-{slug}"
 
     def to_dict(self) -> dict:
@@ -125,6 +129,11 @@ def _wire(obligation, amount, fx_used, rate, fees, today, *, provider, revision,
     return option
 
 
+def card_label(card: Mapping[str, Any]) -> str:
+    """信用卡方案的 provider 名稱（畫面顯示、選定方案對回帳戶都用這個）。"""
+    return str(card.get("nickname") or card.get("bank_code") or "信用卡")
+
+
 def _cards(accounts, connections) -> list[Mapping[str, Any]]:
     inactive = {str(c["id"]) for c in connections if c.get("status") in {"revoked", "expired"}}
     return [a for a in accounts
@@ -167,7 +176,7 @@ def _card(obligation, amount, rate, fees, today, accounts, connections, merchant
             continue
         cost = round_twd(total - reward)
         candidate = PaymentOption(
-            obligation["id"], "card", card.get("bank_code", "信用卡"), True,
+            obligation["id"], "card", card_label(card), True,
             cost_twd=cost, new_cash_twd=round_twd(total),
             fee_breakdown={"fx_value_twd": round_twd(fx_value),
                            "merchant_fee_twd": round_twd(merchant_fee),
@@ -224,6 +233,7 @@ def compare_options(
     connections: Sequence[Mapping[str, Any]] = (),
     rules: Mapping[str, Any] | None = None,
     fees: FeeSchedule = DEFAULT_FEES,
+    wire_fees: Mapping[str, FeeSchedule] | None = None,
     today: Any = None,
     revision: int = 1,
 ) -> OptionsResult:
@@ -231,6 +241,7 @@ def compare_options(
 
     allocation：整體資金分配結果（allocate_funds），用來知道這筆款項分到多少既有外幣，
     避免同一筆外幣在兩筆款項重複使用；沒給時只對這一筆單獨分配。
+    wire_fees：依 rate 的 provider 指定該銀行的電匯收費（bank_rates.wire_fee_schedule）；沒指定的用 fees。
     offers：D 傳入的已驗證優惠，例如
         {"provider": "華南（模擬優惠）", "fx_discount": "0.03", "fee_discount": "0.5",
          "valid_until": "2027-01-31", "base_provider": "HNCB"}
@@ -255,7 +266,10 @@ def compare_options(
                                      reason=f"沒有 {currency} 匯率", revision=revision))
     for rate in fx_rates:
         provider = str(rate.get("provider", "bank"))
-        options.append(_wire(obligation, amount, fx_used, rate, fees, today,
+        bank_fees = (wire_fees or {}).get(provider)
+        if bank_fees is not None:
+            bank_fees = replace(bank_fees, wire_business_days=fees.wire_business_days)
+        options.append(_wire(obligation, amount, fx_used, rate, bank_fees or fees, today,
                              provider=provider, revision=revision))
     if fx_rates:
         primary = fx_rates[0]
