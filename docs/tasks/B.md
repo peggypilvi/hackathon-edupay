@@ -54,3 +54,4 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - `funding_revisions` 表（migration `0004_funding_revision`），帳戶與連結變動即 +1；`funding_snapshot` 提供 D 的 H2 可用台幣與資金版本。
   - 付款比較納入 D 的華南模擬優惠，依成本排名不置頂；前端未連結時顯示「連結華南帳戶後才能使用」。
   - 驗證：後端 79 項通過、前端 build 成功；Docker 瀏覽器實測訪客看到華南方案與連結提示，連結後 `huanan_linked` 為 true。
+- 2026-12-01 華南方案顯示規則：已連結一起排名；未連結時排名只含可用方案，華南較便宜才另列「連結可再省」卡片（`partner_offer`）。後端 82 項通過、前端 build 成功、瀏覽器實測。

@@ -122,6 +122,8 @@ export type OptionsData = {
   revision: number
   funding_revision?: number
   huanan_linked?: boolean
+  /** 未連結華南且華南比可用方案都便宜時才有：連結後可省多少 */
+  partner_offer?: { option: PaymentOption; savings_twd: string | null; requires_link: true } | null
 }
 
 export class ApiError extends Error {

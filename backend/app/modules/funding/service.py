@@ -298,19 +298,42 @@ def _partner_offers(session: Session, user_id: UUID, obligation: dict) -> tuple[
 
 def options(session: Session, user_id: UUID, obligation_id: str, offers=None, *,
             partner_offers: bool = False) -> dict:
-    """offers 由呼叫端（D 的 quote）帶入；partner_offers=True 時改由 B 自己向 D 取華南優惠。"""
+    """offers 由呼叫端（D 的 quote）帶入；partner_offers=True 時改由 B 自己向 D 取華南優惠。
+
+    partner_offers 的顯示規則（DECISIONS「付款比較的華南方案顯示規則」）：
+    - 已連結華南：華南方案和其他方案一起依成本排名。
+    - 未連結：排名只含目前能用的方案；華南比其中最便宜的還便宜時，另放在 partner_offer 當作誘因。
+    """
+    from app.modules.funding.money import dec
     from app.modules.optimizer import compare_options
     inputs, result = allocation_for(session, user_id)
     obligation = next((o for o in inputs["obligations"] if o["id"] == obligation_id), None)
     if obligation is None:
         raise _not_found("Obligation")
-    extra: dict = {}
-    if partner_offers and offers is None:
-        offers, linked = _partner_offers(session, user_id, obligation)
-        extra["huanan_linked"] = linked
-    return compare_options(obligation, inputs["accounts"], inputs["rates"], offers,
-                           allocation=result, connections=inputs["connections"],
-                           rules=inputs["rules"], today=_today(),
-                           revision=inputs["revision"]).to_dict() | {
-        "revision": inputs["revision"], "funding_revision": funding_revision(session, user_id),
-        **extra}
+
+    def compare(with_offers):
+        return compare_options(obligation, inputs["accounts"], inputs["rates"], with_offers,
+                               allocation=result, connections=inputs["connections"],
+                               rules=inputs["rules"], today=_today(),
+                               revision=inputs["revision"]).to_dict()
+
+    meta = {"revision": inputs["revision"], "funding_revision": funding_revision(session, user_id)}
+    if not partner_offers or offers is not None:
+        return compare(offers) | meta
+
+    offers, linked = _partner_offers(session, user_id, obligation)
+    meta["huanan_linked"] = linked
+    if linked or not offers:
+        return compare(offers or None) | meta | {"partner_offer": None}
+
+    usable = compare(None)
+    with_partner = compare(offers)
+    partner = next((o for o in with_partner["eligible_options"] if o["offer_applied"]), None)
+    best = usable["eligible_options"][0] if usable["eligible_options"] else None
+    upsell = None
+    if partner and (best is None or dec(partner["cost_twd"]) < dec(best["cost_twd"])):
+        partner = {**partner, "rank": None, "delta_vs_best_twd": None}
+        savings = dec(best["cost_twd"]) - dec(partner["cost_twd"]) if best else None
+        upsell = {"option": partner, "savings_twd": fmt(savings) if savings is not None else None,
+                  "requires_link": True}
+    return usable | meta | {"partner_offer": upsell}

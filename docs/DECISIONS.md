@@ -44,9 +44,22 @@
 
 - **資金版本：** 新表 `funding_revisions`（migration `0004_funding_revision`）。帳戶新增／修改／刪除、模擬連結、撤銷都在同一交易內 +1。帳戶與連結端點的 envelope `revision` 改為資金版本；計算端點（allocate、cashflow、options）的 `revision` 仍沿用 A 的款項版本，另在 data 附 `funding_revision`。
 - **給 D（H2）：** `funding.service.funding_snapshot(session, user_id)` 回傳 `{available_twd: Decimal, funding_revision: int}`。`available_twd` 只算有效授權的台幣存款，不含信用卡額度。建議 D 的草稿快照記錄 `funding_revision`，確認時版本不同即回 `STALE_REVISION`／`DRAFT_CHANGED`。
-- **付款比較：** `GET /obligations/{id}/options` 會向 D 取同一份 `mock_offers`（沿用 D 的時鐘與 USD 限制），與一般方案一起依成本排名、不置頂；data 多 `huanan_linked`，前端在未連結時標示「需連結才能使用」。D 的 `/huanan/quotes` 仍自行帶 offers，不受影響。建議 D 之後提供 `offers_for(obligation, now)`，B 就不必知道 USD 限制。
-- **待討論：** 未連結華南時，華南方案若最便宜仍排第 1（附連結提示）。若團隊希望「最低成本」只算目前可用方案，改成未連結時不計入排名即可。
+- **付款比較：** `GET /obligations/{id}/options` 會向 D 取同一份 `mock_offers`（沿用 D 的時鐘與 USD 限制），顯示規則見下一節。D 的 `/huanan/quotes` 仍自行帶 offers，不受影響。建議 D 之後提供 `offers_for(obligation, now)`，B 就不必知道 USD 限制。
 - **驗證：** `tests/integration/test_funding_api.py` 新增版本遞增、快照（信用卡不計）、華南優惠排名與過期後消失；Docker PostgreSQL 升到 `0004_funding_revision`。
+- **審查結果：** 待 D 確認；`peggy` 分支。
+
+## B → D（Annie）：付款比較的華南方案顯示規則（待 D 確認）
+
+- **規則：** 華南不一定最便宜，排名一律只看台幣總成本。
+  - 已連結華南：華南方案與其他方案一起排名，不置頂；較貴就排在後面。
+  - 未連結華南：排名只含使用者「現在就能用」的方案，第 1 名一定是可用的最便宜方案。只有當華南比這個最便宜方案還便宜時，才額外顯示華南卡片「連結華南帳戶，這筆可再省 TWD X」，作為連結誘因；華南不比較便宜就不顯示。
+- **API：** `GET /obligations/{id}/options` 的 data 新增 `huanan_linked` 與 `partner_offer`。`partner_offer` 只在「未連結且華南較便宜」時有值：`{option, savings_twd, requires_link: true}`，`option` 沿用 B 付款方案欄位、`rank` 為 null；其他情況為 null。`savings_twd` = 可用最便宜方案成本 − 華南成本。
+- **與 H1 的關係：** 與 `/huanan/quotes` 的 `baseline_delta`（華南 − 未套優惠最低可行成本）語義一致，正負號相反；B 頁面與華南頁的數字可互相對照。
+- **示範資料建議（D）：** 目前模擬優惠是「同一個 fixture 匯率再減 0.03／USD＋手續費 5 折」，只要電匯可行，華南必定比一般電匯便宜；且示範款項只允許電匯，所以華南永遠最便宜。建議 Demo 至少加一個反例：
+  1. 華南改用自己的報價匯率（例如 ask 比一般銀行高），只有手續費省下的比匯差多時才勝出；或
+  2. 增加允許第三方支付或信用卡的款項，讓非華南方案成為最便宜。
+  這樣能展示「推薦最便宜的方式，不因合作銀行而偏袒」。
+- **驗證：** `tests/integration/test_funding_api.py`：未連結且華南較便宜 → 排名不含華南、`partner_offer.savings_twd` 正確；華南較貴 → 無 `partner_offer`；已連結且較貴 → 排在最後；優惠過期 → 消失。Docker 瀏覽器實測訪客畫面：第 1 名一般電匯 TWD 523,601，下方華南卡片「可再省 TWD 771」。
 - **審查結果：** 待 D 確認；`peggy` 分支。
 
 ## 待確認

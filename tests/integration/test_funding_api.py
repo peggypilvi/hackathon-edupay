@@ -1,5 +1,6 @@
 """B F3 API：帳戶 CRUD、模擬連結、撤銷、使用者隔離（SQLite + 合成資料）。"""
 
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -204,7 +205,7 @@ def test_funding_snapshot_for_huanan(api):
     assert snap == {"available_twd": Decimal("181000"), "funding_revision": 3}
 
 
-def test_options_include_huanan_offer_ranked_not_pinned(planned, monkeypatch):
+def _clock(monkeypatch, year, month, day):
     from datetime import datetime
 
     from app.modules.huanan import quotes
@@ -212,22 +213,58 @@ def test_options_include_huanan_offer_ranked_not_pinned(planned, monkeypatch):
     class DemoClock(datetime):
         @classmethod
         def now(cls, tz=None):
-            return cls(2026, 12, 1, tzinfo=tz)
+            return cls(year, month, day, tzinfo=tz)
 
     monkeypatch.setattr(quotes, "datetime", DemoClock)
+    return quotes
+
+
+def test_unlinked_sees_huanan_only_as_extra_when_cheaper(planned, monkeypatch):
+    quotes = _clock(monkeypatch, 2026, 12, 1)
     client, obligation_id, _, _ = planned
     data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
     assert data["huanan_linked"] is False
-    offer = next(o for o in data["eligible_options"] if o["offer_applied"])
-    assert offer["provider"] == quotes.OFFER["provider"]
-    ranks = [o["rank"] for o in data["eligible_options"]]
-    assert ranks == sorted(ranks)  # 依成本排名
+    # 排名只含目前能用的方案；第一名是一般電匯
+    assert not any(o["offer_applied"] for o in data["eligible_options"])
+    best = data["eligible_options"][0]
+    upsell = data["partner_offer"]
+    assert upsell["option"]["provider"] == quotes.OFFER["provider"]
+    assert upsell["option"]["rank"] is None and upsell["requires_link"] is True
+    assert Decimal(upsell["savings_twd"]) == Decimal(best["cost_twd"]) - Decimal(upsell["option"]["cost_twd"]) > 0
 
-    class Expired(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return cls(2027, 2, 1, tzinfo=tz)
 
-    monkeypatch.setattr(quotes, "datetime", Expired)
+def test_unlinked_no_upsell_when_huanan_not_cheapest(planned, monkeypatch):
+    quotes = _clock(monkeypatch, 2026, 12, 1)
+    # 華南匯率比一般銀行差（每 USD 多 0.5）：不是最便宜就不額外顯示
+    monkeypatch.setattr(quotes, "mock_offers", lambda now: [
+        {**quotes.OFFER, "fx_discount": "-0.5", "fee_discount": "0"}])
+    client, obligation_id, _, _ = planned
     data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert data["partner_offer"] is None
+    assert not any(o["offer_applied"] for o in data["eligible_options"])
+
+
+def test_linked_ranks_huanan_with_others(planned, monkeypatch):
+    quotes = _clock(monkeypatch, 2026, 12, 1)
+    monkeypatch.setattr(quotes, "mock_offers", lambda now: [
+        {**quotes.OFFER, "fx_discount": "-0.5", "fee_discount": "0"}])
+    client, obligation_id, _, _ = planned
+    from app.shared.models import User
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    for user in session.query(User).all():
+        user.customer_status = "huanan_linked"
+    session.commit()
+    gen.close()
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert data["huanan_linked"] is True and data["partner_offer"] is None
+    providers = [o["provider"] for o in data["eligible_options"]]
+    assert providers[-1] == quotes.OFFER["provider"]  # 較貴就排後面，不置頂
+
+
+def test_expired_offer_disappears(planned, monkeypatch):
+    _clock(monkeypatch, 2027, 2, 1)
+    client, obligation_id, _, _ = planned
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert data["partner_offer"] is None
     assert not any(o["offer_applied"] for o in data["eligible_options"])

@@ -64,3 +64,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .b-option-partner { background: #fffafb; }
 .b-tag-partner { margin-top: .35rem; color: #842841; background: #fbeef1; }
 .b-partner-note { margin: 0; font-size: .88rem; color: #842841; }
+.b-upsell { margin-top: 1rem; padding: 1rem; display: grid; gap: .6rem; border: 1px dashed #c9707f; border-radius: .7rem; background: #fffafb; }
+.b-upsell .b-tag-partner { margin: 0 0 .35rem; }
+.b-upsell strong { display: block; font-size: 1.05rem; }
+.b-upsell .button { width: fit-content; }

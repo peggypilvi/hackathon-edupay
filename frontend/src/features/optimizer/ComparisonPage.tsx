@@ -21,7 +21,7 @@ function errorText(caught: unknown) {
   return caught instanceof Error ? caught.message : '發生未預期的錯誤。'
 }
 
-function OptionCard({ option, currency, linked }: { option: PaymentOption; currency: string; linked?: boolean }) {
+function OptionCard({ option, currency }: { option: PaymentOption; currency: string }) {
   const best = option.rank === 1
   const partner = option.offer_applied
   return <article className={`b-option ${best ? 'b-option-best' : ''} ${partner ? 'b-option-partner' : ''}`}>
@@ -39,14 +39,27 @@ function OptionCard({ option, currency, linked }: { option: PaymentOption; curre
       <span>到帳約 {option.arrival_business_days ?? '—'} 個營業日</span>
       <span>最晚 {option.latest_send_date ?? '—'} 付出</span>
     </div>
-    {partner && linked === false && <p className="b-partner-note">
-      連結華南帳戶後才能使用此優惠。<Link to="/huanan">前往華南金融服務</Link></p>}
     <details><summary className="b-muted">費用明細</summary>
       <ul className="b-breakdown">{Object.entries(option.fee_breakdown).map(([key, value]) => <li key={key}>
         <span>{feeNames[key] ?? key}</span>
         <span>{key === 'existing_fx_used' ? money(value, currency) : `TWD ${money(value)}`}</span></li>)}</ul>
     </details>
   </article>
+}
+
+function PartnerUpsell({ offer }: { offer: NonNullable<OptionsData['partner_offer']> }) {
+  const { option } = offer
+  return <aside className="b-upsell" aria-label="華南客戶專屬優惠">
+    <div className="b-option-head">
+      <div><span className="b-tag b-tag-partner">華南客戶專屬優惠</span>
+        <strong>連結華南帳戶，這筆可再省 TWD {money(offer.savings_twd)}</strong>
+        <small>{providerName(option.provider)} · {methodNames[option.method] ?? option.method} · 模擬報價</small></div>
+      <div className="b-row-side"><span className="b-cost">TWD {money(option.cost_twd)}</span>
+        <span>需新增台幣 TWD {money(option.new_cash_twd)}</span></div>
+    </div>
+    <p className="b-muted">上方排名只列出你現在就能用的方式。此優惠需先連結華南帳戶。</p>
+    <Link className="button" to="/huanan">前往連結華南帳戶</Link>
+  </aside>
 }
 
 function Options({ obligation }: { obligation: Obligation }) {
@@ -66,12 +79,12 @@ function Options({ obligation }: { obligation: Obligation }) {
   if (state.status === 'error') return <div role="alert" className="b-error"><p>{state.message}</p>
     <button type="button" className="b-secondary" onClick={() => setAttempt(attempt + 1)}>重新計算</button></div>
 
-  const { eligible_options: eligible, ineligible_options: ineligible } = state.data
+  const { eligible_options: eligible, ineligible_options: ineligible, partner_offer: upsell } = state.data
   return <>
     {eligible.length === 0
       ? <div className="b-banner b-banner-warn" role="status">目前沒有可行的付款方式，請看下方原因。</div>
-      : <div className="b-options">{eligible.map((o) => <OptionCard key={o.id} option={o} currency={obligation.currency}
-        linked={state.data.huanan_linked} />)}</div>}
+      : <div className="b-options">{eligible.map((o) => <OptionCard key={o.id} option={o} currency={obligation.currency} />)}</div>}
+    {upsell && <PartnerUpsell offer={upsell} />}
     {ineligible.length > 0 && <>
       <h3>不可行的方式</h3>
       <ul className="b-list">{ineligible.map((o) => <li key={o.id}>
@@ -79,7 +92,7 @@ function Options({ obligation }: { obligation: Obligation }) {
         <span className="b-tag b-tag-warn">{o.reason}</span></li>)}</ul>
     </>}
     <p className="b-muted">總成本＝外幣價值＋各項費用－回饋，以台幣計，依此排名；「新增台幣支出」扣掉了已有的外幣。
-      華南優惠和其他方案一樣依成本排名，不會因為是合作銀行而置頂。費率與匯率目前為示範用模擬值。</p>
+      已連結華南時，華南優惠和其他方案一樣依成本排名，不會因為是合作銀行而置頂。費率與匯率目前為示範用模擬值。</p>
   </>
 }
 
