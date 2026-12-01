@@ -5,7 +5,7 @@
 | 功能 | Owner | 實作狀態 | Mock 狀態 | API 完成度 | 待整合 |
 |---|---|---|---|---|---|
 | 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI 已接 session；A/B 已透過 `attach_session_user` 接上 session |
-| F1 文件匯入與確認 | A | 可獨立驗證 | Gemini `gemini-3.1-flash-lite` 合成 PDF live test 通過並驗證 `ImportDraft`；AWS Nova Lite on-demand TPM 為 0 | import/confirm API 已實作；D demo session 已接入 | C 事件消費、C/D 端到端整合與正式文件驗收 |
+| F1 文件匯入與確認 | A | 可獨立驗證 | Bedrock adapter 預設為 Mock；Gemini 已停用；Sandbox 文件推論待 D 接 trusted synthetic fixture provenance | import/confirm API 已實作；D demo session 已接入 | D 審查並接合成文件 Gateway 路徑；C 事件消費、C/D 端到端整合與正式文件驗收 |
 | F2 繳款總覽 | A | 已整合 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；已使用 B 選定方案到帳工作日計算最晚匯出日；未選／取消／revision 過期會回退 | — |
 | F3 跨行資金 | B | P0 可驗收：API＋「資金與現金流」頁；資金版本 `funding_revision`、給 D 的 `funding_snapshot` | 合成 Mock 銀行 A/B | `/accounts`、`/connections`、`/funding/summary` 可用 | D H2 接 `funding_snapshot`；帳戶變更通知 C |
 | F4 現金流與缺口 | B | P0 可驗收：外幣分配／待換金額、12 個月現金流表（缺口、預期收入情境）已上畫面 | 匯率暫用 fixture | `/funding/allocate`、`/cashflow` 可用 | C 匯率區間與換匯步驟 |
@@ -20,4 +20,4 @@
 
 離線介面的案例與驗證方式見 [contracts/README.md](../contracts/README.md)。各業務路徑的規格見 [API.md](API.md)，都使用 `/api/v1` 前綴。
 
-AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證。AWS adapter 已以非金融合成文字在 Sandbox 實測 1 次成功（us-west-2，Claude Haiku 4.5；見 AWS_SETUP），Region／主要模型與合成金融資料規則待確認；A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。
+AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證；舊的 `hackathon` profile 曾以非金融合成文字在 us-west-2 測試 Claude Haiku 4.5 成功（見 AWS_SETUP），不能代表 A 新 profile 已驗證。A 確認新 Sandbox Region 為 us-west-2，合成財務文件開發／測試已獲主辦方允許；A 的新 profile、模型可用性與可信 fixture 文件推論路徑仍待驗證／D 整合。A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。

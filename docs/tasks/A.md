@@ -1,7 +1,7 @@
 # A｜AI 文件理解與繳費管理
 Owner: A · branch `feat/document-payment` · F1 F2 F8
 ## P0 工作順序
-1. 定義 extraction schema，PDF/圖片輸入及手動表單；demo 使用 Gemini structured JSON output，保留 Bedrock adapter 作為可選替代。
+1. 定義 extraction schema，PDF/圖片輸入及手動表單；文件抽取預設使用 Bedrock adapter，開發環境為 Mock；真實文件只可在有可信合成來源的核准路徑送出。
 2. 多文件關係：估計 vs 帳單、重複、訂金抵扣、補助、收入；來源頁碼與原文片段；日期/幣別正規化。
 3. 確認頁：使用者可修正、推翻 excluded，確認後才寫 DB；同文件重傳不重複建立款項。
 4. CRUD/讀取 API、淨額、時間軸、手動狀態；付款方案選定後用 B 到帳日重算。
@@ -13,6 +13,7 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 
 - [x] F1 實作 PDF／圖片選擇、上傳與手動輸入，測試不支援的格式與重複檔案。
 - [x] F1 驗證抽取結果、來源及抵扣／收入分類，讓使用者修正並確認後才寫入。
+- [x] F1 停用 Gemini provider，改以 Bedrock adapter 為預設；本機預設 Mock，未接可信合成來源前 AWS 模式維持手動輸入。
 - [x] F2 串接款項與收入 API，驗證學費 16330 → 14330。
 - [x] F2 在款項總覽依 B 已選方案的到帳工作日計算最晚匯出日；未選、取消或款項／資金版本過期時回到原本計算，並有整合測試。
 - [x] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
@@ -25,14 +26,16 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 
 目前已加入 A 專屬 SQLAlchemy models/migration、文件匯入與確認 API、
 obligations/incomes/status API，以及繳費工作區 UI。上傳只檢查 PDF/JPEG/PNG
-並在記憶體處理；目前 demo 預設使用 Gemini Developer API structured JSON output，
-另保留可選 Bedrock Converse adapter。抽取使用 JSON 而非 agent，並由 Pydantic
-與使用者 review 把關。未設定 provider credentials 時仍可手動輸入，無效抽取會標示需修正。
+並在記憶體處理；文件抽取預設使用 Bedrock adapter，透過 D 的共用 Gateway。
+本機 `BEDROCK_MODE=mock` 不呼叫外部模型，未抽出項目時使用者可手動輸入。
+AWS 模式的通用上傳仍停用，因 HTTP 上傳沒有可信的合成資料來源標記；需由 D
+審查並接好伺服器端受控合成 fixture 路徑後，才能用 Bedrock 做文件推論。
+抽取使用 JSON 而非 agent，並由 Pydantic 與使用者 review 把關；無效抽取會標示需修正。
 D 的 demo session 已透過 `attach_session_user` 接入 A/B router，將已驗證 cookie
 對應的 UUID 放入 `request.state.user_id`；沒有有效 session 時仍拒絕存取。
 文件確認會建立待處理 `event_id`，尚未串接 C 的重規劃 service。
 
-Bedrock adapter 的 request/output 與失敗路徑以假 client 測試。建議模型已選為
+**舊 AWS 帳戶紀錄（Nova Lite）：**Bedrock adapter 的 request/output 與失敗路徑以假 client 測試。當時建議模型為
 `amazon.nova-lite-v1:0`（ap-southeast-2 on-demand；可處理 PDF/圖片，但不支援
 Bedrock 原生 structured outputs，仍由 Pydantic 與使用者確認把關）。AWS CLI 可列出
 該區域模型，但 Boto3 直接讀取 `aws login` profile 缺少 `botocore[crt]`。
@@ -58,6 +61,8 @@ Gemini adapter 初次整合時 Docker 後端 28 項測試通過（fake Bedrock/G
 client），並另以合成 PDF 完成 live smoke test；合併 B/D 後的最新整體驗證見下方紀錄。
 先前前端 TypeScript check、Vite production build 與 SQLite migration upgrade 成功。
 D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
+
+**2026-12-01 切回 Bedrock：**A 確認主辦方明確允許使用完全虛構的合成財務文件開發／測試，Region 為 `us-west-2`。已停用 Gemini provider 與其 runtime dependency，文件抽取改以 Bedrock 為預設；模型及新 Sandbox profile 尚待本機驗證。這項許可不代表可將任意使用者上傳送往 AWS：通用上傳仍走手動輸入，待 D 審查可信 fixture provenance 與共用 Gateway 支援後再做文件推論。
 
 ## 進度紀錄
 
@@ -90,5 +95,9 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - A 的 `serialize_obligation` 現在讀取 B `get_selection` 快照，以 `arrival_business_days` 和共用日期 helper 計算最晚匯出日；選定快照的款項或資金 revision 過期時不沿用。
   - 沒有選定方案或方案已取消時，保留原本按 allowed methods 計算的結果；新增測試涵蓋有效方案、取消，以及 plan/funding revision 過期回退。
   - 驗證：後端全測試 91 passed；Alembic 唯一 head 仍是 `0005_payment_selections`。僅有既有 Starlette TestClient deprecation warning。
+- 2026-12-01 文件抽取切回 Bedrock
+  - 移除 Gemini provider 與 `google-genai` runtime dependency；A extractor、Compose 與 `.env.example` 預設 Bedrock，開發環境仍為 Mock。
+  - 主辦方已允許完全虛構的合成財務文件用於開發／測試；一般上傳仍不送 AWS，待 D 審查可信 fixture provenance 及 Gateway 支援。A 的 `hackathon` profile 與模型尚未驗證，未執行 AWS 呼叫。
+  - 驗證：後端全測試 127 passed；Docker Compose 重建後 API `/health` 成功，web proxy `/api/v1/demo/status` 回 `is_mock=true`。`git diff --check` 通過。
 
-AWS 與 Mock 接線見 [A_DOCUMENT_PAYMENT.md](A_DOCUMENT_PAYMENT.md)。一般文件上傳在 Bedrock AWS 模式下保留手動輸入；Gemini 既有整合獨立於 Bedrock Gateway。
+AWS 與 Mock 接線見 [A_DOCUMENT_PAYMENT.md](A_DOCUMENT_PAYMENT.md)。真實 Bedrock 推論由 D 協調單一 Gateway；未完成受控合成文件路徑前，A 的 AWS 模式維持手動輸入。

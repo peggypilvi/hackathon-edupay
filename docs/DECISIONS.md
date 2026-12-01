@@ -77,7 +77,7 @@
 - **審查結果：** 待 A、D 確認；`peggy` 分支（PR peggypilvi/hackathon-edupay#2）。
 
 ## 待確認
-- Confirm allowed AWS services, Bedrock model/region, competition rules and whether bank sandbox exists.
+- Confirm Bedrock model access/quotas in A's new Sandbox profile and whether a bank sandbox exists.
 - Confirm deployment target and runtime dependency upgrade strategy.
 - Obtain original simulated documents 01–06 and reconcile expected USD 22430 / two TWD incomes with actual fixture. Current synthetic example is intentionally smaller.
 - Confirm API details and UX; decide supported currencies, source of historical rates, holiday/calendar scope, risk thresholds, mock offer rules, and transaction extra-confirmation threshold.
@@ -129,3 +129,10 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 
 - **B 補充（2026-12-01，Sandbox 實測）：** B 用自己電腦的 `hackathon` profile 確認身分為 `WSParticipantRole/Participant`。profile region 設為 `us-west-2`；活動頁實際指定的 Region 仍待 D 確認。us-west-2 與 us-east-1 都能列出 Claude 與 Nova 的推論設定檔。以 D 的 Gateway（`python -m app.integrations.bedrock.client`，非金融合成文字）在 us-west-2 對 `us.anthropic.claude-haiku-4-5-20251001-v1:0` 送 1 次請求，結果成功。另外，B 先前用另一版 Gateway 原型做了 2 次同性質的請求。三次都是固定的非金融合成文字，沒有任何文件或金融資料。
 - **整合說明：** B 曾在 `feat/aws-bedrock-gateway` 平行做了一版 Gateway。整合時以 D 的實作與測試為準，B 版的程式不採用，只把文件內容（官方限制全文、Workshop 登入步驟、實測結果、提交前檢查）併入 AWS_SETUP、AWS_CONSTRAINTS、AGENT_DESIGN 與 `.kiro/steering/`。
+
+## 2026-12-01｜A 文件抽取切回 Bedrock（Gateway 文件路徑待 D 審查）
+
+- **變更與依據：**A 確認主辦方允許完全虛構的合成財務文件用於開發／測試，指定 Region 為 `us-west-2`。停用 Gemini provider 與 runtime dependency，文件抽取預設 Bedrock；本機仍以 `BEDROCK_MODE=mock` 開發，不會呼叫 AWS。
+- **安全界線：**主辦方對合成資料的許可不等於任意上傳皆為合成。A 的一般 HTTP upload 無法建立可信 provenance，AWS 模式仍採手動輸入。建議由 A 提供固定、版本控管的 synthetic fixtures，由 D 在 server-side 驗證 fixture 身分後，透過共用 Gateway 傳送；不可把 client 傳來的 `synthetic=true` 當可信標記。
+- **影響範圍：**A `documents/extractor.py`、文件匯入 tests、Compose provider default、`.env.example`、README、A 任務、AWS 設定與進度。模型 ID、新 `hackathon` profile 身分及可用性尚未驗證。舊的 Gemini live test 與 Nova Lite quota 記錄保留為歷史，不代表目前 Sandbox 狀態。
+- **待審查／驗收：**D 審查 Gateway multimodal/fixture provenance 改動及單一程序排程；A/D 以合成 fixture 驗證 JSON、錯誤與手動 fallback。取得新 profile 後，先驗證 caller identity、Region、模型權限與配額，再由 D 協調一次受控推論；目前沒有 AWS 呼叫。

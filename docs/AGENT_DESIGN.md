@@ -21,4 +21,4 @@
 
 ## 模式
 
-平行開發使用 Mock，保留資料契約。Mock 結果的 `mode="mock"`，不可說成 Bedrock 推論。AWS 模式目前只提供受控的非金融合成文字測試；C 的實際工具循環，以及 A 的合成文件傳輸，都要等相應審查與主辦方確認。見 [競賽資料限制](AWS_CONSTRAINTS.md)。
+平行開發使用 Mock，保留資料契約。Mock 結果的 `mode="mock"`，不可說成 Bedrock 推論。AWS 模式目前只提供受控的非金融合成文字測試。A 已確認主辦方允許完全虛構的合成財務文件用於開發／測試，但傳輸路徑仍須 D 審查並以 server-side fixture provenance 驗證；C 的實際工具循環也待相應審查。見 [競賽資料限制](AWS_CONSTRAINTS.md)。

@@ -6,9 +6,6 @@ from functools import lru_cache
 from typing import Protocol, cast
 
 from botocore.exceptions import BotoCoreError, ClientError
-from google import genai
-from google.genai import types
-from google.genai.errors import APIError
 
 from app.integrations.bedrock.client import get_bedrock_gateway
 from app.integrations.bedrock.schemas import BedrockGatewayError, BedrockRequest
@@ -42,25 +39,6 @@ class BedrockRuntimeClient(Protocol):
         messages: list[dict[str, object]],
         inferenceConfig: dict[str, object],
     ) -> dict[str, object]: ...
-
-
-class GeminiResponse(Protocol):
-    @property
-    def text(self) -> str | None: ...
-
-
-class GeminiModelsClient(Protocol):
-    def generate_content(
-        self,
-        *,
-        model: str,
-        contents: list[object],
-        config: types.GenerateContentConfig,
-    ) -> GeminiResponse: ...
-
-
-class GeminiRuntimeClient(Protocol):
-    models: GeminiModelsClient
 
 
 class DocumentExtractionProviderError(Exception):
@@ -161,64 +139,9 @@ class BedrockDocumentExtractor:
         return "\n".join(text_parts)
 
 
-class GeminiDocumentExtractor:
-    def __init__(self, *, client: GeminiRuntimeClient, model_id: str) -> None:
-        self._client = client
-        self._model_id = model_id
-
-    async def extract(self, *, content: bytes, mime_type: str) -> dict[str, object]:
-        if mime_type not in {"application/pdf", "image/jpeg", "image/png"}:
-            raise ValueError(f"Unsupported document MIME type: {mime_type}")
-
-        prompt = _PROMPT.format(
-            schema=json.dumps(ImportDraft.model_json_schema(), ensure_ascii=True)
-        )
-        try:
-            response = await asyncio.to_thread(
-                self._client.models.generate_content,
-                model=self._model_id,
-                contents=[
-                    types.Part.from_bytes(data=content, mime_type=mime_type),
-                    prompt,
-                ],
-                config=types.GenerateContentConfig(
-                    temperature=0.0,
-                    max_output_tokens=4096,
-                    response_mime_type="application/json",
-                    response_json_schema=ImportDraft.model_json_schema(),
-                ),
-            )
-        except APIError as error:
-            raise DocumentExtractionProviderError(
-                "The configured extraction service is unavailable."
-            ) from error
-
-        text = response.text
-        if not isinstance(text, str) or not text.strip():
-            raise DocumentExtractionOutputError(
-                "The extraction provider returned no text."
-            )
-        return _parse_json_payload(text)
-
-
 @lru_cache(maxsize=1)
 def configured_document_extractor() -> DocumentExtractor | None:
-    provider = os.getenv("DOCUMENT_EXTRACTION_PROVIDER", "gemini").strip().lower()
-    if provider == "gemini":
-        api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        if not api_key or api_key.startswith("REPLACE_WITH_"):
-            return None
-        model_id = (
-            os.getenv("GEMINI_MODEL_ID", "").strip() or "gemini-3.1-flash-lite"
-        )
-        try:
-            client = genai.Client(api_key=api_key)
-        except (APIError, ValueError) as error:
-            raise DocumentExtractionProviderError(
-                "The configured extraction service is unavailable."
-            ) from error
-        return GeminiDocumentExtractor(client=client, model_id=model_id)
-
+    provider = os.getenv("DOCUMENT_EXTRACTION_PROVIDER", "bedrock").strip().lower()
     if provider != "bedrock":
         raise DocumentExtractionProviderError(
             "The configured document extraction provider is unsupported."
