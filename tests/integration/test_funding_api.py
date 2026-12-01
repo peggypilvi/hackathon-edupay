@@ -229,7 +229,8 @@ def test_account_changes_send_funding_changed_to_c(planned):
 def test_no_open_obligations_skips_replan(api):
     client, _, _ = api
     created = client.post("/api/v1/accounts", json={"bank_code": "X", "currency": "TWD", "balance": "1"})
-    assert created.json()["data"]["plan_update"] == {"status": "skipped", "reason": "NO_OPEN_OBLIGATIONS"}
+    update = created.json()["data"]["plan_update"]
+    assert update["status"] == "skipped" and update["reason"] == "NO_OPEN_OBLIGATIONS"
 
 
 def test_replan_failure_keeps_account_change(planned, monkeypatch):
@@ -462,3 +463,32 @@ def test_selection_marked_stale_when_option_disappears(planned, monkeypatch):
     _clock(monkeypatch, 2027, 2, 1)  # 優惠過期
     data, _ = _options(client, obligation_id)
     assert data["selection"]["stale"] is True
+
+
+def test_selection_survives_unrelated_funding_change(planned):
+    """新增帳戶不改到帳日：已選方案自動更新 funding_revision，A 的最晚匯出日繼續用選定方式。"""
+    client, obligation_id, users, _ = planned
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    card = next((o for o in data["eligible_options"] if o["method"] == "card"), None)
+    wire = next(o for o in data["eligible_options"] if o["method"] == "wire")
+    chosen = card or wire
+    client.put(f"/api/v1/obligations/{obligation_id}/selected-option",
+               json={"option_id": chosen["id"], "expected_revision": data["revision"]})
+    expected = chosen["latest_send_date"]
+    added = client.post("/api/v1/accounts", json={"bank_code": "Z", "currency": "TWD", "balance": "1000"})
+    assert added.json()["data"]["plan_update"]["selections"] == {"kept": 1, "expired": 0}
+    after = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert after["selection"]["stale"] is False
+    assert after["selection"]["funding_revision"] == after["funding_revision"]
+    from app.modules.payments.service import get_obligations
+    gen, session = _session_for(planned)
+    from uuid import UUID
+
+    from app.modules.documents.models import PaymentObligation
+    from app.modules.payments.service import _selected_arrival_business_days
+    [obligation] = [o for o in get_obligations(users[0], session) if o["id"] == obligation_id]
+    # A 確實採用選定方案（不是退回預設 5 天）
+    row = session.get(PaymentObligation, UUID(obligation_id))
+    assert _selected_arrival_business_days(session, row) == chosen["arrival_business_days"]
+    gen.close()
+    assert obligation["latest_send_date"] == expected

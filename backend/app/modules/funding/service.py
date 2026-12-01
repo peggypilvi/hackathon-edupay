@@ -256,9 +256,10 @@ def notify_funding_changed(session: Session, user_id: UUID) -> dict:
     from app.modules.agent.orchestrator import replan
     from app.modules.payments.service import current_user_revision, get_obligations
 
+    selections = refresh_selections(session, user_id)
     # 還沒有待付款項時沒有計畫可重算；不送事件，避免產生空的計畫與通知
     if not any(o["status"] not in DONE_STATUSES for o in get_obligations(user_id, session)):
-        return {"status": "skipped", "reason": "NO_OPEN_OBLIGATIONS"}
+        return {"status": "skipped", "reason": "NO_OPEN_OBLIGATIONS", "selections": selections}
     event = {"event_id": str(uuid4()), "type": "funding_changed",
              "expected_revision": current_user_revision(session, user_id)}
     try:
@@ -268,9 +269,10 @@ def notify_funding_changed(session: Session, user_id: UUID) -> dict:
         code = error.detail.get("code") if isinstance(error, HTTPException) \
             and isinstance(error.detail, dict) else type(error).__name__
         logger.warning("funding_changed replan failed user=%s code=%s", user_id, code)
-        return {"status": "failed", "event_id": event["event_id"], "error_code": code}
+        return {"status": "failed", "event_id": event["event_id"], "error_code": code,
+                "selections": selections}
     return {"status": "updated", "event_id": event["event_id"], "run_id": result.get("run_id"),
-            "changed_fields": result.get("changed_fields", [])}
+            "changed_fields": result.get("changed_fields", []), "selections": selections}
 
 
 # --- F3/F4/F5 計算 API 的輸入組裝 ---------------------------------------------
@@ -473,6 +475,13 @@ def select_option(session: Session, user_id: UUID, obligation_id: str, option_id
     if row is None:
         row = PaymentSelection(user_id=user_id, obligation_id=key[1])
         session.add(row)
+    _write_selection(row, option, data)
+    row.selected_at = datetime.now(timezone.utc)
+    session.commit()
+    return serialize_selection(row)
+
+
+def _write_selection(row: PaymentSelection, option: dict, data: dict) -> None:
     row.option_id = option["id"]
     row.method = option["method"]
     row.provider = option["provider"]
@@ -484,9 +493,31 @@ def select_option(session: Session, user_id: UUID, obligation_id: str, option_id
     row.option = option
     row.plan_revision = data["revision"]
     row.funding_revision = data["funding_revision"]
-    row.selected_at = datetime.now(timezone.utc)
-    session.commit()
-    return serialize_selection(row)
+
+
+def refresh_selections(session: Session, user_id: UUID) -> dict:
+    """資金變動後重新驗證已選方案（呼叫端已 commit 資金變更）。
+
+    同一方案仍可用、款項版本沒變：更新快照的成本與 funding_revision，讓 A 的最晚匯出日和
+    D 的草稿繼續沿用；不再可用或款項已變：保留舊快照，A／B 都會視為過期、請使用者重選。
+    """
+    rows = session.scalars(select(PaymentSelection).where(PaymentSelection.user_id == user_id)).all()
+    kept, expired = 0, 0
+    for row in rows:
+        try:
+            data = options(session, user_id, str(row.obligation_id), partner_offers=True)
+        except HTTPException:  # 款項已不存在或已匯出
+            expired += 1
+            continue
+        option = next((o for o in data["eligible_options"] if o["id"] == row.option_id), None)
+        if option is None or data["revision"] != row.plan_revision:
+            expired += 1
+            continue
+        _write_selection(row, option, data)
+        kept += 1
+    if kept:
+        session.commit()
+    return {"kept": kept, "expired": expired}
 
 
 def clear_selection(session: Session, user_id: UUID, obligation_id: str) -> None:

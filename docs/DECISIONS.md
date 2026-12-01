@@ -88,6 +88,7 @@
   - 都只是新增欄位，相容既有前端。
 - **一致性：** C 的計畫版本（A 款項 revision）和目前不同時，B 不採用舊步驟。重規劃失敗不回滾帳戶變更，前端提示到 AI 通知重新規劃。C 的 `replan` 是同步呼叫（ARCHITECTURE：MVP 同步即可），因此帳戶寫入回應會多花一次重規劃的時間。
 - **驗證：** `tests/integration/test_funding_api.py` 新增 7 項。C 原有的測試沒有修改，全部通過。
+- **選定方案與資金版本（給 A）：** A 的 `latest_send_date` 會在 `selection.funding_revision` 和目前版本不同時，退回預設 5 天。為了讓新增帳戶這類不影響到帳日的變更不會讓選擇失效，B 在通知 C 之前先跑 `refresh_selections`：方案仍可用就更新快照的 `funding_revision`，不可用就維持過期。A 的程式不必修改。測試：`test_selection_survives_unrelated_funding_change`。
 - **待 C（Rita）確認：** `funding_changed` 的通知文案；B 改在 C 前端「重新規劃」之外自動觸發，是否需要合併短時間內的多次變更（目前每次變更送一次）。
 
 ## 待確認

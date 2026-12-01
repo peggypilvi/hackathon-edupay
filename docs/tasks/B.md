@@ -62,3 +62,4 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - **換匯步驟：** `/cashflow` 帶入 C 已儲存計畫的換匯步驟。計畫的款項版本過期時不採用，並在畫面提示。回應新增 `fx_plan`、`rates`。
   - **帳戶變更通知：** 帳戶與連結變更 commit 後，送 `funding_changed` 給 C 的 `replan`。重規劃失敗不回滾帳戶；沒有待付款項時略過。回應新增 `plan_update`，前端顯示「已重新規劃」或「計畫待更新」。
   - **驗證：** 後端 132 項通過（新增 7 項 B 整合測試：換匯步驟總額等於缺口、無計畫或計畫過期時回到匯出月、五種帳戶變更都觸發 C、略過與失敗不影響帳戶、示範匯率事件改變付款成本）。前端 type check 與 build 成功。瀏覽器實測：新增帳戶後出現「已重新規劃」，現金流出現 3 筆換匯，合計 USD 11,330；示範匯率改成 31.5 後，電匯成本 TWD 523,601 → 515,425。
+- 2026-12-01 合併 Tina（A 依選定方案算最晚匯出日、改用 Bedrock adapter）。發現新增帳戶會讓 A 判定選擇過期、退回 5 天；B 新增 `refresh_selections`，在資金變動後重新驗證並更新快照。後端 134 項通過。

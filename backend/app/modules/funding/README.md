@@ -47,4 +47,4 @@
 - `lock_funding_snapshot(session, user_id)`：同上但先鎖住資金版本列（確認交易用，呼叫端 commit）。
 - 帳戶／連結任何變動，`funding_revision` 都會 +1；計算端點的 data 也帶 `funding_revision`。
 - `/obligations/{id}/options` 會帶入 D 的華南模擬優惠（`huanan.quotes.mock_offers`），回應附 `huanan_linked`、`partner_offer`；規則見 DECISIONS「付款比較的華南方案顯示規則」。
-- `get_selection(session, user_id, obligation_id)`：A 算最晚匯出日、D 建 H2 草稿用的選定方案快照（沒選為 None）。
+- `get_selection(session, user_id, obligation_id)`：A 算最晚匯出日、D 建 H2 草稿用的選定方案快照（沒選為 None）。帳戶或連結變動後，B 會用 `refresh_selections` 重新驗證：同一方案仍可用、款項版本沒變，就更新快照的成本與 `funding_revision`，A 比對 revision 時仍會採用；方案不可用或款項已變，則保留舊快照，A 和 B 都會視為過期。
