@@ -120,6 +120,8 @@ export type OptionsData = {
   eligible_options: PaymentOption[]
   ineligible_options: PaymentOption[]
   revision: number
+  funding_revision?: number
+  huanan_linked?: boolean
 }
 
 export class ApiError extends Error {

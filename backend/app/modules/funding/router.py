@@ -14,19 +14,23 @@ from app.modules.funding.schemas import (
 from app.shared.contracts import Envelope
 
 router = APIRouter(prefix="/api/v1", tags=["funding"])
-REVISION = 1  # B 尚未有自己的 revision 表；整合時改用共同 revision
+
+
+def _rev(session: Session, user_id: UUID) -> int:
+    """帳戶／連結端點回傳 B 的資金版本；計算端點的 revision 沿用 A 的款項版本，另附 funding_revision。"""
+    return service.funding_revision(session, user_id)
 
 
 @router.get("/accounts")
 def get_accounts(user_id: UUID = Depends(require_user_id),
                  session: Session = Depends(database_session)) -> Envelope[list[dict]]:
-    return Envelope(data=service.list_accounts(session, user_id), revision=REVISION)
+    return Envelope(data=service.list_accounts(session, user_id), revision=_rev(session, user_id))
 
 
 @router.post("/accounts", status_code=201)
 def post_account(payload: AccountCreate, user_id: UUID = Depends(require_user_id),
                  session: Session = Depends(database_session)) -> Envelope[dict]:
-    return Envelope(data=service.create_account(session, user_id, payload), revision=REVISION)
+    return Envelope(data=service.create_account(session, user_id, payload), revision=_rev(session, user_id))
 
 
 @router.patch("/accounts/{account_id}")
@@ -34,20 +38,20 @@ def patch_account(account_id: UUID, payload: AccountUpdate,
                   user_id: UUID = Depends(require_user_id),
                   session: Session = Depends(database_session)) -> Envelope[dict]:
     return Envelope(data=service.update_account(session, user_id, account_id, payload),
-                    revision=REVISION)
+                    revision=_rev(session, user_id))
 
 
 @router.delete("/accounts/{account_id}")
 def remove_account(account_id: UUID, user_id: UUID = Depends(require_user_id),
                    session: Session = Depends(database_session)) -> Envelope[dict]:
     service.delete_account(session, user_id, account_id)
-    return Envelope(data={"id": str(account_id), "removed": True}, revision=REVISION)
+    return Envelope(data={"id": str(account_id), "removed": True}, revision=_rev(session, user_id))
 
 
 @router.get("/connections")
 def get_connections(user_id: UUID = Depends(require_user_id),
                     session: Session = Depends(database_session)) -> Envelope[list[dict]]:
-    return Envelope(data=service.list_connections(session, user_id), revision=REVISION)
+    return Envelope(data=service.list_connections(session, user_id), revision=_rev(session, user_id))
 
 
 @router.post("/connections/mock", status_code=201)
@@ -55,20 +59,20 @@ def post_mock_connection(payload: MockConnectionRequest,
                          user_id: UUID = Depends(require_user_id),
                          session: Session = Depends(database_session)) -> Envelope[dict]:
     data = service.connect_mock_bank(session, user_id, payload.bank_code, payload.consent)
-    return Envelope(data=data, revision=REVISION)
+    return Envelope(data=data, revision=_rev(session, user_id))
 
 
 @router.delete("/connections/{connection_id}")
 def post_revoke(connection_id: UUID, user_id: UUID = Depends(require_user_id),
                 session: Session = Depends(database_session)) -> Envelope[dict]:
     return Envelope(data=service.revoke_connection(session, user_id, connection_id),
-                    revision=REVISION)
+                    revision=_rev(session, user_id))
 
 
 @router.get("/funding/summary")
 def get_summary(user_id: UUID = Depends(require_user_id),
                 session: Session = Depends(database_session)) -> Envelope[dict]:
-    return Envelope(data=service.funding_summary(session, user_id), revision=REVISION)
+    return Envelope(data=service.funding_summary(session, user_id), revision=_rev(session, user_id))
 
 
 @router.post("/funding/allocate")
@@ -90,5 +94,6 @@ def get_cashflow(months: int = Query(12, ge=1, le=24),
 @router.get("/obligations/{obligation_id}/options")
 def get_options(obligation_id: UUID, user_id: UUID = Depends(require_user_id),
                 session: Session = Depends(database_session)) -> Envelope[dict]:
-    data = service.options(session, user_id, str(obligation_id))
+    # 華南模擬優惠一起排名（不置頂）；回應帶 huanan_linked 讓前端標示是否可用
+    data = service.options(session, user_id, str(obligation_id), partner_offers=True)
     return Envelope(data=data, revision=data["revision"])

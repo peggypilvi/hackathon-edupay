@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.funding.allocation import summarize_funding
-from app.modules.funding.models import BankConnection, FinancialAccount
+from app.modules.funding.models import BankConnection, FinancialAccount, FundingRevision
 from app.modules.funding.money import fmt
 from app.modules.funding.schemas import AccountCreate, AccountUpdate
 
@@ -33,6 +33,33 @@ MOCK_BANKS: dict[str, list[dict]] = {
          "available_amount": "150000", "card_fee_rate": "0.015", "card_reward_rate": "0.01"},
     ],
 }
+
+
+def funding_revision(session: Session, user_id: UUID) -> int:
+    row = session.get(FundingRevision, user_id)
+    return row.revision if row else 1
+
+
+def _bump(session: Session, user_id: UUID) -> None:
+    """在同一個交易裡把資金版本 +1（呼叫端負責 commit）。"""
+    row = session.get(FundingRevision, user_id)
+    if row is None:
+        session.add(FundingRevision(user_id=user_id, revision=2))
+    else:
+        row.revision += 1
+
+
+def funding_snapshot(session: Session, user_id: UUID) -> dict:
+    """給 D（H2 草稿／確認）與 C：目前可用台幣與資金版本。
+
+    available_twd 只算有效授權的存款帳戶，不含信用卡額度；版本不同代表帳戶或連結已變動。
+    """
+    from app.modules.funding.allocation import usable_asset_accounts
+    from app.modules.funding.money import dec
+    accounts, connections = funding_inputs(session, user_id)
+    twd = sum((dec(a["available_amount"]) for a in usable_asset_accounts(accounts, connections)
+               if a["currency"] == "TWD"), Decimal("0"))
+    return {"available_twd": twd, "funding_revision": funding_revision(session, user_id)}
 
 
 def _not_found(what: str) -> HTTPException:
@@ -100,6 +127,7 @@ def funding_summary(session: Session, user_id: UUID) -> dict:
     summary["accounts"] = accounts
     summary["connections"] = connections
     summary["excluded_account_ids"] = [a["id"] for a in accounts if a["status"] != "active"]
+    summary["funding_revision"] = funding_revision(session, user_id)
     return summary
 
 
@@ -114,6 +142,7 @@ def create_account(session: Session, user_id: UUID, payload: AccountCreate) -> d
     row = FinancialAccount(id=uuid4(), user_id=user_id, source="manual",
                            as_of=datetime.now(timezone.utc), **payload.model_dump())
     session.add(row)
+    _bump(session, user_id)
     session.commit()
     return serialize_account(row)
 
@@ -127,6 +156,7 @@ def update_account(session: Session, user_id: UUID, account_id: UUID,
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(row, key, value)
     row.as_of = datetime.now(timezone.utc)
+    _bump(session, user_id)
     session.commit()
     return serialize_account(row)
 
@@ -137,6 +167,7 @@ def delete_account(session: Session, user_id: UUID, account_id: UUID) -> None:
         raise HTTPException(409, {"code": "READ_ONLY_ACCOUNT",
                                   "message": "Revoke the connection to remove linked accounts."})
     session.delete(row)
+    _bump(session, user_id)
     session.commit()
 
 
@@ -173,6 +204,7 @@ def connect_mock_bank(session: Session, user_id: UUID, bank_code: str, consent: 
         row.card_fee_rate = Decimal(spec["card_fee_rate"]) if "card_fee_rate" in spec else None
         row.card_reward_rate = Decimal(spec["card_reward_rate"]) if "card_reward_rate" in spec else None
         row.as_of = now
+    _bump(session, user_id)
     session.commit()
     accounts = session.scalars(select(FinancialAccount).where(
         FinancialAccount.connection_id == connection.id).order_by(FinancialAccount.external_id)).all()
@@ -185,6 +217,7 @@ def revoke_connection(session: Session, user_id: UUID, connection_id: UUID) -> d
     if row is None or row.user_id != user_id:
         raise _not_found("Connection")
     row.status = "revoked"  # 帳戶保留紀錄，但之後不算可用資金
+    _bump(session, user_id)
     session.commit()
     return serialize_connection(row)
 
@@ -234,6 +267,7 @@ def allocate(session: Session, user_id: UUID, selected_account_ids=None) -> dict
     data = result.to_dict()
     data["net_amounts"] = {k: fmt(v) for k, v in result.net_amounts.items()}
     data["revision"] = inputs["revision"]
+    data["funding_revision"] = funding_revision(session, user_id)
     return data
 
 
@@ -244,16 +278,39 @@ def cashflow(session: Session, user_id: UUID, chosen_methods: dict | None = None
     snapshot = {**inputs, "allocation": result, "chosen_methods": chosen_methods or {},
                 "wire_business_days": inputs["rules"].get("wire_business_days", 5),
                 "today": _today()}
-    return calculate_cashflow(snapshot, months=months).to_dict()
+    return calculate_cashflow(snapshot, months=months).to_dict() | {
+        "funding_revision": funding_revision(session, user_id)}
 
 
-def options(session: Session, user_id: UUID, obligation_id: str, offers=None) -> dict:
+def _partner_offers(session: Session, user_id: UUID, obligation: dict) -> tuple[list[dict], bool]:
+    """D 的華南模擬優惠（與 /huanan/quotes 同一來源），及使用者是否已連結華南。
+
+    優惠只作為比較項目、照成本排名，不置頂；未連結者也看得到，但標示需連結才能使用。
+    """
+    from app.modules.huanan import quotes  # 用 D 模組的時鐘與優惠規則，避免兩邊不一致
+    from app.shared.models import User
+    user = session.get(User, user_id)
+    linked = bool(user and user.customer_status == "huanan_linked")
+    offers = quotes.mock_offers(quotes.datetime.now(quotes.TAIPEI)) \
+        if obligation["currency"] == "USD" else []
+    return offers, linked
+
+
+def options(session: Session, user_id: UUID, obligation_id: str, offers=None, *,
+            partner_offers: bool = False) -> dict:
+    """offers 由呼叫端（D 的 quote）帶入；partner_offers=True 時改由 B 自己向 D 取華南優惠。"""
     from app.modules.optimizer import compare_options
     inputs, result = allocation_for(session, user_id)
     obligation = next((o for o in inputs["obligations"] if o["id"] == obligation_id), None)
     if obligation is None:
         raise _not_found("Obligation")
+    extra: dict = {}
+    if partner_offers and offers is None:
+        offers, linked = _partner_offers(session, user_id, obligation)
+        extra["huanan_linked"] = linked
     return compare_options(obligation, inputs["accounts"], inputs["rates"], offers,
                            allocation=result, connections=inputs["connections"],
                            rules=inputs["rules"], today=_today(),
-                           revision=inputs["revision"]).to_dict() | {"revision": inputs["revision"]}
+                           revision=inputs["revision"]).to_dict() | {
+        "revision": inputs["revision"], "funding_revision": funding_revision(session, user_id),
+        **extra}

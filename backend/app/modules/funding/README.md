@@ -28,3 +28,9 @@
 | `GET /api/v1/obligations/{id}/options` | 付款方式比較（排名＋不可行原因） |
 
 匯率／付款規則暫用 `fixtures/demo.json`，等 C 的 `get_rates`。使用者由 `request.state.user_id` 決定（見 `auth.py`），需要 D 的 session 寫入。
+
+## 給其他模組
+
+- `funding_snapshot(session, user_id)` → `{available_twd, funding_revision}`：D 的 H2 檢查餘額與版本。
+- 帳戶／連結任何變動，`funding_revision` 都會 +1；計算端點的 data 也帶 `funding_revision`。
+- `/obligations/{id}/options` 會帶入 D 的華南模擬優惠（`huanan.quotes.mock_offers`），回應附 `huanan_linked`。

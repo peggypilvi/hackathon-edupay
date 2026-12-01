@@ -1,11 +1,11 @@
-"""B 的資料表：bank_connections、financial_accounts（欄位依 docs/DATA.md）。"""
+"""B 的資料表：bank_connections、financial_accounts、funding_revisions（欄位依 docs/DATA.md）。"""
 
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import (
-    JSON, CheckConstraint, DateTime, ForeignKey, Numeric, String, UniqueConstraint, Uuid, func,
+    JSON, CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint, Uuid, func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -54,3 +54,12 @@ class FinancialAccount(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class FundingRevision(Base):
+    """每位使用者的資金版本：帳戶或連結有任何變動就 +1，讓 D 的草稿／C 的計畫能偵測資金已改變。"""
+
+    __tablename__ = "funding_revisions"
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, default=1)

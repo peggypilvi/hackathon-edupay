@@ -171,3 +171,63 @@ def test_options_endpoint_and_isolation(planned):
     assert any(o["method"] == "ach" for o in data["ineligible_options"])
     current["user"] = users[1]
     assert client.get(f"/api/v1/obligations/{obligation_id}/options").status_code == 404
+
+
+# --- 資金版本與給 D 的快照 -----------------------------------------------------
+
+def test_funding_revision_bumps_on_every_change(api):
+    client, _, _ = api
+    assert client.get("/api/v1/accounts").json()["revision"] == 1
+    account = client.post("/api/v1/accounts", json={
+        "bank_code": "X", "currency": "TWD", "balance": "100"}).json()
+    assert account["revision"] == 2
+    client.patch(f"/api/v1/accounts/{account['data']['id']}", json={"balance": "200"})
+    conn = client.post("/api/v1/connections/mock",
+                       json={"bank_code": "MOCK_BANK_B", "consent": True}).json()["data"]["connection"]
+    client.delete(f"/api/v1/connections/{conn['id']}")
+    summary = client.get("/api/v1/funding/summary").json()
+    assert summary["revision"] == summary["data"]["funding_revision"] == 5
+
+
+def test_funding_snapshot_for_huanan(api):
+    from decimal import Decimal
+
+    from app.modules.funding.service import funding_snapshot
+    client, users, _ = api
+    client.post("/api/v1/accounts", json={"bank_code": "X", "currency": "TWD", "balance": "1000"})
+    client.post("/api/v1/connections/mock", json={"bank_code": "MOCK_BANK_B", "consent": True})
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    snap = funding_snapshot(session, users[0])
+    gen.close()
+    # 1000 手動＋180000 模擬存款；信用卡額度 150000 不算
+    assert snap == {"available_twd": Decimal("181000"), "funding_revision": 3}
+
+
+def test_options_include_huanan_offer_ranked_not_pinned(planned, monkeypatch):
+    from datetime import datetime
+
+    from app.modules.huanan import quotes
+
+    class DemoClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 1, tzinfo=tz)
+
+    monkeypatch.setattr(quotes, "datetime", DemoClock)
+    client, obligation_id, _, _ = planned
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert data["huanan_linked"] is False
+    offer = next(o for o in data["eligible_options"] if o["offer_applied"])
+    assert offer["provider"] == quotes.OFFER["provider"]
+    ranks = [o["rank"] for o in data["eligible_options"]]
+    assert ranks == sorted(ranks)  # 依成本排名
+
+    class Expired(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 2, 1, tzinfo=tz)
+
+    monkeypatch.setattr(quotes, "datetime", Expired)
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert not any(o["offer_applied"] for o in data["eligible_options"])

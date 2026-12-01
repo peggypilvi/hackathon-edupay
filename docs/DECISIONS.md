@@ -40,6 +40,15 @@
 - **驗證：** `tests/integration/test_session_wiring.py`（無 cookie 401、偽造 cookie 401、兩個瀏覽器互相隔離）；Docker 經 Vite proxy 實測 session → 模擬連結 → summary/obligations/cashflow 皆 200。
 - **審查結果：** 待 D（Annie）確認；在 `peggy` 分支。
 
+## 提案：B 資金版本、給 D 的餘額快照、付款比較納入華南優惠（待審查）
+
+- **資金版本：** 新表 `funding_revisions`（migration `0004_funding_revision`）。帳戶新增／修改／刪除、模擬連結、撤銷都在同一交易內 +1。帳戶與連結端點的 envelope `revision` 改為資金版本；計算端點（allocate、cashflow、options）的 `revision` 仍沿用 A 的款項版本，另在 data 附 `funding_revision`。
+- **給 D（H2）：** `funding.service.funding_snapshot(session, user_id)` 回傳 `{available_twd: Decimal, funding_revision: int}`。`available_twd` 只算有效授權的台幣存款，不含信用卡額度。建議 D 的草稿快照記錄 `funding_revision`，確認時版本不同即回 `STALE_REVISION`／`DRAFT_CHANGED`。
+- **付款比較：** `GET /obligations/{id}/options` 會向 D 取同一份 `mock_offers`（沿用 D 的時鐘與 USD 限制），與一般方案一起依成本排名、不置頂；data 多 `huanan_linked`，前端在未連結時標示「需連結才能使用」。D 的 `/huanan/quotes` 仍自行帶 offers，不受影響。建議 D 之後提供 `offers_for(obligation, now)`，B 就不必知道 USD 限制。
+- **待討論：** 未連結華南時，華南方案若最便宜仍排第 1（附連結提示）。若團隊希望「最低成本」只算目前可用方案，改成未連結時不計入排名即可。
+- **驗證：** `tests/integration/test_funding_api.py` 新增版本遞增、快照（信用卡不計）、華南優惠排名與過期後消失；Docker PostgreSQL 升到 `0004_funding_revision`。
+- **審查結果：** 待 D 確認；`peggy` 分支。
+
 ## 待確認
 - Confirm allowed AWS services, Bedrock model/region, competition rules and whether bank sandbox exists.
 - Confirm deployment target and runtime dependency upgrade strategy.

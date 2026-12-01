@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, methodNames, money, providerName, type Obligation, type OptionsData, type PaymentOption } from '../funding/api'
 import '../funding/funding.css'
 
@@ -20,12 +21,14 @@ function errorText(caught: unknown) {
   return caught instanceof Error ? caught.message : '發生未預期的錯誤。'
 }
 
-function OptionCard({ option, currency }: { option: PaymentOption; currency: string }) {
+function OptionCard({ option, currency, linked }: { option: PaymentOption; currency: string; linked?: boolean }) {
   const best = option.rank === 1
-  return <article className={`b-option ${best ? 'b-option-best' : ''}`}>
+  const partner = option.offer_applied
+  return <article className={`b-option ${best ? 'b-option-best' : ''} ${partner ? 'b-option-partner' : ''}`}>
     <div className="b-option-head">
       <div><strong>#{option.rank} {methodNames[option.method] ?? option.method}</strong>
-        <small>{providerName(option.provider)}{option.offer_applied && ' · 套用優惠'}{option.is_mock && ' · 模擬費率'}</small></div>
+        <small>{providerName(option.provider)}{option.is_mock && ' · 模擬費率'}</small>
+        {partner && <span className="b-tag b-tag-partner">華南客戶專屬優惠</span>}</div>
       <div className="b-row-side">
         <span className="b-cost">TWD {money(option.cost_twd)}</span>
         <span>{best ? '總成本最低' : `比最低多 TWD ${money(option.delta_vs_best_twd)}`}</span>
@@ -36,6 +39,8 @@ function OptionCard({ option, currency }: { option: PaymentOption; currency: str
       <span>到帳約 {option.arrival_business_days ?? '—'} 個營業日</span>
       <span>最晚 {option.latest_send_date ?? '—'} 付出</span>
     </div>
+    {partner && linked === false && <p className="b-partner-note">
+      連結華南帳戶後才能使用此優惠。<Link to="/huanan">前往華南金融服務</Link></p>}
     <details><summary className="b-muted">費用明細</summary>
       <ul className="b-breakdown">{Object.entries(option.fee_breakdown).map(([key, value]) => <li key={key}>
         <span>{feeNames[key] ?? key}</span>
@@ -65,7 +70,8 @@ function Options({ obligation }: { obligation: Obligation }) {
   return <>
     {eligible.length === 0
       ? <div className="b-banner b-banner-warn" role="status">目前沒有可行的付款方式，請看下方原因。</div>
-      : <div className="b-options">{eligible.map((o) => <OptionCard key={o.id} option={o} currency={obligation.currency} />)}</div>}
+      : <div className="b-options">{eligible.map((o) => <OptionCard key={o.id} option={o} currency={obligation.currency}
+        linked={state.data.huanan_linked} />)}</div>}
     {ineligible.length > 0 && <>
       <h3>不可行的方式</h3>
       <ul className="b-list">{ineligible.map((o) => <li key={o.id}>
@@ -73,7 +79,7 @@ function Options({ obligation }: { obligation: Obligation }) {
         <span className="b-tag b-tag-warn">{o.reason}</span></li>)}</ul>
     </>}
     <p className="b-muted">總成本＝外幣價值＋各項費用－回饋，以台幣計，依此排名；「新增台幣支出」扣掉了已有的外幣。
-      費率與匯率目前為示範用模擬值。</p>
+      華南優惠和其他方案一樣依成本排名，不會因為是合作銀行而置頂。費率與匯率目前為示範用模擬值。</p>
   </>
 }
 

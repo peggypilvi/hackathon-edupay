@@ -12,10 +12,10 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
 ## 開發 Checklist
 
 - [x] F3 完成帳戶 CRUD 及單一模擬連結／撤銷，驗證信用卡額度與存款分開。
-- [ ] F4 完成資金分配服務，向 C 提供各款項的幣別、已分配資金及缺口，沿用同一 revision；付款方案附最晚匯出日。（服務與 API 完成；revision 仍待與 A 協調）
+- [ ] F4 完成資金分配服務，向 C 提供各款項的幣別、已分配資金及缺口，沿用同一 revision；付款方案附最晚匯出日。（服務與 API 完成；B 有自己的 `funding_revision`，計算端點同時回 A 的 revision）
 - [x] F4 完成 12 個月現金流，驗證分批換匯與未確認收入對缺口的影響。
 - [x] F5 完成付款方案比較，驗證費用、回饋、到帳日、ACH 不可用及華南非最低成本的情境（費率為模擬值）。
-- [ ] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。（A 已串接；C、D 待做）
+- [ ] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。（A、D 優惠已串接；C 待做）
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、C `rates`、D `quote` 模擬輸入，再用 B `allocation`、`options`、`option_missing` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的 F3–F5。
 
@@ -50,3 +50,7 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - 後端計算日期改用台灣日期（容器為 UTC）。
   - 驗證：前端 type check＋build 成功；後端 67 項通過；Docker 瀏覽器實測：A 確認款項 → 新增台幣帳戶 → 連結模擬銀行 A（USD 3000 先分給學費、住宿不重複使用）→ 撤銷後資金與待換金額恢復 → 付款比較（電匯可行、信用卡額度不足、第三方與 ACH 不可行附原因）。
   - 未做：前端自動化測試（專案尚無前端測試框架）；帳戶變更通知 C。
+- 2026-12-01 接 D 的 H1／H2 進度
+  - `funding_revisions` 表（migration `0004_funding_revision`），帳戶與連結變動即 +1；`funding_snapshot` 提供 D 的 H2 可用台幣與資金版本。
+  - 付款比較納入 D 的華南模擬優惠，依成本排名不置頂；前端未連結時顯示「連結華南帳戶後才能使用」。
+  - 驗證：後端 79 項通過、前端 build 成功；Docker 瀏覽器實測訪客看到華南方案與連結提示，連結後 `huanan_linked` 為 true。
