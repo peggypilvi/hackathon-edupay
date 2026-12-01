@@ -62,6 +62,20 @@
 - **驗證：** `tests/integration/test_funding_api.py`：未連結且華南較便宜 → 排名不含華南、`partner_offer.savings_twd` 正確；華南較貴 → 無 `partner_offer`；已連結且較貴 → 排在最後；優惠過期 → 消失。Docker 瀏覽器實測訪客畫面：第 1 名一般電匯 TWD 523,601，下方華南卡片「可再省 TWD 771」。
 - **審查結果：** 待 D 確認；`peggy` 分支。
 
+## 提案：B 選定付款方案（給 A 最晚匯出日、D 的 H2 草稿；待 A、D 審查）
+
+- **原因：** A 的 F2 要「依 B 選定付款方式的到帳日計算最晚匯出日」，D 的 `create_draft(option_id)` 要能在伺服器端取回同一個方案，但契約沒有「選定方案」的地方。
+- **新增端點：**
+  - `PUT /obligations/{id}/selected-option`，body `{option_id, expected_revision}`。B 先在伺服器重算方案，只接受目前 `eligible_options` 裡的 `option_id`；金額、到帳日一律以重算結果為準，不信任 client。款項 revision 不符回 409 `STALE_REVISION`；方案不可用（含未連結華南卻選華南）回 409 `OPTION_UNAVAILABLE`；別人的款項回 404。
+  - `DELETE /obligations/{id}/selected-option` 取消選擇。
+  - `GET /obligations/{id}/options` 的 data 多 `selection`（沒選過為 null）；若該方案已不在可行清單或成本改變，`selection.stale = true`，前端提示重新選擇。
+- **資料：** 新表 `payment_selections`（migration `0005_payment_selections`），主鍵 `(user_id, obligation_id)`，存 `option_id, method, provider, cost_twd, new_cash_twd, arrival_business_days, latest_send_date, offer_applied, option(完整快照), plan_revision, funding_revision`。DATA.md 原列的 `payment_options` 表沒有實作成每次計算都存；方案每次即時算，只存「使用者選定的那一個」。
+- **給 A（Tina）：** `funding.service.get_selection(session, user_id, obligation_id)` → 選定快照或 None。最晚匯出日可直接用 `latest_send_date`，或用 `arrival_business_days` 自己算；沒選時維持目前預設（電匯 5 天）。
+- **給 D（Annie）：** H2 建草稿時用 `get_selection` 取 `option_id`、`new_cash_twd`、`plan_revision`、`funding_revision` 組 `RemittanceSnapshot`，不用再信任前端傳來的金額；確認時配合 `lock_funding_snapshot` 比對 `funding_revision`。
+- **B 現金流：** `/cashflow` 預設依選定方式排月份（信用卡落在還款月）。
+- **驗證：** `tests/integration/test_funding_api.py`：選卡→快照正確、現金流移到次月、A/D service 取回、取消；revision 不符／ACH／未連結選華南皆 409；跨使用者 404；華南優惠過期後 `stale=true`。瀏覽器實測「選擇此方案」與提示列。
+- **審查結果：** 待 A、D 確認；`peggy` 分支（PR peggypilvi/hackathon-edupay#2）。
+
 ## 待確認
 - Confirm allowed AWS services, Bedrock model/region, competition rules and whether bank sandbox exists.
 - Confirm deployment target and runtime dependency upgrade strategy.

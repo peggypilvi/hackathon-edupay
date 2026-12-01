@@ -9,7 +9,7 @@ from app.core.database import database_session
 from app.modules.funding import service
 from app.modules.funding.auth import require_user_id
 from app.modules.funding.schemas import (
-    AccountCreate, AccountUpdate, AllocateRequest, MockConnectionRequest,
+    AccountCreate, AccountUpdate, AllocateRequest, MockConnectionRequest, SelectOptionRequest,
 )
 from app.shared.contracts import Envelope
 
@@ -97,3 +97,20 @@ def get_options(obligation_id: UUID, user_id: UUID = Depends(require_user_id),
     # 華南模擬優惠一起排名（不置頂）；回應帶 huanan_linked 讓前端標示是否可用
     data = service.options(session, user_id, str(obligation_id), partner_offers=True)
     return Envelope(data=data, revision=data["revision"])
+
+
+@router.put("/obligations/{obligation_id}/selected-option")
+def put_selected_option(obligation_id: UUID, payload: SelectOptionRequest,
+                        user_id: UUID = Depends(require_user_id),
+                        session: Session = Depends(database_session)) -> Envelope[dict]:
+    data = service.select_option(session, user_id, str(obligation_id), payload.option_id,
+                                 payload.expected_revision)
+    return Envelope(data=data, revision=data["plan_revision"])
+
+
+@router.delete("/obligations/{obligation_id}/selected-option")
+def delete_selected_option(obligation_id: UUID, user_id: UUID = Depends(require_user_id),
+                           session: Session = Depends(database_session)) -> Envelope[dict]:
+    service.clear_selection(session, user_id, str(obligation_id))
+    return Envelope(data={"obligation_id": str(obligation_id), "removed": True},
+                    revision=service.funding_revision(session, user_id))

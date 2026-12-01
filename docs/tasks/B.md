@@ -56,3 +56,4 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - 驗證：後端 79 項通過、前端 build 成功；Docker 瀏覽器實測訪客看到華南方案與連結提示，連結後 `huanan_linked` 為 true。
 - 2026-12-01 華南方案顯示規則：已連結一起排名；未連結時排名只含可用方案，華南較便宜才另列「連結可再省」卡片（`partner_offer`）。後端 82 項通過、前端 build 成功、瀏覽器實測。
 - 2026-12-01 合併 Annie H2 離線示範；回覆 D 的 H2 儲存提案：新增 `lock_funding_snapshot`（FOR UPDATE 鎖資金版本列）。Docker PostgreSQL 實測 D 持鎖時 B 寫入被擋、commit 後恢復。`make test`（CI 同指令）83 項通過、前端 build 成功。
+- 2026-12-01 合併 Annie（H1 報價明細、草稿頁）與 Tina（obligations 回傳 recipient_details）；新增「選定付款方案」：`payment_selections`（migration `0005`）、`PUT/DELETE /obligations/{id}/selected-option`、`get_selection` 給 A/D、現金流依選定方式排月份、前端「選擇此方案」。後端 87 項、前端 node test 4 項通過，build 成功，瀏覽器實測。

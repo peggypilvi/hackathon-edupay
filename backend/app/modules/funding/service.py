@@ -14,7 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.funding.allocation import summarize_funding
-from app.modules.funding.models import BankConnection, FinancialAccount, FundingRevision
+from app.modules.funding.models import (
+    BankConnection, FinancialAccount, FundingRevision, PaymentSelection,
+)
 from app.modules.funding.money import fmt
 from app.modules.funding.schemas import AccountCreate, AccountUpdate
 
@@ -294,7 +296,9 @@ def cashflow(session: Session, user_id: UUID, chosen_methods: dict | None = None
              months: int = 12) -> dict:
     from app.modules.funding.cashflow import calculate_cashflow
     inputs, result = allocation_for(session, user_id)
-    snapshot = {**inputs, "allocation": result, "chosen_methods": chosen_methods or {},
+    if chosen_methods is None:  # 預設用使用者在付款比較選定的方式（信用卡會落在還款月）
+        chosen_methods = {oid: sel["method"] for oid, sel in get_selections(session, user_id).items()}
+    snapshot = {**inputs, "allocation": result, "chosen_methods": chosen_methods,
                 "wire_business_days": inputs["rules"].get("wire_business_days", 5),
                 "today": _today()}
     return calculate_cashflow(snapshot, months=months).to_dict() | {
@@ -342,8 +346,9 @@ def options(session: Session, user_id: UUID, obligation_id: str, offers=None, *,
 
     offers, linked = _partner_offers(session, user_id, obligation)
     meta["huanan_linked"] = linked
+    meta["selection"] = get_selection(session, user_id, obligation_id)
     if linked or not offers:
-        return compare(offers or None) | meta | {"partner_offer": None}
+        return _mark_stale(compare(offers or None) | meta | {"partner_offer": None})
 
     usable = compare(None)
     with_partner = compare(offers)
@@ -355,4 +360,77 @@ def options(session: Session, user_id: UUID, obligation_id: str, offers=None, *,
         savings = dec(best["cost_twd"]) - dec(partner["cost_twd"]) if best else None
         upsell = {"option": partner, "savings_twd": fmt(savings) if savings is not None else None,
                   "requires_link": True}
-    return usable | meta | {"partner_offer": upsell}
+    return _mark_stale(usable | meta | {"partner_offer": upsell})
+
+
+def _mark_stale(data: dict) -> dict:
+    """已選方案若不在目前可行清單（費率、資金或資格變了），標示需重新選擇。"""
+    selection = data.get("selection")
+    if selection is not None:
+        current = {o["id"]: o for o in data["eligible_options"]}
+        option = current.get(selection["option_id"])
+        selection["stale"] = option is None or option["cost_twd"] != selection["cost_twd"]
+    return data
+
+
+# --- 選定付款方案（給 A 的最晚匯出日、D 的 H2 草稿、B 的現金流） --------------
+
+def serialize_selection(row: PaymentSelection) -> dict:
+    return {"obligation_id": str(row.obligation_id), "option_id": row.option_id,
+            "method": row.method, "provider": row.provider,
+            "cost_twd": fmt(row.cost_twd), "new_cash_twd": fmt(row.new_cash_twd),
+            "arrival_business_days": row.arrival_business_days,
+            "latest_send_date": row.latest_send_date, "offer_applied": row.offer_applied,
+            "option": row.option, "plan_revision": row.plan_revision,
+            "funding_revision": row.funding_revision,
+            "selected_at": row.selected_at.isoformat() if row.selected_at else None}
+
+
+def get_selections(session: Session, user_id: UUID) -> dict[str, dict]:
+    rows = session.scalars(select(PaymentSelection).where(PaymentSelection.user_id == user_id)).all()
+    return {str(r.obligation_id): serialize_selection(r) for r in rows}
+
+
+def get_selection(session: Session, user_id: UUID, obligation_id) -> dict | None:
+    """A／D 用：取得某筆款項選定的方案；沒選過回 None。"""
+    row = session.get(PaymentSelection, (user_id, UUID(str(obligation_id))))
+    return serialize_selection(row) if row else None
+
+
+def select_option(session: Session, user_id: UUID, obligation_id: str, option_id: str,
+                  expected_revision: int) -> dict:
+    """伺服器重算方案後才存：client 只能指定 option_id，金額與到帳日一律以重算結果為準。"""
+    data = options(session, user_id, obligation_id, partner_offers=True)
+    if data["revision"] != expected_revision:
+        raise HTTPException(409, {"code": "STALE_REVISION",
+                                  "message": "款項已更新，請重新整理付款方案後再選擇。"})
+    option = next((o for o in data["eligible_options"] if o["id"] == option_id), None)
+    if option is None:
+        raise HTTPException(409, {"code": "OPTION_UNAVAILABLE",
+                                  "message": "這個方案目前不可用，請重新整理後再選擇。"})
+    key = (user_id, UUID(obligation_id))
+    row = session.get(PaymentSelection, key)
+    if row is None:
+        row = PaymentSelection(user_id=user_id, obligation_id=key[1])
+        session.add(row)
+    row.option_id = option["id"]
+    row.method = option["method"]
+    row.provider = option["provider"]
+    row.cost_twd = Decimal(option["cost_twd"])
+    row.new_cash_twd = Decimal(option["new_cash_twd"])
+    row.arrival_business_days = int(option["arrival_business_days"])
+    row.latest_send_date = option["latest_send_date"]
+    row.offer_applied = bool(option["offer_applied"])
+    row.option = option
+    row.plan_revision = data["revision"]
+    row.funding_revision = data["funding_revision"]
+    row.selected_at = datetime.now(timezone.utc)
+    session.commit()
+    return serialize_selection(row)
+
+
+def clear_selection(session: Session, user_id: UUID, obligation_id: str) -> None:
+    row = session.get(PaymentSelection, (user_id, UUID(obligation_id)))
+    if row is not None:
+        session.delete(row)
+        session.commit()

@@ -116,6 +116,23 @@ export type PaymentOption = {
   delta_vs_best_twd: string | null
 }
 
+export type PaymentSelection = {
+  obligation_id: string
+  option_id: string
+  method: string
+  provider: string
+  cost_twd: string
+  new_cash_twd: string
+  arrival_business_days: number
+  latest_send_date: string
+  offer_applied: boolean
+  plan_revision: number
+  funding_revision: number
+  selected_at: string | null
+  /** 已選方案不在目前可行清單或成本已變 */
+  stale?: boolean
+}
+
 export type OptionsData = {
   eligible_options: PaymentOption[]
   ineligible_options: PaymentOption[]
@@ -124,6 +141,7 @@ export type OptionsData = {
   huanan_linked?: boolean
   /** 未連結華南且華南比可用方案都便宜時才有：連結後可省多少 */
   partner_offer?: { option: PaymentOption; savings_twd: string | null; requires_link: true } | null
+  selection?: PaymentSelection | null
 }
 
 export class ApiError extends Error {

@@ -1,4 +1,4 @@
-"""B 的資料表：bank_connections、financial_accounts、funding_revisions（欄位依 docs/DATA.md）。"""
+"""B 的資料表：bank_connections、financial_accounts、funding_revisions、payment_selections（欄位依 docs/DATA.md）。"""
 
 from datetime import datetime
 from decimal import Decimal
@@ -63,3 +63,27 @@ class FundingRevision(Base):
 
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     revision: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class PaymentSelection(Base):
+    """使用者為某筆款項選定的付款方案（伺服器重算後的快照）。
+
+    A 用 arrival_business_days 算最晚匯出日；D 的 H2 以 option_id 取回同一份快照；B 現金流依 method 排月份。
+    """
+
+    __tablename__ = "payment_selections"
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    obligation_id: Mapped[UUID] = mapped_column(ForeignKey("payment_obligations.id"), primary_key=True)
+    option_id: Mapped[str] = mapped_column(String(200))
+    method: Mapped[str] = mapped_column(String(16))
+    provider: Mapped[str] = mapped_column(String(80))
+    cost_twd: Mapped[Decimal] = mapped_column(Numeric(20, 6))
+    new_cash_twd: Mapped[Decimal] = mapped_column(Numeric(20, 6))
+    arrival_business_days: Mapped[int] = mapped_column(Integer)
+    latest_send_date: Mapped[str] = mapped_column(String(10))
+    offer_applied: Mapped[bool] = mapped_column(default=False)
+    option: Mapped[dict] = mapped_column(JSON, default=dict)  # 完整方案快照（含費用明細）
+    plan_revision: Mapped[int] = mapped_column(Integer)
+    funding_revision: Mapped[int] = mapped_column(Integer)
+    selected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

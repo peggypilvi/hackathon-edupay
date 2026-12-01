@@ -287,3 +287,81 @@ def test_lock_funding_snapshot_creates_row_and_matches_snapshot(api):
         "available_twd": Decimal("500"), "funding_revision": 2}
     session.rollback()
     gen.close()
+
+
+# --- 選定付款方案 ----------------------------------------------------------------
+
+def _options(client, obligation_id):
+    body = client.get(f"/api/v1/obligations/{obligation_id}/options").json()
+    return body["data"], body["revision"]
+
+
+def test_select_option_snapshot_and_cashflow_month(planned, monkeypatch):
+    from app.modules.funding.service import get_selection
+    _clock(monkeypatch, 2026, 12, 1)
+    client, obligation_id, users, _ = planned
+    client.post("/api/v1/accounts", json={"bank_code": "CARD", "type": "credit_card",
+                                          "currency": "TWD", "balance": "0",
+                                          "available_amount": "2000000"})
+    data, revision = _options(client, obligation_id)
+    assert data["selection"] is None
+    card = next(o for o in data["eligible_options"] if o["method"] == "card")
+
+    chosen = client.put(f"/api/v1/obligations/{obligation_id}/selected-option",
+                        json={"option_id": card["id"], "expected_revision": revision})
+    assert chosen.status_code == 200
+    sel = chosen.json()["data"]
+    assert sel["method"] == "card" and sel["cost_twd"] == card["cost_twd"]
+    assert sel["arrival_business_days"] == card["arrival_business_days"]
+
+    data, _ = _options(client, obligation_id)
+    assert data["selection"]["option_id"] == card["id"] and data["selection"]["stale"] is False
+
+    # 現金流：信用卡在還款月（截止月的下個月）付出
+    flow = client.get("/api/v1/cashflow?months=12").json()["data"]
+    months = {o.get("obligation_id"): m["month"] for m in flow["months"] for o in m["outflows"]}
+    assert months[obligation_id] == "2027-08"
+
+    # A／D 可用 service 取回同一份快照
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    assert get_selection(session, users[0], obligation_id)["option_id"] == card["id"]
+    gen.close()
+
+    assert client.delete(f"/api/v1/obligations/{obligation_id}/selected-option").status_code == 200
+    assert _options(client, obligation_id)[0]["selection"] is None
+
+
+def test_select_rejects_stale_revision_and_unavailable_option(planned, monkeypatch):
+    _clock(monkeypatch, 2026, 12, 1)
+    client, obligation_id, users, current = planned
+    data, revision = _options(client, obligation_id)
+    wire = data["eligible_options"][0]
+    path = f"/api/v1/obligations/{obligation_id}/selected-option"
+    assert client.put(path, json={"option_id": wire["id"], "expected_revision": revision + 1}).status_code == 409
+    ach = next(o for o in data["ineligible_options"] if o["method"] == "ach")
+    assert client.put(path, json={"option_id": ach["id"], "expected_revision": revision}).status_code == 409
+    # 未連結華南不能選華南方案
+    partner_id = data["partner_offer"]["option"]["id"]
+    rejected = client.put(path, json={"option_id": partner_id, "expected_revision": revision})
+    assert rejected.status_code == 409 and rejected.json()["error"]["code"] == "OPTION_UNAVAILABLE"
+    current["user"] = users[1]
+    assert client.put(path, json={"option_id": wire["id"], "expected_revision": revision}).status_code == 404
+
+
+def test_selection_marked_stale_when_option_disappears(planned, monkeypatch):
+    from app.shared.models import User
+    _clock(monkeypatch, 2026, 12, 1)
+    client, obligation_id, users, _ = planned
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    session.get(User, users[0]).customer_status = "huanan_linked"
+    session.commit()
+    gen.close()
+    data, revision = _options(client, obligation_id)
+    huanan = next(o for o in data["eligible_options"] if o["offer_applied"])
+    client.put(f"/api/v1/obligations/{obligation_id}/selected-option",
+               json={"option_id": huanan["id"], "expected_revision": revision})
+    _clock(monkeypatch, 2027, 2, 1)  # 優惠過期
+    data, _ = _options(client, obligation_id)
+    assert data["selection"]["stale"] is True
