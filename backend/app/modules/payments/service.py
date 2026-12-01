@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
@@ -7,6 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
 
 from app.core.database import engine
+from app.modules.funding.money import latest_send_date as calculate_latest_send_date
+from app.modules.funding.service import funding_revision, get_selection
 from app.modules.documents.models import (
     Deduction,
     Income,
@@ -16,14 +18,32 @@ from app.modules.documents.models import (
 from app.modules.documents.service import money_text
 
 
-def _latest_send_date(due_date: date, allowed_methods: list[str]) -> date:
-    business_days = 5 if "wire" in allowed_methods else 0
-    result = due_date
-    while business_days:
-        result -= timedelta(days=1)
-        if result.weekday() < 5:
-            business_days -= 1
-    return result
+def _selected_arrival_business_days(
+    session: OrmSession, row: PaymentObligation
+) -> int | None:
+    selection = get_selection(session, row.user_id, row.id)
+    if selection is None:
+        return None
+    if (
+        selection["plan_revision"] != current_user_revision(session, row.user_id)
+        or selection["funding_revision"] != funding_revision(session, row.user_id)
+    ):
+        return None
+
+    arrival_business_days = selection["arrival_business_days"]
+    if not isinstance(arrival_business_days, int) or arrival_business_days < 0:
+        raise ValueError("Selected payment option has invalid arrival business days.")
+    return arrival_business_days
+
+
+def _latest_send_date(
+    due_date: date,
+    allowed_methods: list[str],
+    arrival_business_days: int | None = None,
+) -> date:
+    if arrival_business_days is None:
+        arrival_business_days = 5 if "wire" in allowed_methods else 0
+    return calculate_latest_send_date(due_date, arrival_business_days)
 
 
 def _effective_deductions(session: OrmSession, obligation: PaymentObligation) -> Decimal:
@@ -41,6 +61,11 @@ def _effective_deductions(session: OrmSession, obligation: PaymentObligation) ->
 def serialize_obligation(session: OrmSession, row: PaymentObligation) -> dict:
     deduction_total = _effective_deductions(session, row)
     net_amount = max(Decimal("0"), row.gross_amount - deduction_total)
+    latest_send_date = _latest_send_date(
+        row.due_date,
+        row.allowed_methods,
+        _selected_arrival_business_days(session, row),
+    )
     return {
         "id": str(row.id),
         "name": row.name,
@@ -49,7 +74,7 @@ def serialize_obligation(session: OrmSession, row: PaymentObligation) -> dict:
         "gross_amount": money_text(row.gross_amount),
         "net_amount": money_text(net_amount),
         "due_date": row.due_date.isoformat(),
-        "latest_send_date": _latest_send_date(row.due_date, row.allowed_methods).isoformat(),
+        "latest_send_date": latest_send_date.isoformat(),
         "allowed_methods": row.allowed_methods,
         "reference_no": row.reference_no,
         "recipient_details": row.recipient_details or {},

@@ -1,38 +1,36 @@
 import asyncio
 import json
-import weakref
-from typing import cast
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from google.genai import types
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, database_session
 from app.main import app
+from app.modules.funding.models import FundingRevision, PaymentSelection
 from app.modules.documents import router as documents_router
 from app.modules.documents.auth import require_user_id
 from app.modules.documents import extractor as documents_extractor
 from app.modules.documents.extractor import (
+    BedrockDocumentExtractor,
     DocumentExtractionOutputError,
     DocumentExtractionProviderError,
-    GeminiDocumentExtractor,
 )
-from app.modules.documents.schemas import ImportDraft
 from app.modules.documents.models import (
     Deduction,
     Document,
     Income,
     PaymentObligation,
+    UserRevision,
 )
 from app.modules.documents.service import (
     get_pending_document_events,
     mark_document_event_processed,
 )
-from app.modules.documents.schemas import ImportDraft
 from app.shared.models import User
 
 
@@ -64,7 +62,11 @@ def api():
     engine.dispose()
 
 
-def _manual_import(client, recipient_details: dict[str, str] | None = None):
+def _manual_import(
+    client,
+    recipient_details: dict[str, str] | None = None,
+    allowed_methods: list[str] | None = None,
+):
     obligation_id = uuid4()
     form = {
         "proposed_obligations": [
@@ -75,7 +77,7 @@ def _manual_import(client, recipient_details: dict[str, str] | None = None):
                 "currency": "USD",
                 "gross_amount": "16830",
                 "due_date": "2027-07-15",
-                "allowed_methods": ["wire"],
+                "allowed_methods": allowed_methods if allowed_methods is not None else ["wire"],
                 "recipient_details": recipient_details or {},
             }
         ],
@@ -153,6 +155,37 @@ def _confirm(client, response, *, confirm_award=False):
     )
 
 
+def _save_payment_selection(
+    engine, user_id: UUID, obligation_id: UUID, *, stale_scope: str | None = None
+) -> None:
+    with Session(engine) as session:
+        plan_revision = session.get(UserRevision, user_id).revision
+        funding_row = session.get(FundingRevision, user_id)
+        funding_version = funding_row.revision if funding_row else 1
+        if stale_scope == "plan":
+            plan_revision -= 1
+        elif stale_scope == "funding":
+            funding_version -= 1
+        session.add(
+            PaymentSelection(
+                user_id=user_id,
+                obligation_id=obligation_id,
+                option_id="card:synthetic",
+                method="card",
+                provider="synthetic-card",
+                cost_twd=Decimal("500"),
+                new_cash_twd=Decimal("500"),
+                arrival_business_days=1,
+                latest_send_date="2027-07-14",
+                offer_applied=False,
+                option={},
+                plan_revision=plan_revision,
+                funding_revision=funding_version,
+            )
+        )
+        session.commit()
+
+
 def test_confirmed_deductions_net_income_and_duplicate_upload(api):
     client, engine, user_id = api
     first_import = _manual_import(client)
@@ -209,6 +242,37 @@ def test_confirmed_deductions_net_income_and_duplicate_upload(api):
         assert session.scalar(
             select(func.count()).select_from(Document).where(Document.user_id == user_id)
         ) == 1
+
+
+def test_obligations_use_selected_arrival_days_and_fall_back_after_clear(api):
+    client, engine, user_id = api
+    imported = _manual_import(client, allowed_methods=["wire", "card"])
+    assert _confirm(client, imported).status_code == 200
+    obligation_id = UUID(client.get("/api/v1/obligations").json()["data"][0]["id"])
+
+    _save_payment_selection(engine, user_id, obligation_id)
+    obligations = client.get("/api/v1/obligations").json()["data"]
+    assert obligations[0]["latest_send_date"] == "2027-07-14"
+
+    with Session(engine) as session:
+        selection = session.get(PaymentSelection, (user_id, obligation_id))
+        assert selection is not None
+        session.delete(selection)
+        session.commit()
+    obligations = client.get("/api/v1/obligations").json()["data"]
+    assert obligations[0]["latest_send_date"] == "2027-07-08"
+
+
+@pytest.mark.parametrize("stale_scope", ["plan", "funding"])
+def test_obligations_ignore_selections_with_stale_revisions(api, stale_scope):
+    client, engine, user_id = api
+    imported = _manual_import(client, allowed_methods=["wire", "card"])
+    assert _confirm(client, imported).status_code == 200
+    obligation_id = UUID(client.get("/api/v1/obligations").json()["data"][0]["id"])
+    _save_payment_selection(engine, user_id, obligation_id, stale_scope=stale_scope)
+
+    obligations = client.get("/api/v1/obligations").json()["data"]
+    assert obligations[0]["latest_send_date"] == "2027-07-08"
 
 
 def test_import_confirmation_is_idempotent_and_rejects_stale_revision(api):
@@ -387,109 +451,25 @@ def test_upload_without_extraction_provider_configuration_stays_in_manual_review
     assert data["proposed_obligations"] == []
 
 
-def test_gemini_extractor_sends_pdf_and_requests_schema_json():
-    class FakeResponse:
-        text = '{"proposed_obligations": []}'
-
-    class FakeModelsClient:
-        request: dict[str, object] | None = None
-
-        def generate_content(
-            self,
-            *,
-            model: str,
-            contents: list[object],
-            config: types.GenerateContentConfig,
-        ):
-            kwargs = {"model": model, "contents": contents, "config": config}
-            self.request = kwargs
-            return FakeResponse()
-
-    class FakeGeminiClient:
-        def __init__(self, models: FakeModelsClient):
-            self.models = models
-
-    client = FakeGeminiClient(FakeModelsClient())
-    extractor = GeminiDocumentExtractor(client=client, model_id="gemini-test")
-    payload = asyncio.run(
-        extractor.extract(content=b"synthetic pdf bytes", mime_type="application/pdf")
-    )
-
-    assert payload == {"proposed_obligations": []}
-    assert client.models.request is not None
-    assert client.models.request["model"] == "gemini-test"
-    contents = cast(list[object], client.models.request["contents"])
-    part = cast(types.Part, contents[0])
-    assert part.inline_data is not None
-    assert part.inline_data.mime_type == "application/pdf"
-    assert part.inline_data.data == b"synthetic pdf bytes"
-    config = cast(types.GenerateContentConfig, client.models.request["config"])
-    assert config.response_mime_type == "application/json"
-    assert config.response_json_schema == ImportDraft.model_json_schema()
-
-
-def test_configured_gemini_extractor_uses_demo_model(monkeypatch):
-    class FakeResponse:
-        text = '{"proposed_obligations": []}'
-
-    class FakeModelsClient:
-        request: dict[str, object] | None = None
-
-        def generate_content(
-            self,
-            *,
-            model: str,
-            contents: list[object],
-            config: types.GenerateContentConfig,
-        ):
-            self.request = {"model": model, "contents": contents, "config": config}
-            return FakeResponse()
-
-    created_api_keys = []
-    created_client_refs = []
-    created_models = []
-
-    class FakeClient:
-        def __init__(self, *, api_key: str):
-            created_api_keys.append(api_key)
-            self.models = FakeModelsClient()
-            created_client_refs.append(weakref.ref(self))
-            created_models.append(self.models)
-
-    monkeypatch.setenv("DOCUMENT_EXTRACTION_PROVIDER", "gemini")
-    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-api-key")
-    monkeypatch.setenv("GEMINI_MODEL_ID", "gemini-test")
-    monkeypatch.setattr(
-        documents_extractor.genai,
-        "Client",
-        lambda *, api_key: FakeClient(api_key=api_key),
-    )
+def test_document_extractor_defaults_to_bedrock_mock(monkeypatch):
+    monkeypatch.delenv("DOCUMENT_EXTRACTION_PROVIDER", raising=False)
+    monkeypatch.setenv("BEDROCK_MODE", "mock")
     documents_extractor.configured_document_extractor.cache_clear()
     try:
-        extractor = documents_extractor.configured_document_extractor()
-        assert isinstance(extractor, GeminiDocumentExtractor)
-        assert created_client_refs[0]() is not None
-        asyncio.run(
-            extractor.extract(content=b"synthetic pdf", mime_type="application/pdf")
+        assert isinstance(
+            documents_extractor.configured_document_extractor(),
+            BedrockDocumentExtractor,
         )
-        assert created_api_keys == ["synthetic-api-key"]
-        request = created_models[0].request
-        assert request is not None
-        assert request["model"] == "gemini-test"
     finally:
         documents_extractor.configured_document_extractor.cache_clear()
 
 
-@pytest.mark.parametrize("api_key", ["", "REPLACE_WITH_GEMINI_API_KEY"])
-def test_gemini_provider_without_real_api_key_stays_unconfigured(
-    monkeypatch, api_key
-):
+def test_gemini_provider_is_rejected(monkeypatch):
     monkeypatch.setenv("DOCUMENT_EXTRACTION_PROVIDER", "gemini")
-    monkeypatch.setenv("GEMINI_API_KEY", api_key)
-    monkeypatch.setenv("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0")
     documents_extractor.configured_document_extractor.cache_clear()
     try:
-        assert documents_extractor.configured_document_extractor() is None
+        with pytest.raises(DocumentExtractionProviderError, match="unsupported"):
+            documents_extractor.configured_document_extractor()
     finally:
         documents_extractor.configured_document_extractor.cache_clear()
 

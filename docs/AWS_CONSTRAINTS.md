@@ -19,7 +19,7 @@
 
 - **單一 Gateway 程序：** 真實推論只走 D 的 [共用 Gateway](../backend/app/integrations/bedrock/README.md) 同一個程序，每次嘗試至少間隔 1.1 秒，重試也一樣。多個 worker、多個 replica，或在不同電腦開 AWS 模式，都會各有一條佇列，必須避免。共用程序就緒前，平行開發一律用 Mock，真實測試由 D 協調單一時段與執行者。`BEDROCK_SINGLE_GATEWAY_OWNER=true` 只是操作確認，不是跨主機鎖。
 - **模型：** 依實際 IAM、Region、模型存取與額度開通。「列得出來」不等於「能推論」，要實際測過才算。遵守主辦方其他 token／費用上限。
-- **資料：** 競賽版只使用完全虛構的 Synthetic Demo Data。合成的金融情境和文件能否送進 AWS，須先向主辦方確認。確認前，AWS 只送受控的非金融合成文字；Gateway 的 AWS adapter 會拒絕非文字內容與未標記 `synthetic` 的請求，一般文件上傳在 AWS 模式下改走人工輸入。禁止使用真實學生文件、銀行帳戶或實際付款資料。
+- **資料：** 競賽版只使用完全虛構的 Synthetic Demo Data。A 已確認主辦方允許合成財務文件用於開發／測試；在 D 完成 server-side fixture provenance 與 Gateway 審查前，AWS 仍只送受控的非金融合成文字，一般文件上傳在 AWS 模式下改走人工輸入。Gateway 不得把 client 傳來的 `synthetic` 標記當可信來源。禁止使用真實學生文件、銀行帳戶或實際付款資料。
 - **憑證：** 用 SDK Credential Provider Chain 讀取本機 `~/.aws` profile；repo 只記 profile 名稱。憑證不寫進程式、文件、測試資料、日誌或 GitHub。`.gitignore` 與 `.dockerignore` 已排除常見的憑證檔名。
 - **其他服務：** P0 優先用 Bedrock，本階段維持本機 Docker Compose。S3、EC2、CloudWatch、RDS、Textract 依必要性與核准再決定，本階段不自行建立額外付費資源。日後若用 S3，須開 Block Public Access；EC2 的 Security Group 不完全對外；RDS 不公開。
 - **AI 角色：** 金額、抵扣、費用、現金流、匯率統計、資金分配、華南優惠都由確定性程式計算。見 [AGENT_DESIGN](AGENT_DESIGN.md)。
