@@ -74,7 +74,8 @@
 - **給 D（Annie）：** H2 建草稿時用 `get_selection` 取 `option_id`、`new_cash_twd`、`plan_revision`、`funding_revision` 組 `RemittanceSnapshot`，不用再信任前端傳來的金額；確認時配合 `lock_funding_snapshot` 比對 `funding_revision`。
 - **B 現金流：** `/cashflow` 預設依選定方式排月份（信用卡落在還款月）。
 - **驗證：** `tests/integration/test_funding_api.py`：選卡→快照正確、現金流移到次月、A/D service 取回、取消；revision 不符／ACH／未連結選華南皆 409；跨使用者 404；華南優惠過期後 `stale=true`。瀏覽器實測「選擇此方案」與提示列。
-- **審查結果：** 待 A、D 確認；`peggy` 分支（PR peggypilvi/hackathon-edupay#2）。
+- **審查結果：** 待 D 確認；`peggy` 分支（PR peggypilvi/hackathon-edupay#2）。
+- **A 審查（2026-12-01）：已確認，無異議。** A 的 `serialize_obligation` 已讀取 `get_selection` 快照，以 `arrival_business_days` 計算最晚匯出日；沒選、取消、款項或資金 revision 過期時回退為電匯 5 個工作日，A 的測試涵蓋這些情況。B 之後的修正（資金變動後 `refresh_selections`）不需要改 A 的程式。驗證：在暫時 worktree 把 `origin/peggy` 合併進 `Tina`（無衝突），加上 `fixtures/documents/.gitattributes` 後後端與測試全套 153 passed。
 
 ## 待確認
 - Confirm Bedrock model access/quotas in A's new Sandbox profile and whether a bank sandbox exists.
@@ -142,28 +143,31 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 - **影響範圍：**只新增 `fixtures/documents/` 與 `tests/unit/test_document_fixtures.py`。不改 API、schema、migration 或金融公式。D 需新增 hash 比對與 Gateway multimodal 路徑；C 不受影響。
 - **驗收案例：**學費 16830−500−2000=14330（獎學金前 16330）；含於住宿費的保險不得另立款項；收入不當抵扣；只有估算且無期限者不建立款項；文件內的注入指令不得執行；跨檔的補助通知進 `excluded` 供使用者確認時連結。比對規則見 `fixtures/documents/README.md`。
 - **驗證：**`python -m pytest tests/unit/test_document_fixtures.py` 19 passed（hash、可重現、schema、證據原文與驗收數字）。未呼叫 AWS。
+- **補充（2026-12-01）：兩組 fixture 並存。**`a_edge_cases` 是 A 的 6 份邊界案例；`b_student_exchange` 是 B 製作的 01–06（`sample_set/`，從 `origin/backup-before-replace` @ `dc92d07` 原樣複製，位元組未修改）。B 口頭同意使用（由 A 轉述），**請 B 在此補一行書面確認**。兩組都列在同一份 manifest，D 只需比對 SHA-256，不必區分來源。01–06 全部確認後總額 USD 22,430、5 筆（學費 16,330 加補助 2,000 後為 14,330），離線驗收見 `tests/integration/test_sample_set_acceptance.py`。
+- **注意（換行）：**PDF 的 SHA-256 會被 Windows `core.autocrlf=true` 的換行轉換破壞，已加 `fixtures/documents/.gitattributes` 標成二進位；D 若在 CI 或新環境驗證 hash 失敗，先檢查這點。
 - **待 D：**審查 manifest 比對方式、Gateway multimodal 與單一程序排程；之後由 D 協調一次受控推論，再用 `expected/` 驗證。
 
-## 2026-12-01｜A→C 文件確認後立即重規劃（討論中，尚未實作）
-- **背景：**A 確認文件會寫入款項並建立 outbox 事件（`event_id`，狀態 pending）。C 的 `process_pending_documents`／`POST /agent/replan/pending` 可消費該事件，後端整合已由 `tests/integration/test_fx_agent_api.py` 驗證。目前只有 C 的智慧換匯頁（`FxPage.tsx`）開啟時才會呼叫 `processPending()`；使用者確認文件後若不進該頁，事件會停在 pending，AI 通知頁不會更新。
-- **A 的提案：**文件確認成功後，若款項、抵扣或收入有變動（`event_id` 不為空），立即觸發重規劃，不等使用者開換匯頁。條件是「確認後有變動」，不只是支出增加：補助使支出減少（16,330 → 14,330）同樣要重規劃。觸發點在確認成功之後，而不是辨識完成時，因為辨識結果仍是 `pending_review`，依產品規則不得影響金額、資金與換匯計算，且模型抽錯時不應產生錯誤的換匯建議與通知。
-- **建議流程：**
-  1. 上傳並辨識：結果一律 `pending_review`，不寫入 DB，不影響任何計算。
-  2. 確認頁：使用者修正、推翻 excluded，並看到來源頁碼與原文。
-  3. 確認前影響預覽（選配，P0 之外）：確認頁顯示「確認後學費淨額 USD 16,330 → 14,330」。需 A 後端提供確定性的假設淨額計算，不寫入資料。
-  4. 按確認：款項寫入 DB 並建立事件（outbox）。
-  5. 自動重規劃：確認成功後立即呼叫 C 的重規劃，顯示結果摘要（如待換外幣 15,330 → 13,330）與通知連結。
-  6. 失敗處理：確認本身仍成功，提示「重新規劃稍後會再試」；事件留在 outbox，下次開換匯頁或手動重試時處理。
+## 2026-12-01｜A→C 文件確認後重規劃（A 採 B 的做法，待 C 確認，尚未實作）
+- **背景：**A 確認文件會寫入款項並建立 outbox 事件（`event_id`，狀態 pending）。C 的 `process_pending_documents`／`POST /agent/replan/pending` 可消費該事件，後端整合已由 `tests/integration/test_fx_agent_api.py` 驗證。目前只有 C 的智慧換匯頁（`FxPage.tsx`）開啟時才會處理 pending 事件；使用者確認文件後若不進該頁，AI 通知不會更新。
+- **決定（A）：照 B 在「B 串接 C」那一節的做法。** 確認交易 commit 後，A 呼叫 C 公開的 `agent.orchestrator.replan`，送出 `{event_id: 確認回傳的 event_id, type: "document_confirmed", expected_revision: 確認後的使用者 revision}`。`event_id` 為空（相同來源已存在、沒有新建款項）時不送。
+- **觸發條件：**確認後款項、抵扣或收入有變動即觸發，不限支出增加；補助使金額減少（16,330 → 14,330）同樣要重規劃。觸發點在確認成功之後，不在辨識完成時，因為辨識結果仍是 `pending_review`，依產品規則不得影響金額、資金與換匯計算。
+- **契約（只新增欄位，相容既有前端）：**
+  - `POST /documents/{extraction_id}/confirm` 回應 data 新增 `plan_update`，值同 B：`updated`、`failed`、`skipped`。
+  - 重規劃失敗不回滾已確認的文件；事件仍為 pending，可由 `/agent/replan/pending` 或換匯頁重試。
+  - 前端 `DocumentImport.tsx` 依 `plan_update` 顯示「已重新規劃」或「稍後會再試」，並連到 AI 通知頁。
+- **影響範圍：**A `documents` 的 confirm router／service（呼叫 C 公開的 `replan`）、`DocumentImport.tsx`、對應測試。C 的 `replan` 請求與回應格式不變。文件確認也會讓 `/agent/replan` 多一個呼叫來源，與 B 的 `funding_changed` 並存。
+- **請 C 確認：**① A 可在確認 commit 後同步呼叫 `replan`（與 B 相同）。② 文件確認與 B 的帳戶變更短時間內連續發生時是否需要合併（B 也提了同一問題）。③ 重規劃後若學費淨額或待換外幣沒有變化，是否仍要產生通知（A 傾向只在 `changed_fields` 非空時產生）。④ 不傳 `risk_profile` 時採預設值是否可接受。
+- **A 備註（意見紀錄，不阻擋實作）：**
+  1. A 原本傾向 outbox 非同步：確認先落地，前端再呼叫 `/agent/replan/pending`。理由是同步呼叫會讓確認回應變慢，重規劃失敗或逾時時使用者要等；且 A 後端會直接呼叫 C 的 service。
+  2. 為了與 B 的設計一致，A 先採同步。跨模組只呼叫對方公開的 service，符合 AGENTS.md。
+  3. 若之後確認回應延遲或失敗率偏高，可改回前端呼叫 `/agent/replan/pending`（不需改 C 的契約），屆時再回頭審查。
+  4. 原構想的「確認前影響預覽」（確認頁顯示確認後淨額）是 A 自己提出的選配項目，不在任何任務清單，暫不做。
+- **驗收案例：**確認含補助的文件後，不開換匯頁即可在 AI 通知頁看到學費淨額 USD 16,330 → 14,330 的舊值與新值；補助使金額減少與費用使金額增加都會觸發；重複確認同一文件（`event_id` 為空）回 `skipped`；重規劃失敗時確認仍成功、回 `failed` 且事件可重試；跨使用者不互相影響。
+- **狀態：**A 已決定採 B 的做法；等 C 確認後實作，尚未修改程式。
 
-  重規劃不放在 confirm API 同步執行，避免重規劃失敗或變慢拖累確認，並維持 outbox 先落地、可重試的設計。
-- **已評估的選項：**
-  - 選項一，維持現狀、只改確認訊息文案：不用協調，但使用者確認後必須自己開智慧換匯頁，AI 通知才會更新。
-  - 選項二（A 採用），前端確認後呼叫 C 的 endpoint：`DocumentImport.tsx` 在 confirm 回傳 `event_id` 不為空時，呼叫 C 公開的 `POST /api/v1/agent/replan/pending`，成功就顯示「已重新規劃」並連到通知頁。盡力而為：失敗時靜默略過，事件仍在 outbox，使用者之後開換匯頁或手動重試仍會處理。只改 A 的前端檔案，不改 C 的檔案、API 契約、schema 或公式。
-  - 選項三，後端在 confirm 交易後同步呼叫 C：前端不用改，但重規劃失敗或變慢會拖累確認，違反 outbox「先落地、可重試」設計，且 A 後端會依賴 C 的內部模組。
-  - 選項四，把 `processPending` 移到 `shared/` 供 A、C 共用：較乾淨、無重複，但屬 D 的範圍、需 D 審查，改動最大。
-- **影響範圍：**A `frontend/src/features/documents/DocumentImport.tsx`。C 的 `/agent/replan/pending` 會被 A 的前端多一個呼叫來源，其請求與回應格式不變。
-- **請 C 確認：**① 這個 endpoint 可由 A 的前端呼叫。② 使用者同時開確認頁與換匯頁時，重複觸發是否安全（現有測試顯示同一 `event_id` 會去重，請確認並發情況）。③ 不傳 `risk_profile` 時採預設值是否可接受。④ 重規劃後若學費淨額或待換外幣沒有變化，是否仍要產生通知（A 傾向只在 `changed_fields` 非空時提示使用者）。
-- **請 D 確認：**這是否算共用變更；若偏好選項四，由 D 決定 `shared/` 的放置方式。
-- **已決定（A）：**確認後自動呼叫，不用按鈕，因為重規劃只產生建議與通知，不會下單或換匯。步驟 3 的影響預覽為選配，時間不足時先做步驟 4 至 6。
-- **驗收案例：**確認含補助的文件後，不開換匯頁即可在 AI 通知頁看到學費淨額 USD 16,330 → 14,330 的舊值與新值；補助使金額減少與費用使金額增加兩種情況都會觸發；重複確認同一文件（`event_id` 為空）不觸發；重規劃失敗時確認仍成功且事件可重試；跨使用者不互相影響；（若做預覽）預覽數字與確認後實際淨額一致，且預覽不寫入資料。
-- **狀態：**僅提案，A 與 C／D 尚未審查，未修改任何程式。
+## 2026-12-01｜A 回覆 D：H2 收款資料來源（A 已決定）
+- **回覆：**A 只提供使用者已確認的收款資料，不附來源證據。
+- **做法：**`PaymentObligation` 只在使用者按下確認後才建立，所以 `get_obligations(user_id, session)` 回傳的每筆 `recipient_details` 都來自已確認的款項；未確認的草稿（`pending_review`）不會出現在這個 service。D 直接讀這個欄位，不需要新增 API、schema 或 migration。
+- **不提供：**`source_evidence`（來源頁碼與原文）不隨 `get_obligations` 給 D。若 D 之後需要稽核來源，再另提需求。
+- **目前限制：**確認頁 UI 沒有 `recipient_details` 的編輯欄位，這個欄位目前只會由抽取結果或手動草稿 JSON 帶入。若 H2 demo 需要使用者在確認頁填收款帳號，需要 A 補一個前端欄位，請 D 告知必要欄位。
+- **狀態：**待 D 確認。

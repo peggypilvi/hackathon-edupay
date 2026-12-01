@@ -1,0 +1,13 @@
+{
+  "proposed_obligations": [],
+  "deductions": [],
+  "incomes": [],
+  "excluded": [
+    {
+      "item_type": "obligation",
+      "reason": "The USD 1,450 premium is billed on the Fall 2027 Statement of Account. The notice says no separate payment is required, so no new obligation is created.",
+      "candidate_data": {"name": "SHIP premium", "amount": "1450", "currency": "USD"}
+    }
+  ],
+  "evidence": []
+}

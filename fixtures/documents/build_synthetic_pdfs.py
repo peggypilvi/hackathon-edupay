@@ -132,6 +132,8 @@ def main() -> None:
     for name, content in built.items():
         (OUT_DIR / name).write_bytes(content)
     for entry in manifest["documents"]:
+        if not entry["path"].startswith("synthetic/"):
+            continue  # sample_set/ is copied from B's files and is never regenerated here
         content = built[entry["filename"]]
         entry["sha256"] = hashlib.sha256(content).hexdigest()
         entry["size_bytes"] = len(content)

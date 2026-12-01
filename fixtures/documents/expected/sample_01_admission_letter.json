@@ -1,0 +1,24 @@
+{
+  "proposed_obligations": [
+    {
+      "id": "b0000001-0000-4000-8000-000000000001",
+      "name": "Enrollment Deposit",
+      "payee": "Calloway Ridge University",
+      "currency": "USD",
+      "gross_amount": "500",
+      "due_date": "2027-01-15",
+      "allowed_methods": ["wire", "card"],
+      "reference_no": "C2780415"
+    }
+  ],
+  "deductions": [],
+  "incomes": [],
+  "excluded": [
+    {
+      "item_type": "obligation",
+      "reason": "Estimated cost of attendance table is for visa and budgeting only. Official charges appear on the Statement of Account and the housing contract, so it is not a bill.",
+      "candidate_data": {"name": "Estimated cost of attendance", "amount": "26330", "currency": "USD"}
+    }
+  ],
+  "evidence": []
+}

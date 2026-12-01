@@ -1,0 +1,13 @@
+{
+  "proposed_obligations": [],
+  "deductions": [],
+  "incomes": [],
+  "excluded": [
+    {
+      "item_type": "deduction",
+      "reason": "The USD 2,000 grant reduces the Fall 2027 tuition balance, which is in another file. The user must link it to the tuition obligation at review. It does not apply to housing.",
+      "candidate_data": {"amount": "2000", "currency": "USD", "applies_to": "Fall 2027 tuition balance"}
+    }
+  ],
+  "evidence": []
+}

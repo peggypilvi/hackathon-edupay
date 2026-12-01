@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "fixtures" / "documents"
 MANIFEST = json.loads((DOCS / "manifest.json").read_text(encoding="utf-8"))
 ENTRIES = MANIFEST["documents"]
+A_ENTRIES = [e for e in ENTRIES if e["set"] == "a_edge_cases"]
+B_ENTRIES = [e for e in ENTRIES if e["set"] == "b_student_exchange"]
 
 
 def _generator():
@@ -48,29 +50,46 @@ def _quotes(draft: ImportDraft):
 def test_manifest_is_marked_synthetic_and_complete():
     assert MANIFEST["synthetic"] is True
     assert len({e["id"] for e in ENTRIES}) == len(ENTRIES)
-    assert {e["filename"] for e in ENTRIES} == set(_generator().DOCUMENTS)
+    assert {e["filename"] for e in A_ENTRIES} == set(_generator().DOCUMENTS)
+    assert len(B_ENTRIES) == 6 and len(A_ENTRIES) == 6
     for entry in ENTRIES:
         assert entry["mime_type"] == "application/pdf"
         assert (DOCS / entry["expected"]).is_file()
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["id"])
-def test_pdf_matches_manifest_hash_and_generator(entry):
+def test_pdf_matches_manifest_hash(entry):
     content = (DOCS / entry["path"]).read_bytes()
     assert content.startswith(b"%PDF-")
     assert hashlib.sha256(content).hexdigest() == entry["sha256"]
     assert len(content) == entry["size_bytes"]
-    assert content == _generator().build_all()[entry["filename"]]  # 可重現
+
+
+@pytest.mark.parametrize("entry", A_ENTRIES, ids=lambda e: e["id"])
+def test_a_set_pdf_is_reproducible_and_marked_fictional(entry):
+    content = (DOCS / entry["path"]).read_bytes()
+    assert content == _generator().build_all()[entry["filename"]]
     assert any("FICTIONAL DOCUMENT" in line for line in _pdf_lines(content))
 
 
-@pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["id"])
-def test_expected_json_is_valid_and_quotes_appear_in_document(entry):
-    draft = _expected(entry)
+def test_b_set_records_provenance():
+    info = MANIFEST["sets"]["b_student_exchange"]
+    assert info["author"].startswith("B") and info["bytes_unmodified"] is True
+    assert "backup-before-replace" in info["copied_from"] and info["use_approved_by"]
+    assert (DOCS / "sample_set" / "answer_key.json").is_file()
+
+
+@pytest.mark.parametrize("entry", A_ENTRIES, ids=lambda e: e["id"])
+def test_a_set_quotes_appear_in_document(entry):
     lines = _pdf_lines((DOCS / entry["path"]).read_bytes())
-    for evidence in _quotes(draft):
+    for evidence in _quotes(_expected(entry)):
         assert evidence.page_number == 1
         assert evidence.quote in lines, evidence.quote
+
+
+@pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["id"])
+def test_expected_json_is_valid_and_pending_review(entry):
+    draft = _expected(entry)
     # 抽取結果一律待使用者確認，不得預先標為 confirmed
     assert all(d.effective_status == "pending_review" for d in draft.deductions)
     assert all(i.status == "pending_review" for i in draft.incomes)
