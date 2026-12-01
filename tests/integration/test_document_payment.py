@@ -64,7 +64,7 @@ def api():
     engine.dispose()
 
 
-def _manual_import(client):
+def _manual_import(client, recipient_details: dict[str, str] | None = None):
     obligation_id = uuid4()
     form = {
         "proposed_obligations": [
@@ -76,6 +76,7 @@ def _manual_import(client):
                 "gross_amount": "16830",
                 "due_date": "2027-07-15",
                 "allowed_methods": ["wire"],
+                "recipient_details": recipient_details or {},
             }
         ],
         "deductions": [
@@ -109,6 +110,23 @@ def _manual_import(client):
         files={"files": ("synthetic-bill.pdf", b"%PDF-1.7 synthetic", "application/pdf")},
         data={"manual": json.dumps(form)},
     )
+
+
+def test_obligations_include_recipient_details_for_remittance(api):
+    client, _, _ = api
+    recipient_details = {
+        "recipient_name": "Synthetic University",
+        "recipient_bank_code": "DEMO-BANK",
+        "account_number": "0000000000",
+    }
+
+    imported = _manual_import(client, recipient_details=recipient_details)
+    assert imported.status_code == 200
+    confirmed = _confirm(client, imported)
+    assert confirmed.status_code == 200
+
+    obligations = client.get("/api/v1/obligations").json()["data"]
+    assert obligations[0]["recipient_details"] == recipient_details
 
 
 def _confirm(client, response, *, confirm_award=False):

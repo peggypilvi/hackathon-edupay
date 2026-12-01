@@ -28,7 +28,8 @@ obligations/incomes/status API，以及繳費工作區 UI。上傳只檢查 PDF/
 並在記憶體處理；目前 demo 預設使用 Gemini Developer API structured JSON output，
 另保留可選 Bedrock Converse adapter。抽取使用 JSON 而非 agent，並由 Pydantic
 與使用者 review 把關。未設定 provider credentials 時仍可手動輸入，無效抽取會標示需修正。
-新 API 需 D 將已驗證使用者 UUID 放入 `request.state.user_id` 後才能使用；
+D 的 demo session 已透過 `attach_session_user` 接入 A/B router，將已驗證 cookie
+對應的 UUID 放入 `request.state.user_id`；沒有有效 session 時仍拒絕存取。
 文件確認會建立待處理 `event_id`，尚未串接 C 的重規劃 service。
 
 Bedrock adapter 的 request/output 與失敗路徑以假 client 測試。建議模型已選為
@@ -47,16 +48,16 @@ PDF live test 曾收到 throttling。此為 demo 替代方案，不代表正式�
 Gemini adapter 已接入，並以合成 PDF 完成 live smoke test：成功抽取
 `USD 125.00`、到期日及收款方，回應通過 `ImportDraft` 驗證；測試期間曾遇
 一次暫時性 `503 UNAVAILABLE`，稍後重試成功。這只驗證 provider 呼叫及抽取，
-不代表完整匯入 API 已整合；仍需 D session。只送合成／去識別文件；Google
+不代表完整匯入 API 的線上路徑已驗收；D demo session 現已接入。只送合成／去識別文件；Google
 條款允許將免費層輸入與回覆用於改善產品，且可能由人工檢視，所以禁止送入
 真實財務、個資或機密文件。
 Gemini API key 經 `GEMINI_API_KEY` 環境變數傳入，不可提交到版本庫。
 
 `fixtures/documents/demo_import.json` 是合成抽取樣本，不代表原始 01–06 文件。
-Docker 後端全測試 28 passed（fake Bedrock/Gemini client）；Gemini live smoke
-test 另以合成 PDF 完成。
+Gemini adapter 初次整合時 Docker 後端 28 項測試通過（fake Bedrock/Gemini
+client），並另以合成 PDF 完成 live smoke test；合併 B/D 後的最新整體驗證見下方紀錄。
 先前前端 TypeScript check、Vite production build 與 SQLite migration upgrade 成功。
-新 API 仍需 D session 與 C 事件消費整合，所以不可標示為已整合。
+D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 
 ## 進度紀錄
 
@@ -67,3 +68,9 @@ test 另以合成 PDF 完成。
   - 待處理：D 的 cookie session API 尚未將已驗證 user UUID 寫入 `request.state.user_id`，A/B API 目前仍會要求此值；由 D 統一並接上共用 auth dependency。
   - 跨模組待整合：C 的匯率／換匯服務完成前，B 仍從 `fixtures/demo.json` 讀取 mock market inputs；B 帳戶 CRUD 目前回傳固定 `REVISION = 1`，需與 A 的共同 user revision 協調。
   - A 待完成：接 C 消費文件確認 outbox event 並重規劃；F2 依 B 選定付款方式的到帳日計算最晚匯出日，目前仍使用固定五個工作日。
+- 2026-12-01 合併 Annie 的 D 整合至 `Tina`（目前 HEAD `fa34cfe`）
+  - `attach_session_user` 已由 `main.py` 套用於 A/B routers；以 cookie 建立的 session 可取得 `request.state.user_id`。整合測試覆蓋無 session 401、A/B API 存取與跨使用者隔離。
+  - H1 華南報價已從 A 的 `get_obligations` 取款項，再呼叫 B 的付款比較；H2 目前只有純函式前置驗證，尚無草稿 API、持久化或確認流程。
+  - 發現 A 的 `get_obligations` 序列化漏掉已儲存的 `recipient_details`，會阻礙 D 組裝 H2 匯款資料；已補回唯讀欄位並新增 API 整合測試。
+  - 驗證：Docker 後端全測試 73 passed；前端 TypeScript check 與 Vite production build 通過；diff check 通過且無 unmerged entries。
+  - 下一步：C 消費確認事件並重規劃；D 完成 H2 server-side 快照、持久化草稿、確認與冪等；A 依 B 選定方式的到帳日計算 F2 最晚匯出日。B 帳戶 revision 與 C mock market inputs 仍待跨模組整合。
