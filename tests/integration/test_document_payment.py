@@ -1,6 +1,7 @@
 import asyncio
 import json
 import weakref
+from decimal import Decimal
 from typing import cast
 from uuid import UUID, uuid4
 
@@ -13,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, database_session
 from app.main import app
+from app.modules.funding.models import FundingRevision, PaymentSelection
 from app.modules.documents import router as documents_router
 from app.modules.documents.auth import require_user_id
 from app.modules.documents import extractor as documents_extractor
@@ -27,6 +29,7 @@ from app.modules.documents.models import (
     Document,
     Income,
     PaymentObligation,
+    UserRevision,
 )
 from app.modules.documents.service import (
     get_pending_document_events,
@@ -64,7 +67,11 @@ def api():
     engine.dispose()
 
 
-def _manual_import(client, recipient_details: dict[str, str] | None = None):
+def _manual_import(
+    client,
+    recipient_details: dict[str, str] | None = None,
+    allowed_methods: list[str] | None = None,
+):
     obligation_id = uuid4()
     form = {
         "proposed_obligations": [
@@ -75,7 +82,7 @@ def _manual_import(client, recipient_details: dict[str, str] | None = None):
                 "currency": "USD",
                 "gross_amount": "16830",
                 "due_date": "2027-07-15",
-                "allowed_methods": ["wire"],
+                "allowed_methods": allowed_methods if allowed_methods is not None else ["wire"],
                 "recipient_details": recipient_details or {},
             }
         ],
@@ -153,6 +160,37 @@ def _confirm(client, response, *, confirm_award=False):
     )
 
 
+def _save_payment_selection(
+    engine, user_id: UUID, obligation_id: UUID, *, stale_scope: str | None = None
+) -> None:
+    with Session(engine) as session:
+        plan_revision = session.get(UserRevision, user_id).revision
+        funding_row = session.get(FundingRevision, user_id)
+        funding_version = funding_row.revision if funding_row else 1
+        if stale_scope == "plan":
+            plan_revision -= 1
+        elif stale_scope == "funding":
+            funding_version -= 1
+        session.add(
+            PaymentSelection(
+                user_id=user_id,
+                obligation_id=obligation_id,
+                option_id="card:synthetic",
+                method="card",
+                provider="synthetic-card",
+                cost_twd=Decimal("500"),
+                new_cash_twd=Decimal("500"),
+                arrival_business_days=1,
+                latest_send_date="2027-07-14",
+                offer_applied=False,
+                option={},
+                plan_revision=plan_revision,
+                funding_revision=funding_version,
+            )
+        )
+        session.commit()
+
+
 def test_confirmed_deductions_net_income_and_duplicate_upload(api):
     client, engine, user_id = api
     first_import = _manual_import(client)
@@ -209,6 +247,37 @@ def test_confirmed_deductions_net_income_and_duplicate_upload(api):
         assert session.scalar(
             select(func.count()).select_from(Document).where(Document.user_id == user_id)
         ) == 1
+
+
+def test_obligations_use_selected_arrival_days_and_fall_back_after_clear(api):
+    client, engine, user_id = api
+    imported = _manual_import(client, allowed_methods=["wire", "card"])
+    assert _confirm(client, imported).status_code == 200
+    obligation_id = UUID(client.get("/api/v1/obligations").json()["data"][0]["id"])
+
+    _save_payment_selection(engine, user_id, obligation_id)
+    obligations = client.get("/api/v1/obligations").json()["data"]
+    assert obligations[0]["latest_send_date"] == "2027-07-14"
+
+    with Session(engine) as session:
+        selection = session.get(PaymentSelection, (user_id, obligation_id))
+        assert selection is not None
+        session.delete(selection)
+        session.commit()
+    obligations = client.get("/api/v1/obligations").json()["data"]
+    assert obligations[0]["latest_send_date"] == "2027-07-08"
+
+
+@pytest.mark.parametrize("stale_scope", ["plan", "funding"])
+def test_obligations_ignore_selections_with_stale_revisions(api, stale_scope):
+    client, engine, user_id = api
+    imported = _manual_import(client, allowed_methods=["wire", "card"])
+    assert _confirm(client, imported).status_code == 200
+    obligation_id = UUID(client.get("/api/v1/obligations").json()["data"][0]["id"])
+    _save_payment_selection(engine, user_id, obligation_id, stale_scope=stale_scope)
+
+    obligations = client.get("/api/v1/obligations").json()["data"]
+    assert obligations[0]["latest_send_date"] == "2027-07-08"
 
 
 def test_import_confirmation_is_idempotent_and_rejects_stale_revision(api):

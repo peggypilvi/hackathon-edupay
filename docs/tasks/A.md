@@ -14,7 +14,7 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 - [x] F1 實作 PDF／圖片選擇、上傳與手動輸入，測試不支援的格式與重複檔案。
 - [x] F1 驗證抽取結果、來源及抵扣／收入分類，讓使用者修正並確認後才寫入。
 - [x] F2 串接款項與收入 API，驗證學費 16330 → 14330。
-- [ ] F2 改用 B 選定付款方式的到帳日計算最晚匯出日；目前僅用固定五個工作日。
+- [x] F2 在款項總覽依 B 已選方案的到帳工作日計算最晚匯出日；未選、取消或款項／資金版本過期時回到原本計算，並有整合測試。
 - [x] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
 - [x] 建立確認事件 outbox，驗證確認重試與事件失敗後可重試。
 - [ ] 由 C 消費文件確認事件並執行重規劃，完成端到端整合。
@@ -68,7 +68,7 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 待處理：D 的 cookie session API 尚未將已驗證 user UUID 寫入 `request.state.user_id`，A/B API 目前仍會要求此值；由 D 統一並接上共用 auth dependency。
   - 跨模組待整合：C 的匯率／換匯服務完成前，B 仍從 `fixtures/demo.json` 讀取 mock market inputs；B 帳戶 CRUD 目前回傳固定 `REVISION = 1`，需與 A 的共同 user revision 協調。
   - A 待完成：接 C 消費文件確認 outbox event 並重規劃；F2 依 B 選定付款方式的到帳日計算最晚匯出日，目前仍使用固定五個工作日。
-- 2026-12-01 合併 Annie 的 D 整合至 `Tina`（目前 HEAD `fa34cfe`）
+- 2026-12-01 合併 Annie 的 D 整合至 `Tina`（merge `3298434`）
   - `attach_session_user` 已由 `main.py` 套用於 A/B routers；以 cookie 建立的 session 可取得 `request.state.user_id`。整合測試覆蓋無 session 401、A/B API 存取與跨使用者隔離。
   - H1 華南報價已從 A 的 `get_obligations` 取款項，再呼叫 B 的付款比較；H2 目前只有純函式前置驗證，尚無草稿 API、持久化或確認流程。
   - 發現 A 的 `get_obligations` 序列化漏掉已儲存的 `recipient_details`，會阻礙 D 組裝 H2 匯款資料；已補回唯讀欄位並新增 API 整合測試。
@@ -81,3 +81,12 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 - 2026-12-01 確認錄取通知的預估支出處理方式
   - 產品規則：只把文件明確列出付款期限的款項建立為待付款項；預算／簽證用途的估算、申請期限及尚待正式帳單確認的費用，不推測成已到期款項。
   - 以本機文字檢視確認測試文件有明確的訂金付款期限，但其他費用是估算，且文件說明正式費用稍後才會列於帳單；訂金會抵扣學費，避免重複計入。未將原始文件再次傳送給 Gemini，亦未記錄文件中的個人資訊。
+- 2026-12-01 合併 `origin/Annie` 與 `origin/Peggy` 至 `Tina`（merge `3298434`、`c04d4ff`；HEAD `c04d4ff`）
+  - Annie：H1 報價明細與 H2 離線草稿示範已合併；H2 持久化 API、A/B/C 快照接線及端到端確認仍是 D 的待辦。
+  - Peggy：新增資金版本與選定付款方案，`get_selection(session, user_id, obligation_id)` 及選定／取消 API 已可供 A 使用；目前 A 的 `payments/service.py` 仍固定以電匯五個工作日算最晚匯出日，尚未讀取選定方案。
+  - 驗證：後端 88 passed；Alembic 唯一 head 為 `0005_payment_selections`；前端 TypeScript check、production build 與 Annie 的 4 項 Huanan Node tests 通過（build 有既有 React Router `use client` bundle warning）。
+  - 當時 A 待辦：串接 B 選定方案及測試過期回退；已由下方 F2 進度完成。C 消費文件確認事件仍待整合。
+- 2026-12-01 F2 接入 B 選定付款方案
+  - A 的 `serialize_obligation` 現在讀取 B `get_selection` 快照，以 `arrival_business_days` 和共用日期 helper 計算最晚匯出日；選定快照的款項或資金 revision 過期時不沿用。
+  - 沒有選定方案或方案已取消時，保留原本按 allowed methods 計算的結果；新增測試涵蓋有效方案、取消，以及 plan/funding revision 過期回退。
+  - 驗證：後端全測試 91 passed；Alembic 唯一 head 仍是 `0005_payment_selections`。僅有既有 Starlette TestClient deprecation warning。
