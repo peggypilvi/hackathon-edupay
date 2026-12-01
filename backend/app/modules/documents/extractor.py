@@ -5,13 +5,13 @@ from collections.abc import Mapping
 from functools import lru_cache
 from typing import Protocol, cast
 
-import boto3
-from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
 
+from app.integrations.bedrock.client import get_bedrock_gateway
+from app.integrations.bedrock.schemas import BedrockGatewayError, BedrockRequest
 from app.modules.documents.schemas import ImportDraft
 
 _PROMPT = """Extract payment-related facts explicitly stated in the attached document.
@@ -224,23 +224,19 @@ def configured_document_extractor() -> DocumentExtractor | None:
             "The configured document extraction provider is unsupported."
         )
 
-    model_id = os.getenv("BEDROCK_MODEL_ID", "").strip()
-    if not model_id or model_id.startswith("REPLACE_WITH_"):
+    # The generic upload route has no trusted synthetic-data provenance.
+    if os.getenv("BEDROCK_MODE", "mock").strip().lower() != "mock":
         return None
 
-    region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
-    try:
-        client = boto3.client(
-            "bedrock-runtime",
-            region_name=region or None,
-            config=Config(
-                connect_timeout=5,
-                read_timeout=120,
-                retries={"max_attempts": 2, "mode": "standard"},
-            ),
-        )
-    except (BotoCoreError, ValueError) as error:
-        raise DocumentExtractionProviderError(
-            "The configured document extraction service is unavailable."
-        ) from error
-    return BedrockDocumentExtractor(client=client, model_id=model_id)
+    class MockGatewayClient:
+        def converse(self, *, modelId, messages, inferenceConfig):
+            try:
+                return get_bedrock_gateway().invoke(
+                    BedrockRequest(messages, inferenceConfig)
+                ).output
+            except BedrockGatewayError:
+                raise DocumentExtractionProviderError(
+                    "The configured document extraction service is unavailable."
+                ) from None
+
+    return BedrockDocumentExtractor(client=MockGatewayClient(), model_id="mock")

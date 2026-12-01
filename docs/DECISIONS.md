@@ -122,3 +122,10 @@
 - **鎖定：** 確認交易內呼叫 `funding.service.lock_funding_snapshot(session, user_id)`，它以 `SELECT … FOR UPDATE` 鎖住同一列，回傳 `{available_twd, funding_revision}`。因為 B 的所有資金變更都會更新這一列，D commit 前 B 的變更會等待，驗證後到寫入前不會被插隊。已在 Docker PostgreSQL 實測：D 持鎖時 B 新增帳戶得到 `LockNotAvailable`（lock_timeout 1s），D commit 後 B 寫入成功、版本 +1。
 - **建立草稿時**用不鎖的 `funding_snapshot`；**確認時**用 `lock_funding_snapshot`，並和 D 自己的使用者鎖放在同一個交易。`available_twd` 只算有效授權的台幣存款、不含信用卡額度，對應 `draft_policy` 的 `available_twd`。
 - **B 這邊不需要新 migration**（`0004_funding_revision` 已建表）。測試：`tests/integration/test_funding_api.py::test_lock_funding_snapshot_creates_row_and_matches_snapshot`。
+
+## AWS Hackathon｜共用 Bedrock Gateway
+
+D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，C 日後使用同一 client。公開 API、資料表、前端、既有 Gemini 路徑及金融公式維持原規格。A 審查上傳行為與 Mock 輸出，C 審查工具呼叫及快取界線，D 驗證佇列、間距、重試與 timeout。合成文件是否可送 AWS 待主辦方確認；目前只開放受控的非金融合成文字 smoke test。單一 Gateway 程序是隊伍限流的部署前提，真實模式啟用需單一執行權及隊伍協調。
+
+- **B 補充（2026-12-01，Sandbox 實測）：** B 用自己電腦的 `hackathon` profile 確認身分為 `WSParticipantRole/Participant`。profile region 設為 `us-west-2`；活動頁實際指定的 Region 仍待 D 確認。us-west-2 與 us-east-1 都能列出 Claude 與 Nova 的推論設定檔。以 D 的 Gateway（`python -m app.integrations.bedrock.client`，非金融合成文字）在 us-west-2 對 `us.anthropic.claude-haiku-4-5-20251001-v1:0` 送 1 次請求，結果成功。另外，B 先前用另一版 Gateway 原型做了 2 次同性質的請求。三次都是固定的非金融合成文字，沒有任何文件或金融資料。
+- **整合說明：** B 曾在 `feat/aws-bedrock-gateway` 平行做了一版 Gateway。整合時以 D 的實作與測試為準，B 版的程式不採用，只把文件內容（官方限制全文、Workshop 登入步驟、實測結果、提交前檢查）併入 AWS_SETUP、AWS_CONSTRAINTS、AGENT_DESIGN 與 `.kiro/steering/`。

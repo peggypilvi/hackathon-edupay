@@ -81,6 +81,8 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 - 2026-12-01 確認錄取通知的預估支出處理方式
   - 產品規則：只把文件明確列出付款期限的款項建立為待付款項；預算／簽證用途的估算、申請期限及尚待正式帳單確認的費用，不推測成已到期款項。
   - 以本機文字檢視確認測試文件有明確的訂金付款期限，但其他費用是估算，且文件說明正式費用稍後才會列於帳單；訂金會抵扣學費，避免重複計入。未將原始文件再次傳送給 Gemini，亦未記錄文件中的個人資訊。
+
+AWS 與 Mock 接線見 [A_DOCUMENT_PAYMENT.md](A_DOCUMENT_PAYMENT.md)。一般文件上傳在 Bedrock AWS 模式下保留手動輸入；Gemini 既有整合獨立於 Bedrock Gateway。
 - 2026-12-01 合併 `origin/Annie` 與 `origin/Peggy` 至 `Tina`（merge `3298434`、`c04d4ff`；HEAD `c04d4ff`）
   - Annie：H1 報價明細與 H2 離線草稿示範已合併；H2 持久化 API、A/B/C 快照接線及端到端確認仍是 D 的待辦。
   - Peggy：新增資金版本與選定付款方案，`get_selection(session, user_id, obligation_id)` 及選定／取消 API 已可供 A 使用；目前 A 的 `payments/service.py` 仍固定以電匯五個工作日算最晚匯出日，尚未讀取選定方案。

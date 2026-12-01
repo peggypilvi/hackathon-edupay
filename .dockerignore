@@ -6,3 +6,13 @@
 **/__pycache__
 **/.pytest_cache
 data
+
+# Local credentials and private settings
+.aws/
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+credentials.json
+*.local
