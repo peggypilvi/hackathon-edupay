@@ -11,3 +11,19 @@ __pycache__/
 uploads/
 *.sqlite3
 coverage/
+# Credentials and local machine settings (never commit)
+.aws/
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+credentials.*
+*.credentials.json
+secrets.*
+.kiro/settings/
+.vscode/settings.json
+.idea/
+*.slot
+# Personal AWS toolkit rules (not project rules)
+.kiro/steering/aws-starter-rules.md

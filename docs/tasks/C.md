@@ -17,3 +17,9 @@ fx/agent 模組、exchange_rates/fx_plans/notifications/agent_runs；至少兩�
 - [ ] 驗證文件補助及匯率變動兩種端到端情境。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、B `allocation`／`options` 與 D `quote` 開發，再用 C `rates`、`replan`、`replan_stale` 跑接收端。B 持有資金缺口及成本公式；C 使用結果並回傳換匯步驟給 B。逐項更新 [進度](../PROGRESS.md) 的 F6、F7。
+
+## AWS 競賽環境（2026-12-01 補充）
+
+- Agent 與策略說明只透過共用 Gateway 呼叫 Bedrock：`get_gateway().converse(ConverseRequest(purpose="C.…", tool_config=...))`。設計規則（每個事件最多 3 輪 tool call、不做平行請求或多 agent、失敗時退回規則式結果）見 [AGENT_DESIGN](../AGENT_DESIGN.md)。
+- 開發與測試用 Mock：`get_gateway().mock.register("C.agent", lambda p: {"tool_use": {...}})`。Mock 輸出不可以說成 Bedrock 推論結果。
+- 匯率統計、換匯金額與日期由確定性程式計算。LLM 只負責選工具和產生說明。

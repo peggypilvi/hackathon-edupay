@@ -5,6 +5,7 @@
 | 功能 | Owner | 實作狀態 | Mock 狀態 | API 完成度 | 待整合 |
 |---|---|---|---|---|---|
 | 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI 已接 session；A/B 已透過 `attach_session_user` 接上 session |
+| 共用 Bedrock Gateway | D（B 代做） | 可獨立驗證：Mock／AWS provider、限流、重試、快取、metrics | 預設 Mock；AWS 模式 1 次 smoke test 通過（Haiku 4.5，us-west-2） | 無 endpoint；`get_gateway()`、`runtime_client()` | A 文件抽取、C agent 改經 Gateway；確認 Region／主要模型；D 接手維護 |
 | F1 文件匯入與確認 | A | 可獨立驗證 | Gemini `gemini-3.1-flash-lite` 合成 PDF live test 通過並驗證 `ImportDraft`；AWS Nova Lite on-demand TPM 為 0 | import/confirm API 已實作；D demo session 已接入 | C 事件消費、C/D 端到端整合與正式文件驗收 |
 | F2 繳款總覽 | A | 開發中 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；D demo session 已接入 | 依 B 選定付款方式到帳日計算最晚匯出日；整合驗收 |
 | F3 跨行資金 | B | P0 可驗收：API＋「資金與現金流」頁；資金版本 `funding_revision`、給 D 的 `funding_snapshot` | 合成 Mock 銀行 A/B | `/accounts`、`/connections`、`/funding/summary` 可用 | D H2 接 `funding_snapshot`；帳戶變更通知 C |

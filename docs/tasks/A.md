@@ -74,3 +74,10 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 發現 A 的 `get_obligations` 序列化漏掉已儲存的 `recipient_details`，會阻礙 D 組裝 H2 匯款資料；已補回唯讀欄位並新增 API 整合測試。
   - 驗證：Docker 後端全測試 73 passed；前端 TypeScript check 與 Vite production build 通過；diff check 通過且無 unmerged entries。
   - 下一步：C 消費確認事件並重規劃；D 完成 H2 server-side 快照、持久化草稿、確認與冪等；A 依 B 選定方式的到帳日計算 F2 最晚匯出日。B 帳戶 revision 與 C mock market inputs 仍待跨模組整合。
+
+## AWS 競賽環境（2026-12-01 補充）
+
+- 真實 Bedrock 呼叫一律經過共用 Gateway：`get_gateway().runtime_client("A.document_extraction")` 可以直接取代 `BedrockDocumentExtractor` 的 client。注意 except 要改捕捉 `BedrockGatewayError`。用法見 [Gateway README](../../backend/app/integrations/bedrock/README.md)。
+- 平常用 Mock：`get_gateway().mock.register("A.document_extraction", ...)` 回傳合成 `ImportDraft`。
+- 待辦：選定支援 PDF／圖片的主要模型，用合成 PDF 經 Gateway 測試一次，記到 DECISIONS。決定 Gemini 是否保留為備援。
+- 只能送 repo 裡標明合成的文件。限制見 [AWS_CONSTRAINTS](../AWS_CONSTRAINTS.md)。
