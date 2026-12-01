@@ -9,7 +9,7 @@
 | `calculate_cashflow(snapshot, fx_ranges, *, start, months=12)` | 12 個月現金流、缺口、含預期收入情境（GET /cashflow） |
 | `money.latest_send_date(due_date, business_days=5)` | 最晚匯出日，只排除週末 |
 
-測試：`tests/unit/test_b_engine.py`。API router、DB 表尚未實作。
+測試：`tests/unit/test_b_engine.py`（引擎）、`tests/integration/test_funding_api.py`（API、與 C 的串接）。
 
 ## API（F3）
 
@@ -24,12 +24,22 @@
 | `GET /api/v1/funding/summary` | 各幣別可用存款、信用卡額度（不算資產）、排除的帳戶 |
 
 | `POST /api/v1/funding/allocate` | `{selected_account_ids?}`；款項與帳戶從伺服器讀 |
-| `GET /api/v1/cashflow?months=12` | 未來 N 個月現金流與缺口 |
+| `GET /api/v1/cashflow?months=12` | 未來 N 個月現金流與缺口；附 `fx_plan`（是否採用 C 的換匯步驟、是否過期）與 `rates`（實際使用的報價） |
 | `GET /api/v1/obligations/{id}/options` | 付款方式比較（排名＋不可行原因＋`selection`） |
 | `PUT /api/v1/obligations/{id}/selected-option` | `{option_id, expected_revision}`；伺服器重算後存選定快照 |
 | `DELETE /api/v1/obligations/{id}/selected-option` | 取消選擇 |
 
-匯率／付款規則暫用 `fixtures/demo.json`，等 C 的 `get_rates`。使用者由 `request.state.user_id` 決定（見 `auth.py`），需要 D 的 session 寫入。
+匯率用 C 的 `fx.rates.get_rates(session=, user_id=)`（含該使用者的示範匯率事件），付款規則仍讀 `fixtures/demo.json`。使用者由 `request.state.user_id` 決定（見 `auth.py`），由 D 的 session 寫入。
+
+## 與 C 的串接
+
+- **匯率：** 資金分配、付款比較、現金流都用 C 的 `get_rates`，和「智慧換匯」「AI 通知」看到的是同一份報價。
+- **現金流台幣區間：** 用 C 的 `fx.service.ranges_for`（合成歷史波動 P10–P90，含目前報價）。這和 C 自己做資金檢查用的區間相同。
+- **換匯步驟：** `/cashflow` 讀 C 已儲存的計畫（`get_fx_steps`），在各換匯日付出台幣；沒有排進步驟的部分仍在匯出月換。計畫的款項版本若和目前不同（`fx_plan.stale`），就不採用，改以匯出月一次換匯估算。
+- **帳戶變更通知：** 帳戶新增、修改、刪除，以及模擬連結、撤銷，在 commit 之後會呼叫 C 的 `agent.orchestrator.replan`，送出 `{type: "funding_changed"}`。回應的 data 附上 `plan_update`：
+  - `updated`：已重規劃。
+  - `failed`：帳戶變更照常保留，畫面顯示計畫待更新，可到 AI 通知重新規劃。
+  - `skipped`：還沒有待付款項，不送事件。
 
 ## 給其他模組
 

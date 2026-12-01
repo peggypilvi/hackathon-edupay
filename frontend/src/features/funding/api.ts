@@ -74,7 +74,26 @@ export type CashflowMonth = {
   shortfall_twd: string
 }
 
+/** 帳戶變更後 B 通知 C 重新規劃的結果。skipped＝還沒有待付款項。 */
+export type PlanUpdate =
+  | { status: 'updated'; event_id: string; run_id?: string; changed_fields: string[] }
+  | { status: 'failed'; event_id: string; error_code: string }
+  | { status: 'skipped'; reason: string }
+
+export type RateQuote = {
+  currency: string
+  bid: string
+  ask: string
+  provider: string
+  source?: string
+  as_of: string
+  is_mock: boolean
+}
+
 export type Cashflow = {
+  /** C 已儲存的換匯計畫；stale＝款項已更新、計畫尚未重算 */
+  fx_plan?: { used: boolean; stale: boolean; revision: number | null; risk_profile: string | null; step_count?: number }
+  rates?: RateQuote[]
   opening_balance_twd: string
   months: CashflowMonth[]
   gaps: { month: string; shortfall_twd: string }[]

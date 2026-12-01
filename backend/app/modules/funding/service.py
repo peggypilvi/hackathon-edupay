@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -19,6 +20,8 @@ from app.modules.funding.models import (
 )
 from app.modules.funding.money import fmt
 from app.modules.funding.schemas import AccountCreate, AccountUpdate
+
+logger = logging.getLogger("edupay.funding")
 
 CONSENT_DAYS = 90
 MOCK_SCOPE = ["accounts:read", "balances:read"]
@@ -165,7 +168,7 @@ def create_account(session: Session, user_id: UUID, payload: AccountCreate) -> d
     session.add(row)
     _bump(session, user_id)
     session.commit()
-    return serialize_account(row)
+    return serialize_account(row) | {"plan_update": notify_funding_changed(session, user_id)}
 
 
 def update_account(session: Session, user_id: UUID, account_id: UUID,
@@ -179,10 +182,10 @@ def update_account(session: Session, user_id: UUID, account_id: UUID,
     row.as_of = datetime.now(timezone.utc)
     _bump(session, user_id)
     session.commit()
-    return serialize_account(row)
+    return serialize_account(row) | {"plan_update": notify_funding_changed(session, user_id)}
 
 
-def delete_account(session: Session, user_id: UUID, account_id: UUID) -> None:
+def delete_account(session: Session, user_id: UUID, account_id: UUID) -> dict:
     row = _own_account(session, user_id, account_id)
     if row.source != "manual":
         raise HTTPException(409, {"code": "READ_ONLY_ACCOUNT",
@@ -190,6 +193,7 @@ def delete_account(session: Session, user_id: UUID, account_id: UUID) -> None:
     session.delete(row)
     _bump(session, user_id)
     session.commit()
+    return notify_funding_changed(session, user_id)
 
 
 def connect_mock_bank(session: Session, user_id: UUID, bank_code: str, consent: bool) -> dict:
@@ -230,7 +234,8 @@ def connect_mock_bank(session: Session, user_id: UUID, bank_code: str, consent: 
     accounts = session.scalars(select(FinancialAccount).where(
         FinancialAccount.connection_id == connection.id).order_by(FinancialAccount.external_id)).all()
     return {"connection": serialize_connection(connection),
-            "accounts": [serialize_account(a, connection) for a in accounts]}
+            "accounts": [serialize_account(a, connection) for a in accounts],
+            "plan_update": notify_funding_changed(session, user_id)}
 
 
 def revoke_connection(session: Session, user_id: UUID, connection_id: UUID) -> dict:
@@ -240,7 +245,32 @@ def revoke_connection(session: Session, user_id: UUID, connection_id: UUID) -> d
     row.status = "revoked"  # 帳戶保留紀錄，但之後不算可用資金
     _bump(session, user_id)
     session.commit()
-    return serialize_connection(row)
+    return serialize_connection(row) | {"plan_update": notify_funding_changed(session, user_id)}
+
+
+def notify_funding_changed(session: Session, user_id: UUID) -> dict:
+    """資金已 commit 後通知 C 重新規劃（ARCHITECTURE：B 修改帳戶後提交 DB，再呼叫 C 的 replan）。
+
+    重規劃失敗不回滾帳戶變更，只回 status=failed，畫面顯示「計畫待更新」並可到 AI 通知頁重試。
+    """
+    from app.modules.agent.orchestrator import replan
+    from app.modules.payments.service import current_user_revision, get_obligations
+
+    # 還沒有待付款項時沒有計畫可重算；不送事件，避免產生空的計畫與通知
+    if not any(o["status"] not in DONE_STATUSES for o in get_obligations(user_id, session)):
+        return {"status": "skipped", "reason": "NO_OPEN_OBLIGATIONS"}
+    event = {"event_id": str(uuid4()), "type": "funding_changed",
+             "expected_revision": current_user_revision(session, user_id)}
+    try:
+        result = replan(session, user_id, event)
+    except Exception as error:  # noqa: BLE001 帳戶變更已生效，重規劃失敗只回報
+        session.rollback()
+        code = error.detail.get("code") if isinstance(error, HTTPException) \
+            and isinstance(error.detail, dict) else type(error).__name__
+        logger.warning("funding_changed replan failed user=%s code=%s", user_id, code)
+        return {"status": "failed", "event_id": event["event_id"], "error_code": code}
+    return {"status": "updated", "event_id": event["event_id"], "run_id": result.get("run_id"),
+            "changed_fields": result.get("changed_fields", [])}
 
 
 # --- F3/F4/F5 計算 API 的輸入組裝 ---------------------------------------------
@@ -254,19 +284,23 @@ def _today():
     return datetime.now(ZoneInfo("Asia/Taipei")).date()
 
 
-def market_inputs() -> tuple[list[dict], dict]:
-    """匯率與付款規則。C 的 get_rates 尚未提供前，先用 fixtures/demo.json（is_mock）。"""
+def market_inputs(session: Session | None = None, user_id: UUID | None = None) -> tuple[list[dict], dict]:
+    """匯率用 C 的 get_rates（含該使用者的示範匯率事件），付款規則仍讀 fixtures/demo.json。
+
+    和 C 的換匯計畫、AI 通知用同一份報價，避免頁面之間匯率不一致。
+    """
     import json
 
     from app.core.config import FIXTURE_PATH
+    from app.modules.fx.rates import get_rates
     fixture = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
-    return fixture.get("rates", []), fixture.get("payment_rules", {})
+    return get_rates(session=session, user_id=user_id), fixture.get("payment_rules", {})
 
 
 def plan_inputs(session: Session, user_id: UUID) -> dict:
     from app.modules.payments.service import current_user_revision, get_incomes, get_obligations
     accounts, connections = funding_inputs(session, user_id)
-    rates, rules = market_inputs()
+    rates, rules = market_inputs(session, user_id)
     obligations = [o for o in get_obligations(user_id, session) if o["status"] not in DONE_STATUSES]
     return {"obligations": obligations, "incomes": get_incomes(user_id, session),
             "accounts": accounts, "connections": connections, "rates": rates, "rules": rules,
@@ -298,11 +332,37 @@ def cashflow(session: Session, user_id: UUID, chosen_methods: dict | None = None
     inputs, result = allocation_for(session, user_id)
     if chosen_methods is None:  # 預設用使用者在付款比較選定的方式（信用卡會落在還款月）
         chosen_methods = {oid: sel["method"] for oid, sel in get_selections(session, user_id).items()}
+    fx_plan = _saved_fx_plan(session, user_id, inputs["revision"])
     snapshot = {**inputs, "allocation": result, "chosen_methods": chosen_methods,
                 "wire_business_days": inputs["rules"].get("wire_business_days", 5),
-                "today": _today()}
-    return calculate_cashflow(snapshot, months=months).to_dict() | {
-        "funding_revision": funding_revision(session, user_id)}
+                "today": _today(), "fx_steps": fx_plan.pop("steps")}
+    data = calculate_cashflow(snapshot, _fx_ranges(inputs["rates"]), months=months).to_dict()
+    if fx_plan["used"]:
+        data["assumptions"].append("換匯依 C 已儲存的換匯計畫分批付出台幣；未排入步驟的部分仍在匯出月換")
+    elif fx_plan["stale"]:
+        data["assumptions"].append("換匯計畫已過期（款項有更新），暫以匯出月一次換匯估算；請到 AI 通知頁重新規劃")
+    return data | {"funding_revision": funding_revision(session, user_id), "fx_plan": fx_plan,
+                   "rates": [{k: r.get(k) for k in ("currency", "bid", "ask", "provider", "source",
+                                                     "as_of", "is_mock")} for r in inputs["rates"]]}
+
+
+def _fx_ranges(rates: list[dict]) -> dict[str, dict]:
+    """C 的歷史波動區間（含目前報價），給現金流換台幣上下限；和 C 的資金檢查用同一個區間。"""
+    from app.modules.fx.service import ranges_for
+    return {c: {"low": r["low"], "high": r["high"]}
+            for c, r in ranges_for(rates).items() if r.get("low") and r.get("high")}
+
+
+def _saved_fx_plan(session: Session, user_id: UUID, revision: int) -> dict:
+    """C 已儲存的換匯步驟。計畫的款項版本和目前不同就不採用（避免依舊款項排換匯）。"""
+    from app.modules.fx.service import get_fx_steps, latest_plan_rows
+    rows = latest_plan_rows(session, user_id)
+    if not rows:
+        return {"used": False, "stale": False, "steps": [], "revision": None, "risk_profile": None}
+    stale = any(r.revision != revision for r in rows)
+    steps = [] if stale else get_fx_steps(session, user_id)
+    return {"used": bool(steps), "stale": stale, "steps": steps, "revision": rows[0].revision,
+            "risk_profile": rows[0].risk_profile, "step_count": len(steps)}
 
 
 def _partner_offers(session: Session, user_id: UUID, obligation: dict) -> tuple[list[dict], bool]:

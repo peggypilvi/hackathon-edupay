@@ -15,7 +15,7 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
 - [ ] F4 完成資金分配服務，向 C 提供各款項的幣別、已分配資金及缺口，沿用同一 revision；付款方案附最晚匯出日。（服務與 API 完成；B 有自己的 `funding_revision`，計算端點同時回 A 的 revision）
 - [x] F4 完成 12 個月現金流，驗證分批換匯與未確認收入對缺口的影響。
 - [x] F5 完成付款方案比較，驗證費用、回饋、到帳日、ACH 不可用及華南非最低成本的情境（費率為模擬值）。
-- [ ] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。（A、D 優惠已串接；C 待做）
+- [x] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、C `rates`、D `quote` 模擬輸入，再用 B `allocation`、`options`、`option_missing` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的 F3–F5。
 
@@ -57,3 +57,8 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
 - 2026-12-01 華南方案顯示規則：已連結一起排名；未連結時排名只含可用方案，華南較便宜才另列「連結可再省」卡片（`partner_offer`）。後端 82 項通過、前端 build 成功、瀏覽器實測。
 - 2026-12-01 合併 Annie H2 離線示範；回覆 D 的 H2 儲存提案：新增 `lock_funding_snapshot`（FOR UPDATE 鎖資金版本列）。Docker PostgreSQL 實測 D 持鎖時 B 寫入被擋、commit 後恢復。`make test`（CI 同指令）83 項通過、前端 build 成功。
 - 2026-12-01 合併 Annie（H1 報價明細、草稿頁）與 Tina（obligations 回傳 recipient_details）；新增「選定付款方案」：`payment_selections`（migration `0005`）、`PUT/DELETE /obligations/{id}/selected-option`、`get_selection` 給 A/D、現金流依選定方式排月份、前端「選擇此方案」。後端 87 項、前端 node test 4 項通過，build 成功，瀏覽器實測。
+- 2026-12-01 串接 C（Rita 的 F6／F7）
+  - **匯率：** `market_inputs` 改用 C 的 `get_rates`（含使用者的示範匯率事件），資金分配、付款比較、現金流與 C 的頁面一致。現金流的台幣區間改用 C 的歷史波動區間。
+  - **換匯步驟：** `/cashflow` 帶入 C 已儲存計畫的換匯步驟。計畫的款項版本過期時不採用，並在畫面提示。回應新增 `fx_plan`、`rates`。
+  - **帳戶變更通知：** 帳戶與連結變更 commit 後，送 `funding_changed` 給 C 的 `replan`。重規劃失敗不回滾帳戶；沒有待付款項時略過。回應新增 `plan_update`，前端顯示「已重新規劃」或「計畫待更新」。
+  - **驗證：** 後端 132 項通過（新增 7 項 B 整合測試：換匯步驟總額等於缺口、無計畫或計畫過期時回到匯出月、五種帳戶變更都觸發 C、略過與失敗不影響帳戶、示範匯率事件改變付款成本）。前端 type check 與 build 成功。瀏覽器實測：新增帳戶後出現「已重新規劃」，現金流出現 3 筆換匯，合計 USD 11,330；示範匯率改成 31.5 後，電匯成本 TWD 523,601 → 515,425。

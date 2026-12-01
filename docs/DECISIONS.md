@@ -76,6 +76,20 @@
 - **驗證：** `tests/integration/test_funding_api.py`：選卡→快照正確、現金流移到次月、A/D service 取回、取消；revision 不符／ACH／未連結選華南皆 409；跨使用者 404；華南優惠過期後 `stale=true`。瀏覽器實測「選擇此方案」與提示列。
 - **審查結果：** 待 A、D 確認；`peggy` 分支（PR peggypilvi/hackathon-edupay#2）。
 
+## B 串接 C：匯率、換匯步驟、帳戶變更事件（B 實作，待 C 確認）
+
+- **變更：**
+  - B 的匯率改讀 C 的 `fx.rates.get_rates(session=, user_id=)`；現金流的台幣區間改用 C 的 `fx.service.ranges_for`；`/cashflow` 帶入 C 的 `get_fx_steps`。
+  - 帳戶與連結變更 commit 後，B 呼叫 C 的 `agent.orchestrator.replan`，送出 `{event_id: 新 UUID, type: "funding_changed", expected_revision: A 的目前版本}`。
+  - 沒有待付款項時不送事件，避免產生空計畫與空通知。
+- **契約：**
+  - 帳戶與連結的寫入回應 data 新增 `plan_update`（`updated`／`failed`／`skipped`）。
+  - `/cashflow` 新增 `fx_plan {used, stale, revision, risk_profile, step_count}` 與 `rates`。
+  - 都只是新增欄位，相容既有前端。
+- **一致性：** C 的計畫版本（A 款項 revision）和目前不同時，B 不採用舊步驟。重規劃失敗不回滾帳戶變更，前端提示到 AI 通知重新規劃。C 的 `replan` 是同步呼叫（ARCHITECTURE：MVP 同步即可），因此帳戶寫入回應會多花一次重規劃的時間。
+- **驗證：** `tests/integration/test_funding_api.py` 新增 7 項。C 原有的測試沒有修改，全部通過。
+- **待 C（Rita）確認：** `funding_changed` 的通知文案；B 改在 C 前端「重新規劃」之外自動觸發，是否需要合併短時間內的多次變更（目前每次變更送一次）。
+
 ## 待確認
 - Confirm allowed AWS services, Bedrock model/region, competition rules and whether bank sandbox exists.
 - Confirm deployment target and runtime dependency upgrade strategy.

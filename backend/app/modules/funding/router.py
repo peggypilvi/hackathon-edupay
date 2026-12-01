@@ -44,8 +44,9 @@ def patch_account(account_id: UUID, payload: AccountUpdate,
 @router.delete("/accounts/{account_id}")
 def remove_account(account_id: UUID, user_id: UUID = Depends(require_user_id),
                    session: Session = Depends(database_session)) -> Envelope[dict]:
-    service.delete_account(session, user_id, account_id)
-    return Envelope(data={"id": str(account_id), "removed": True}, revision=_rev(session, user_id))
+    plan_update = service.delete_account(session, user_id, account_id)
+    return Envelope(data={"id": str(account_id), "removed": True, "plan_update": plan_update},
+                    revision=_rev(session, user_id))
 
 
 @router.get("/connections")

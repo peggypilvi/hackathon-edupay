@@ -158,11 +158,108 @@ def test_allocate_uses_server_obligations(planned):
                        json={"obligations": []}).status_code == 422  # 不收 client 款項
 
 
-def test_cashflow_endpoint(planned):
+def _session_for(planned_fixture):
+    gen = app.dependency_overrides[database_session]()
+    return gen, next(gen)
+
+
+def test_cashflow_uses_saved_fx_plan_steps(planned):
+    """帳戶變更觸發 C 重規劃並存計畫；現金流改在換匯步驟日期付出台幣，總額仍是缺口 USD 11,330。"""
     client, obligation_id, _, _ = planned
     data = client.get("/api/v1/cashflow?months=24").json()["data"]
+    assert data["fx_plan"]["used"] is True and data["fx_plan"]["stale"] is False
+    steps = [o for m in data["months"] for o in m["outflows"] if o.get("source") == "fx_step"]
+    assert steps and sum(Decimal(o["amount"]) for o in steps) == Decimal("11330")
+    assert not [o for m in data["months"] for o in m["outflows"] if o.get("obligation_id") == obligation_id]
+    assert any("換匯計畫" in a for a in data["assumptions"])
+    assert data["rates"][0]["currency"] == "USD" and data["rates"][0]["is_mock"] is True
+    # 匯率區間來自 C 的歷史波動（上下限不同），不是單一報價
+    assert any(Decimal(o["twd_low"]) < Decimal(o["twd_high"]) for o in steps)
+
+
+def test_cashflow_without_fx_plan_pays_in_send_month(planned):
+    from app.modules.fx.models import FxPlan
+    client, obligation_id, _, _ = planned
+    gen, session = _session_for(planned)
+    session.query(FxPlan).delete()
+    session.commit()
+    gen.close()
+    data = client.get("/api/v1/cashflow?months=24").json()["data"]
+    assert data["fx_plan"]["used"] is False
     out = [o for m in data["months"] for o in m["outflows"] if o.get("obligation_id") == obligation_id]
     assert out and out[0]["amount"] == "11330" and out[0]["date"] == "2027-07-08"
+
+
+def test_stale_fx_plan_is_not_used(planned):
+    from app.modules.payments.service import current_user_revision
+    from app.modules.fx.models import FxPlan
+    client, obligation_id, users, _ = planned
+    gen, session = _session_for(planned)
+    for row in session.query(FxPlan).all():  # 模擬款項更新後、尚未重規劃的計畫
+        row.revision = current_user_revision(session, users[0]) - 1
+    session.commit()
+    gen.close()
+    data = client.get("/api/v1/cashflow?months=24").json()["data"]
+    assert data["fx_plan"]["stale"] is True and data["fx_plan"]["used"] is False
+    assert any("過期" in a for a in data["assumptions"])
+    assert [o for m in data["months"] for o in m["outflows"] if o.get("obligation_id") == obligation_id]
+
+
+def test_account_changes_send_funding_changed_to_c(planned):
+    from app.modules.agent.models import AgentRun
+    client, _, users, _ = planned
+    created = client.post("/api/v1/accounts", json={"bank_code": "N", "currency": "USD", "balance": "1000"})
+    update = created.json()["data"]["plan_update"]
+    assert created.status_code == 201 and update["status"] == "updated"
+    patched = client.patch(f"/api/v1/accounts/{created.json()['data']['id']}", json={"balance": "2000"})
+    assert patched.json()["data"]["plan_update"]["status"] == "updated"
+    removed = client.delete(f"/api/v1/accounts/{created.json()['data']['id']}").json()["data"]
+    assert removed["removed"] and removed["plan_update"]["status"] == "updated"
+    conn = client.post("/api/v1/connections/mock", json={"bank_code": "MOCK_BANK_A", "consent": True}).json()
+    assert conn["data"]["plan_update"]["status"] == "updated"
+    revoked = client.delete(f"/api/v1/connections/{conn['data']['connection']['id']}").json()["data"]
+    assert revoked["plan_update"]["status"] == "updated"
+    gen, session = _session_for(planned)
+    runs = session.query(AgentRun).filter(AgentRun.user_id == users[0],
+                                          AgentRun.event_type == "funding_changed").all()
+    gen.close()
+    assert len(runs) == 7 and {r.status for r in runs} == {"completed"}  # 含 fixture 的 2 筆帳戶
+
+
+def test_no_open_obligations_skips_replan(api):
+    client, _, _ = api
+    created = client.post("/api/v1/accounts", json={"bank_code": "X", "currency": "TWD", "balance": "1"})
+    assert created.json()["data"]["plan_update"] == {"status": "skipped", "reason": "NO_OPEN_OBLIGATIONS"}
+
+
+def test_replan_failure_keeps_account_change(planned, monkeypatch):
+    from app.modules.agent import orchestrator
+    client, _, _, _ = planned
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("simulated")
+
+    monkeypatch.setattr(orchestrator.fx_service, "compute_plans", boom)
+    created = client.post("/api/v1/accounts", json={"bank_code": "F", "currency": "TWD", "balance": "10"})
+    assert created.status_code == 201
+    update = created.json()["data"]["plan_update"]
+    assert update["status"] == "failed" and update["error_code"] == "AGENT_RUN_FAILED"
+    ids = {a["id"] for a in client.get("/api/v1/accounts").json()["data"]}
+    assert created.json()["data"]["id"] in ids
+
+
+def test_b_uses_c_demo_fx_event(planned):
+    from app.modules.fx import service as fx_service
+    client, obligation_id, users, _ = planned
+    before = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    gen, session = _session_for(planned)
+    fx_service.create_demo_fx_event(session, users[0], "USD", Decimal("31.7"))
+    session.commit()
+    gen.close()
+    after = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    cost = lambda d: next(o["cost_twd"] for o in d["eligible_options"] if o["method"] == "wire")  # noqa: E731
+    assert Decimal(cost(after)) < Decimal(cost(before))
+    assert client.get("/api/v1/cashflow").json()["data"]["rates"][0]["ask"] == "31.7"
 
 
 def test_options_endpoint_and_isolation(planned):

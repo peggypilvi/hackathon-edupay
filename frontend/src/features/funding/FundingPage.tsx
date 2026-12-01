@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import {
   accountTypeNames, api, isPositive, localDate, money,
   type Account, type AccountType, type AllocationData, type Cashflow, type FundingSummary, type Obligation,
+  type PlanUpdate,
 } from './api'
 import './funding.css'
 
@@ -14,6 +16,19 @@ const MOCK_BANKS = [
 
 function errorText(caught: unknown) {
   return caught instanceof Error ? caught.message : '發生未預期的錯誤。'
+}
+
+type Changed = (update?: PlanUpdate) => void
+
+/** 帳戶變更會送 funding_changed 給 C；顯示換匯計畫有沒有跟著更新。 */
+function PlanUpdateBanner({ update, onClose }: { update: PlanUpdate; onClose: () => void }) {
+  if (update.status === 'skipped') return null
+  return <div className={`b-banner ${update.status === 'updated' ? 'b-banner-ok' : 'b-banner-warn'}`} role="status">
+    {update.status === 'updated'
+      ? <>資金已更新，換匯計畫與通知已依新資金重新規劃。<Link to="/notifications">查看 AI 通知</Link></>
+      : <>帳戶已儲存，但換匯計畫暫時沒有更新（{update.error_code}）。下方現金流仍可參考，可到 <Link to="/notifications">AI 通知</Link> 重新規劃。</>}
+    {' '}<button type="button" className="b-link" onClick={onClose}>關閉</button>
+  </div>
 }
 
 function Retry({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -52,7 +67,7 @@ function AccountRow({ account, onDelete, busy }: { account: Account; onDelete: (
   </li>
 }
 
-function ManualAccountForm({ onCreated }: { onCreated: () => void }) {
+function ManualAccountForm({ onCreated }: { onCreated: Changed }) {
   const [form, setForm] = useState({ bank_code: '', type: 'deposit' as AccountType, currency: 'TWD', balance: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -65,9 +80,9 @@ function ManualAccountForm({ onCreated }: { onCreated: () => void }) {
       const body = form.type === 'credit_card'
         ? { ...form, balance: '0', available_amount: form.balance }
         : form
-      await api('/accounts', { method: 'POST', body: JSON.stringify(body) })
+      const created = await api<{ plan_update?: PlanUpdate }>('/accounts', { method: 'POST', body: JSON.stringify(body) })
       setForm({ ...form, bank_code: '', balance: '' })
-      onCreated()
+      onCreated(created.data.plan_update)
     } catch (caught) { setError(errorText(caught)) } finally { setBusy(false) }
   }
 
@@ -90,15 +105,16 @@ function ManualAccountForm({ onCreated }: { onCreated: () => void }) {
   </form>
 }
 
-function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChanged: () => void }) {
+function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChanged: Changed }) {
   const [bank, setBank] = useState(MOCK_BANKS[0].code)
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<{ data: { plan_update?: PlanUpdate } }>) {
     setBusy(true); setError('')
-    try { await action(); onChanged() } catch (caught) { setError(errorText(caught)) } finally { setBusy(false) }
+    try { const result = await action(); onChanged(result.data.plan_update) }
+    catch (caught) { setError(errorText(caught)) } finally { setBusy(false) }
   }
 
   return <div className="b-form">
@@ -125,8 +141,10 @@ function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChange
       我同意 EduPay 讀取此模擬銀行的帳戶與餘額（唯讀）</label>
     {error && <p role="alert" className="b-error-text">{error}</p>}
     <button type="button" disabled={!consent || busy} onClick={() => run(async () => {
-      await api('/connections/mock', { method: 'POST', body: JSON.stringify({ bank_code: bank, consent: true }) })
+      const result = await api<{ plan_update?: PlanUpdate }>('/connections/mock',
+        { method: 'POST', body: JSON.stringify({ bank_code: bank, consent: true }) })
       setConsent(false)
+      return result
     })}>{busy ? '處理中…' : '連結（或重新授權）'}</button>
   </div>
 }
@@ -242,9 +260,14 @@ function CashflowBody({ flow }: { flow: Cashflow }) {
     {flow.unscheduled_incomes.length > 0 && <p className="b-muted">
       尚未填入帳日期、未計入任何月份的收入：{flow.unscheduled_incomes.map((i) => `${i.name}（${money(i.amount, i.currency)}）`).join('、')}</p>}
     {flow.beyond_window.length > 0 && <p className="b-muted">超出 12 個月的項目 {flow.beyond_window.length} 筆，未列入表格。</p>}
+    {flow.fx_plan?.used && <p className="b-muted">「換匯」列來自 <Link to="/fx">智慧換匯</Link> 已儲存的計畫，台幣在各換匯日付出。</p>}
+    {flow.fx_plan?.stale && <div className="b-banner b-banner-warn" role="status">
+      換匯計畫是依舊的款項資料排的，暫以匯出月一次換匯估算。請到 <Link to="/notifications">AI 通知</Link> 重新規劃。</div>}
     <details className="b-assumptions"><summary>計算假設</summary>
       <ul>{flow.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
-      <p>匯率暫用示範資料（模擬），換匯模組完成後會改用即時區間。</p></details>
+      {flow.rates && flow.rates.length > 0 && <p>匯率（模擬）：{flow.rates.map((r) =>
+        `${r.currency}/TWD 賣出 ${r.ask}${r.source === 'demo_event' ? '（示範匯率事件）' : ''} · ${localDate(r.as_of)}`).join('；')}。
+        台幣區間依換匯模組的合成歷史波動，不是預測。</p>}</details>
   </>
 }
 
@@ -255,6 +278,7 @@ export function FundingPage() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
+  const [planUpdate, setPlanUpdate] = useState<PlanUpdate | null>(null)
 
   const load = useCallback(() => {
     api<FundingSummary>('/funding/summary')
@@ -264,11 +288,15 @@ export function FundingPage() {
 
   useEffect(() => { load() }, [load, refreshKey])
   const refresh = () => setRefreshKey((k) => k + 1)
+  const changed: Changed = (update) => { setPlanUpdate(update ?? null); refresh() }
 
   async function remove(account: Account) {
     if (!window.confirm(`刪除「${account.nickname || account.bank_code}」這個手動帳戶？`)) return
     setBusy(true); setActionError('')
-    try { await api(`/accounts/${account.id}`, { method: 'DELETE' }); refresh() }
+    try {
+      const removed = await api<{ plan_update?: PlanUpdate }>(`/accounts/${account.id}`, { method: 'DELETE' })
+      changed(removed.data.plan_update)
+    }
     catch (caught) { setActionError(errorText(caught)) } finally { setBusy(false) }
   }
 
@@ -277,6 +305,7 @@ export function FundingPage() {
   const summary = state.data
 
   return <div className="b-page">
+    {planUpdate && <PlanUpdateBanner update={planUpdate} onClose={() => setPlanUpdate(null)} />}
     <section className="b-panel" aria-labelledby="b-funds">
       <h2 id="b-funds">可用資金</h2>
       <SummaryTiles summary={summary} />
@@ -288,11 +317,11 @@ export function FundingPage() {
         {actionError && <p role="alert" className="b-error-text">{actionError}</p>}
         {summary.accounts.length === 0 ? <p className="b-muted">尚無帳戶。</p>
           : <ul className="b-list">{summary.accounts.map((a) => <AccountRow key={a.id} account={a} onDelete={remove} busy={busy} />)}</ul>}
-        <ManualAccountForm onCreated={refresh} />
+        <ManualAccountForm onCreated={changed} />
       </section>
       <section className="b-panel" aria-labelledby="b-open-finance">
         <h2 id="b-open-finance">跨行帳戶（Open Finance 模擬）</h2>
-        <MockConnect summary={summary} onChanged={refresh} />
+        <MockConnect summary={summary} onChanged={changed} />
       </section>
     </div>
 
