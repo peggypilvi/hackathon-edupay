@@ -1,3 +1,3 @@
-# frontend/src/features/huanan
+# 華南金融服務頁
 
-Reserved directory. No implementation yet. See root README and owner task specification.
+在 `/huanan` 可以查看模擬身分、同意連結模擬帳戶，並為目前工作階段的待繳款項查看 H1 模擬報價。訪客可查看報價；可使用資格以後端回傳為準。無待繳款項時，頁面會引導至繳費管理。

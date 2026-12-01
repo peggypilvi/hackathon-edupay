@@ -4,7 +4,7 @@
 
 | 功能 | Owner | 實作狀態 | Mock 狀態 | API 完成度 | 待整合 |
 |---|---|---|---|---|---|
-| 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI；A/B 端點已透過 `attach_session_user` 接上 session（`peggy`，待 D 確認） |
+| 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI 已接 session；A/B 已透過 `attach_session_user` 接上 session |
 | F1 文件匯入與確認 | A | 可獨立驗證 | Gemini `gemini-3.1-flash-lite` 合成 PDF live test 通過並驗證 `ImportDraft`；AWS Nova Lite on-demand TPM 為 0 | import/confirm API 已實作；需 D session | C 事件消費、D session 串接與正式文件驗收 |
 | F2 繳款總覽 | A | 開發中 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；需 D session | 接 B 到帳日與整合驗收 |
 | F3 跨行資金 | B | P0 可驗收：API＋「資金與現金流」頁（帳戶、手動新增／刪除、模擬連結／撤銷、可用資金） | 合成 Mock 銀行 A/B | `/accounts`、`/connections`、`/funding/summary` 可用 | revision 與 A 協調；帳戶變更通知 C |
@@ -13,7 +13,7 @@
 | F6 換匯策略 | C | 頁面骨架 | Dashboard 匯率與離線計畫 | 契約 | 使用 B 缺口與期限 |
 | F7 重規劃與通知 | C | 頁面骨架 | 離線重規劃及過期版本案例 | 契約 | A/B/D 事件與服務 |
 | F8 付款追蹤 | A | 開發中 | 合成款項 | 手動狀態 API 已實作、revision 檢查 | D session、狀態整合驗收；匯出不代表收款 |
-| H1 華南報價 | D | 頁面骨架 | 離線報價案例 | 契約 | 使用 B 成本引擎 |
+| H1 華南報價 | D | 可獨立驗證 | USD 模擬優惠與資格 | `/huanan/quotes/{obligation_id}` | 已用 B 成本引擎；H2 草稿與比較頁優惠串接待整合 |
 | H2 模擬換匯／匯款 | D | 待做 | 離線草稿及拒絕案例 | 契約 | 接 A/B/C 資料、人工確認與防重送 |
 | H3 交易同步 | D | 待做（P1） | 待補 | 契約 | 對照 A 款項與 D 模擬交易 |
 | H4 資金專區 | D | 待做（P1） | 待補 | 待定 | 接 B 資金配置 |

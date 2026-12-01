@@ -59,3 +59,62 @@ def test_forged_cookie_is_rejected(clients):
     first, _ = clients
     first.cookies.set("edupay_demo_session", "x" * 43)
     assert first.get("/api/v1/accounts").status_code == 401
+
+
+def test_mock_quote_visible_to_guest_and_private_to_owner(clients, monkeypatch):
+    import json
+    from datetime import datetime
+
+    from app.modules.huanan import quotes
+
+    class DemoClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 1, tzinfo=tz)
+
+    monkeypatch.setattr(quotes, "datetime", DemoClock)
+    first, second = clients
+    first.get("/api/v1/session")
+    second.get("/api/v1/session")
+    imported = first.post("/api/v1/documents/import", data={"manual": json.dumps({
+        "proposed_obligations": [{
+            "name": "Synthetic tuition", "currency": "USD", "gross_amount": "1000",
+            "due_date": "2099-07-15", "allowed_methods": ["wire"],
+        }],
+    })})
+    assert imported.status_code == 200, imported.json()
+    draft = imported.json()["data"]
+    confirmed = first.post(f"/api/v1/documents/{draft['extraction_id']}/confirm", json={
+        "expected_revision": imported.json()["revision"],
+        **{key: draft[key] for key in ("proposed_obligations", "deductions", "incomes", "excluded", "evidence")},
+    })
+    assert confirmed.status_code == 200, confirmed.json()
+    obligation_id = confirmed.json()["data"]["obligations"][0]["id"]
+    path = f"/api/v1/huanan/quotes/{obligation_id}"
+    guest = first.get(path)
+    assert guest.status_code == 200, guest.json()
+    assert guest.json()["data"]["quote"]["is_mock"] is True
+    assert guest.json()["data"]["eligibility"] is False
+    assert second.get(path).status_code == 404
+    assert first.post("/api/v1/demo/link-huanan", json={"consent": True}).status_code == 200
+    assert first.get(path).json()["data"]["eligibility"] is True
+
+
+def test_huanan_offer_expiry_and_higher_cost():
+    from datetime import timedelta
+
+    from app.modules.huanan.quotes import OFFER, OFFER_END, mock_offers, quote_summary
+
+    active = OFFER_END - timedelta(seconds=1)
+    assert mock_offers(active) == [OFFER]
+    assert mock_offers(OFFER_END) == []
+    baseline = {"provider": "fixture", "offer_applied": False, "cost_twd": "100"}
+    offer = {
+        "provider": OFFER["provider"], "offer_applied": True, "eligible": True,
+        "cost_twd": "101.50",
+    }
+    comparison = {"eligible_options": [baseline, offer], "ineligible_options": []}
+    assert quote_summary(comparison, True, active)["baseline_delta"] == "1.50"
+    assert quote_summary(
+        {"eligible_options": [], "ineligible_options": []}, True, OFFER_END
+    ) == {"quote": None, "baseline_delta": None, "eligibility": False, "valid_until": None}

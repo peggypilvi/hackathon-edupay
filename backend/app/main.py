@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.config import FIXTURE_PATH
+from app.modules.huanan.quotes import router as huanan_quotes_router
 from app.modules.huanan.session import attach_session_user, router as huanan_session_router
 from app.modules.documents.router import router as documents_router
 from app.modules.payments.router import router as payments_router
@@ -66,6 +67,7 @@ def dashboard() -> Envelope[dict]:
 
 
 router.include_router(huanan_session_router)
+router.include_router(huanan_quotes_router)
 app.include_router(router)
 # 使用者資料端點：先由 D 的 session cookie 解析出使用者，再交給各模組的 require_user_id
 session_user = [Depends(attach_session_user)]

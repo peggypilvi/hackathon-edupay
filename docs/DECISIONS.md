@@ -59,3 +59,7 @@
 ## D｜模擬 Session 接線
 
 沿用 `GET /api/v1/session`、`POST /api/v1/demo/link-huanan` 及現有 `users` 表。首次讀取時建立獨立的模擬身分，後續以 HttpOnly cookie 對應伺服器儲存的身分。A、B、C 日後可共用 session lookup，且可繼續使用現有 fixture 開發。此接線沿用既有回應欄位，無 schema migration 或金融規則變更。整合前測試未授權、不同瀏覽器隔離與重複連結。
+
+## D｜H1 模擬華南報價
+
+啟用既有 `GET /api/v1/huanan/quotes/{obligation_id}`，沿用既定外層欄位與 B 的付款方案格式。D 傳入 USD 模擬優惠（匯差每 USD 減 TWD 0.03、匯款手續費減 50%，台灣時間至 2027-01-31），由 B 計算與排名。差額為華南總成本減未套優惠的最低可行成本；較貴時保留正值。訪客仍可查看報價，資格需連結且方案可行。A/B/C 的路由、資料表、公式與既有 fixtures 維持原規格。B/C 審查重點為方案欄位、差額語義和後續優惠整合。驗收涵蓋訪客、連結、過期、較高成本、無可行方案及跨使用者。

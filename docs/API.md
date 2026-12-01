@@ -57,6 +57,8 @@ PATCH request 為 `{status, expected_revision}`。`sent` 不代表 `received`。
 
 `GET /api/v1/session` 首次呼叫時取得 HttpOnly session cookie，初始狀態為 `guest`。沿用該 cookie，送 JSON `{"consent":true}` 至 `POST /api/v1/demo/link-huanan` 後取得 `huanan_linked`。缺少有效 session 回 401，拒絕同意回 400，非布林欄位回 422。重複連結維持相同狀態。這兩個端點的 revision 只表示模擬身分狀態，款項及交易計畫仍依各自的 revision 驗證。此流程需要已遷移的 PostgreSQL。
 
+`GET /api/v1/huanan/quotes/{obligation_id}` 以目前 session 的未結清款項報價。訪客可查看，已連結且方案可行時 `eligibility` 為 true。`quote` 使用 B 的付款方案欄位；無適用方案則為 null。`baseline_delta` 為華南預估成本減未套華南優惠的最低可行成本，無法比較回 null。 `valid_until` 標示優惠停止適用的時間。報價為模擬，未產生交易草稿。
+
 ## Service contracts（同一 backend 內 Python 函式，不必 HTTP 自呼叫）
 A `get_obligations(user_id)` / `get_incomes(user_id)`，並以 `get_pending_document_events(user_id)` / `mark_document_event_processed(...)` 交接可重試事件；B `allocate_funds(obligations,accounts,rates)` / `compare_options(obligation,accounts,rates,offers=None)` / `calculate_cashflow(snapshot,fx_ranges)`；C `get_rates(currencies)` / `build_fx_plan(snapshot,risk_profile)` / `replan(user_id,event)`；D `get_quote(obligation,snapshot)` / `create_draft(user_id,option_id,revision)`。
 所有 service 回傳結構化結果或 domain error；A/B 更新後觸發 C；C 取得 D quote 後加入 baseline 比較，不因華南而置頂。H1 差額基準為未套華南專屬優惠的最便宜可行方案，若無可行方案顯示 N/A。C 可將只讀工具及計算工具包裝成 Bedrock tool calling；確認交易不暴露給 LLM。

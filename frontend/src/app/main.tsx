@@ -5,6 +5,7 @@ import { AppShell, views } from '../layouts/AppShell'
 import { DocumentImport } from '../features/documents/DocumentImport'
 import { PaymentsPage } from '../features/payments/PaymentsPage'
 import { FundingPage } from '../features/funding/FundingPage'
+import { HuananPage } from '../features/huanan/HuananPage'
 import { ComparisonPage } from '../features/optimizer/ComparisonPage'
 import { getDemo, type Demo } from '../shared/api'
 import './styles.css'
@@ -76,6 +77,7 @@ function WorkspacePage({ view }: { view: View }) {
   if (view.path === 'comparison') return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
     <ComparisonPage />
   </>
+  if (view.path === 'huanan') return <><h1>{view.title}</h1><HuananPage /></>
   const fixtureViews = ['dashboard', 'fx']
   return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
     {fixtureViews.includes(view.path) ? <FixturePage view={view} /> :
