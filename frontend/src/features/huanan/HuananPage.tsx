@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { DraftDemo } from './DraftDemo'
 import { ensureSession, type ApiResponse, type DemoSession } from '../../shared/api'
 
 type Obligation = { id: string; name: string; currency: string; net_amount: string; status: string }
@@ -105,5 +106,6 @@ export function HuananPage() {
           </div>}
       </>}
     </section>
+    <DraftDemo />
   </div>
 }
