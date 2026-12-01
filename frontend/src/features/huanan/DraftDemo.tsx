@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import './draft-demo.css'
 import { confirmDraftDemo, demoDraft, type DraftDemoScenario } from './draftDemoPolicy'
 
 type Outcome = ReturnType<typeof confirmDraftDemo>
@@ -22,33 +23,40 @@ export function DraftDemo() {
     if (preview && !outcome) setOutcome(confirmDraftDemo(preview, reviewed, extra))
   }
 
-  return <section className="panel">
-    <h2>匯款草稿示範</h2>
-    <p>離線演練。使用固定的合成款項，確認結果只保留在這個畫面。</p>
-    {!preview ? <>
-      <p><label>示範情境{' '}
-        <select value={scenario} onChange={(event) => setScenario(event.target.value === 'stale' ? 'stale' : 'standard')}>
-          <option value="standard">正常確認</option>
-          <option value="stale">草稿建立後，付款版本更新</option>
-        </select>
-      </label></p>
-      <button type="button" onClick={() => setPreview(scenario)}>預覽示範草稿</button>
-    </> : <>
-      <dl className="records">
+  return <section className="panel huanan-draft" aria-labelledby="huanan-draft-title">
+    <div className="huanan-draft-heading">
+      <h2 id="huanan-draft-title">匯款草稿示範</h2>
+      <span>離線演練</span>
+    </div>
+    <p className="huanan-draft-note">使用合成款項，確認結果只保留在本頁。</p>
+    {!preview ? <div className="huanan-draft-setup">
+      <label htmlFor="huanan-draft-scenario">示範情境</label>
+      <select id="huanan-draft-scenario" value={scenario} onChange={(event) => setScenario(event.target.value === 'stale' ? 'stale' : 'standard')}>
+        <option value="standard">正常確認</option>
+        <option value="stale">付款版本已更新</option>
+      </select>
+      <button type="button" onClick={() => setPreview(scenario)}>預覽草稿</button>
+    </div> : <>
+      <dl className="huanan-draft-details">
+        <div className="huanan-draft-amount"><dt>匯款金額</dt><dd>{demoDraft.amount}</dd></div>
         <div><dt>收款人</dt><dd>{demoDraft.recipient}</dd></div>
         <div><dt>銀行代碼</dt><dd>{demoDraft.bankCode}</dd></div>
         <div><dt>付款參考編號</dt><dd>{demoDraft.reference}</dd></div>
-        <div><dt>匯款金額</dt><dd>{demoDraft.amount}</dd></div>
         <div><dt>資料來源</dt><dd>{demoDraft.source}</dd></div>
       </dl>
-      {outcome === 'confirmed' && <p role="status">示範確認已完成。</p>}
-      {outcome === 'stale' && <p role="alert">付款資料已更新。請重新建立草稿後再確認。</p>}
-      {!outcome && <form onSubmit={confirm}>
-        <p><label><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} /> 我已核對收款資訊和匯款金額</label></p>
-        <p><label><input type="checkbox" checked={extra} onChange={(event) => setExtra(event.target.checked)} /> 我同意進行首次匯款的額外確認</label></p>
-        <button type="submit" disabled={!reviewed || !extra}>確認示範草稿</button>
-      </form>}
-      <p><button type="button" onClick={reset}>{outcome ? '重新開始示範' : '取消預覽'}</button></p>
+      {outcome === 'confirmed' && <p className="huanan-draft-result" role="status">示範確認已完成</p>}
+      {outcome === 'stale' && <p className="huanan-draft-result is-stale" role="alert">付款資料已更新，請重新建立草稿。</p>}
+      {!outcome ? <form onSubmit={confirm}>
+        <fieldset className="huanan-draft-review">
+          <legend>確認前核對</legend>
+          <label><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} /> 已核對收款資訊和金額</label>
+          <label><input type="checkbox" checked={extra} onChange={(event) => setExtra(event.target.checked)} /> 同意首次匯款的額外確認</label>
+        </fieldset>
+        <div className="huanan-draft-actions">
+          <button type="submit" disabled={!reviewed || !extra}>確認示範草稿</button>
+          <button type="button" className="huanan-draft-secondary" onClick={reset}>取消預覽</button>
+        </div>
+      </form> : <button type="button" className="huanan-draft-secondary" onClick={reset}>重新開始示範</button>}
     </>}
   </section>
 }
