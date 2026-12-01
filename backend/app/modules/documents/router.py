@@ -217,12 +217,13 @@ async def import_documents(
             document_ids.append(document.id)
 
     validation_errors: list[str] = []
+    manual_draft: ImportDraft | None = None
     if manual:
         try:
             manual_payload = json.loads(manual)
             if not isinstance(manual_payload, dict):
                 raise ValueError("Manual draft must be a JSON object.")
-            draft = ImportDraft.model_validate(manual_payload)
+            manual_draft = ImportDraft.model_validate(manual_payload)
         except (json.JSONDecodeError, ValueError) as error:
             raise HTTPException(
                 status_code=422,
@@ -239,6 +240,14 @@ async def import_documents(
                     "message": "; ".join(_validation_messages(error)),
                 },
             ) from error
+
+    if manual_draft is not None and (
+        manual_draft.proposed_obligations
+        or manual_draft.deductions
+        or manual_draft.incomes
+        or manual_draft.excluded
+    ):
+        draft = manual_draft
     elif upload_contents:
         extractor = getattr(request.app.state, "document_extractor", None)
         if extractor is None:
@@ -298,7 +307,7 @@ async def import_documents(
                     evidence=[item for result in extracted_drafts for item in result.evidence],
                 )
     else:
-        draft = ImportDraft()
+        draft = manual_draft if manual_draft is not None else ImportDraft()
 
     if (
         not draft.proposed_obligations

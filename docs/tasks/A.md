@@ -74,3 +74,10 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 發現 A 的 `get_obligations` 序列化漏掉已儲存的 `recipient_details`，會阻礙 D 組裝 H2 匯款資料；已補回唯讀欄位並新增 API 整合測試。
   - 驗證：Docker 後端全測試 73 passed；前端 TypeScript check 與 Vite production build 通過；diff check 通過且無 unmerged entries。
   - 下一步：C 消費確認事件並重規劃；D 完成 H2 server-side 快照、持久化草稿、確認與冪等；A 依 B 選定方式的到帳日計算 F2 最晚匯出日。B 帳戶 revision 與 C mock market inputs 仍待跨模組整合。
+- 2026-12-01 修正文件匯入空白手動表單跳過抽取
+  - 根因：前端即使沒有手動填寫欄位也會送出 `manual` JSON；後端原本只檢查欄位是否存在，因此將空草稿當作有效手動輸入，未呼叫文件抽取器。
+  - 修正：只有手動草稿包含款項、抵扣、收入或排除項目時才覆蓋抽取結果；上傳文件搭配空白手動表單時會正常執行設定的抽取 provider。
+  - 驗證：Docker 後端全測試 74 passed；以記憶體 SQLite、合成 PDF 和空白 `manual` JSON 呼叫匯入 API，Gemini 回傳 `pending_review`，抽出 1 筆 USD 125.00 學費及到期日、收款方。常駐 Compose API 已重建，API 與 web healthcheck 均通過，`/health` 回傳 `{"status":"ok"}`。未使用或傳送使用者文件。
+- 2026-12-01 確認錄取通知的預估支出處理方式
+  - 產品規則：只把文件明確列出付款期限的款項建立為待付款項；預算／簽證用途的估算、申請期限及尚待正式帳單確認的費用，不推測成已到期款項。
+  - 以本機文字檢視確認測試文件有明確的訂金付款期限，但其他費用是估算，且文件說明正式費用稍後才會列於帳單；訂金會抵扣學費，避免重複計入。未將原始文件再次傳送給 Gemini，亦未記錄文件中的個人資訊。

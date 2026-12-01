@@ -294,6 +294,49 @@ def test_invalid_extractor_output_is_marked_for_correction(api):
     assert data["proposed_obligations"] == []
 
 
+def test_empty_manual_form_does_not_skip_uploaded_document_extraction(api):
+    class Extractor:
+        def __init__(self):
+            self.calls: list[tuple[bytes, str]] = []
+
+        async def extract(self, *, content: bytes, mime_type: str) -> dict:
+            self.calls.append((content, mime_type))
+            return {
+                "proposed_obligations": [{
+                    "name": "Tuition",
+                    "payee": "Synthetic University",
+                    "currency": "USD",
+                    "gross_amount": "1200",
+                    "due_date": "2027-07-15",
+                }]
+            }
+
+    client, _, _ = api
+    extractor = Extractor()
+    app.state.document_extractor = extractor
+    content = b"%PDF-1.7 synthetic"
+    empty_manual = {
+        "proposed_obligations": [],
+        "deductions": [],
+        "incomes": [],
+        "excluded": [],
+        "evidence": [],
+    }
+
+    response = client.post(
+        "/api/v1/documents/import",
+        files={"files": ("bill.pdf", content, "application/pdf")},
+        data={"manual": json.dumps(empty_manual)},
+    )
+
+    assert response.status_code == 200
+    assert extractor.calls == [(content, "application/pdf")]
+    data = response.json()["data"]
+    assert data["proposed_obligations"][0]["name"] == "Tuition"
+    assert data["extraction_status"] == "pending_review"
+    assert data["validation_errors"] == []
+
+
 def test_malformed_bedrock_output_is_marked_for_correction(api):
     class MalformedExtractor:
         async def extract(self, *, content: bytes, mime_type: str) -> dict:
