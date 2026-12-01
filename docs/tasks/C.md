@@ -24,3 +24,9 @@ fx/agent 模組、exchange_rates/fx_plans/notifications/agent_runs；至少兩�
 - 已完成 P0：見 `backend/app/modules/fx/README.md`、`backend/app/modules/agent/README.md`。
 - 「帳戶事件」：後端支援 `funding_changed`，但 B 尚未在帳戶變更時送出事件；目前可由頁面「重新規劃」手動觸發。
 - 未做（P1）：回測、新聞事件解釋、更多通知觸發。
+
+## AWS 競賽環境（2026-12-01 補充）
+
+- Agent 與策略說明只透過共用 Gateway 呼叫 Bedrock：`get_gateway().converse(ConverseRequest(purpose="C.…", tool_config=...))`。設計規則（每個事件最多 3 輪 tool call、不做平行請求或多 agent、失敗時退回規則式結果）見 [AGENT_DESIGN](../AGENT_DESIGN.md)。
+- 開發與測試用 Mock：`get_gateway().mock.register("C.agent", lambda p: {"tool_use": {...}})`。Mock 輸出不可以說成 Bedrock 推論結果。
+- 匯率統計、換匯金額與日期由確定性程式計算。LLM 只負責選工具和產生說明。

@@ -22,6 +22,7 @@ class ToolState:
     session: Session
     user_id: UUID
     risk_profile: str
+    event_type: str = "manual_refresh"
     ctx: dict | None = None
     computed: dict | None = None
     quotes: list[dict] | None = None
@@ -73,6 +74,15 @@ def _cashflow(state: ToolState) -> dict:
     return state.computed["funding_check"]
 
 
+def _compare(state: ToolState) -> dict:
+    """與上一次儲存的計畫比較（舊值 → 新值）。"""
+    from app.modules.agent.orchestrator import compute_changes
+    _plan(state)
+    old = fx_service.latest_summary(state.session, state.user_id)
+    return {"first_plan": old is None,
+            "changes": compute_changes(old, state.computed["summary"], state.event_type)}
+
+
 def _quotes(state: ToolState) -> list[dict]:
     """D 的華南報價與 B 的最低可行方案並列，只作比較，不置頂。用與換匯計畫相同的匯率。"""
     from app.modules.huanan import quotes as huanan
@@ -116,6 +126,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
     Tool("compute_fx_range", "C", "以歷史匯率計算統計區間（不是預測）。", _ranges),
     Tool("build_fx_plan", "C", "依風險偏好與最晚安全換匯日產生換匯步驟。", _plan),
     Tool("check_cashflow", "B", "依換匯步驟檢查未來 12 個月台幣是否足夠。", _cashflow),
+    Tool("compare_with_previous_plan", "C", "與上一次儲存的計畫比較，列出舊值與新值。", _compare),
     Tool("read_huanan_quote", "D", "取得華南模擬報價與一般最低方案的差額（只比較，不下單）。", _quotes),
 )}
 

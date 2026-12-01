@@ -213,3 +213,59 @@ def test_twd_shortfall_is_warned_not_hidden(env):
     types = [n["type"] for n in data["notifications"]]
     assert types[:2] == ["document_confirmed", "funding_gap"]
     assert "台幣可能不足" in data["notifications"][0]["action"]
+
+
+def _gateway_with(replies):
+    from app.integrations.bedrock import GatewaySettings, build_gateway
+    gateway = build_gateway(GatewaySettings(request_interval_seconds=1.0))
+    queue = list(replies)
+    gateway.mock.register("C.agent", lambda payload: queue.pop(0))
+    return gateway
+
+
+def _reply(tools=None, text=""):
+    content = [{"toolUse": {"toolUseId": f"t{i}", "name": n, "input": {}}} for i, n in enumerate(tools or [])] \
+        or [{"text": text}]
+    return {"output": {"message": {"role": "assistant", "content": content}},
+            "stopReason": "tool_use" if tools else "end_turn", "usage": {}}
+
+
+def test_gateway_agent_explanation_is_grounded(env, monkeypatch):
+    from app.modules.agent.reasoner import GatewayReasoner
+    client, _, _ = env
+    _, first = _seed(client)
+    gateway = _gateway_with([
+        _reply(["read_payment_obligations", "build_fx_plan", "compare_with_previous_plan"]),
+        _reply(text="已建立第一份換匯計畫，待換外幣 USD 15,330。"),
+    ])
+    monkeypatch.setattr(orchestrator, "configured_reasoner", lambda: GatewayReasoner(gateway))
+    data = _replan(client, first["data"]["event_id"], "document_confirmed", first["revision"]).json()["data"]
+    assert data["reasoner"] == "gateway-mock"
+    assert data["explanation"] == "（模擬 AI 說明）已建立第一份換匯計畫，待換外幣 USD 15,330。"
+    names = [t["name"] for t in data["tool_calls"]]
+    assert names[:3] == ["read_payment_obligations", "build_fx_plan", "compare_with_previous_plan"]
+    assert {"read_funding_allocation", "check_cashflow"} <= set(names)  # 必要工具仍補跑
+    assert data["plans"][0]["required_amount"] == "15330"
+
+
+def test_gateway_agent_invented_numbers_or_failure_fall_back(env, monkeypatch):
+    from app.integrations.bedrock import GatewayThrottledError
+    from app.modules.agent.reasoner import GatewayReasoner
+    client, _, _ = env
+    _, first = _seed(client)
+    gateway = _gateway_with([_reply(text="下個月匯率會到 30.1，保證省 8888 元。")])
+    monkeypatch.setattr(orchestrator, "configured_reasoner", lambda: GatewayReasoner(gateway))
+    data = _replan(client, first["data"]["event_id"], "document_confirmed", first["revision"]).json()["data"]
+    assert "8888" not in data["explanation"] and "已改用模板" in data["reasoner"]
+
+    class Broken:
+        mode = None
+        name = "bedrock"
+
+        def converse(self, request):
+            raise GatewayThrottledError("throttled")
+
+    monkeypatch.setattr(orchestrator, "configured_reasoner", lambda: GatewayReasoner(Broken()))
+    data = _replan(client, "manual-1", "manual_refresh", first["revision"]).json()["data"]
+    assert data["status"] == "completed" and data["reasoner"] == "bedrock→deterministic"
+    assert data["explanation"].startswith("AI 說明暫時無法產生。")

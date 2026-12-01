@@ -76,6 +76,19 @@
 - **驗證：** `tests/integration/test_funding_api.py`：選卡→快照正確、現金流移到次月、A/D service 取回、取消；revision 不符／ACH／未連結選華南皆 409；跨使用者 404；華南優惠過期後 `stale=true`。瀏覽器實測「選擇此方案」與提示列。
 - **審查結果：** 待 A、D 確認；`peggy` 分支（PR peggypilvi/hackathon-edupay#2）。
 
+## 提案：AWS 競賽環境與共用 Bedrock Gateway（B 代為實作，待 D 接手維護；A、C 審查）
+
+- **變更與原因：** 主辦方提供的競賽 AWS 帳號全隊共用，Bedrock 限制每秒最多 1 個請求，並限制資料與資源（見 [AWS_CONSTRAINTS](AWS_CONSTRAINTS.md)）。新增 `backend/app/integrations/bedrock/`，作為唯一的 Bedrock 入口，內容包括：Mock／AWS provider、FIFO 限流（1.1 秒）、有上限的重試（每次重試也要排隊）、逾時、快取與 metrics。預設 `BEDROCK_MODE=mock`，不需要憑證。
+- **影響範圍：**
+  - A：`documents/extractor.py` 的 Bedrock adapter 建議改用 `get_gateway().runtime_client("A.document_extraction")`。介面相同，但錯誤改為 `BedrockGatewayError`，except 要一起改。Gemini 是否保留由 A 決定。
+  - C：agent 與說明文字經 `get_gateway().converse(...)`，tool calling 使用 Converse `toolConfig`。規則見 [AGENT_DESIGN](AGENT_DESIGN.md)。
+  - D：接手維護 Gateway；`docker-compose.yml` 的 api 新增 `BEDROCK_*`、`AWS_PROFILE`、`FILE_STORAGE_MODE` 環境變數，並新增 `docker-compose.aws.yml`（唯讀掛載主機 `~/.aws`）。
+  - 共用：`.env.example`、`.gitignore`（排除憑證檔）、`.kiro/steering/`、AGENTS／CLAUDE／README。
+- **相容性：** 沒有新增 endpoint、資料表或依賴（boto3 已存在）。現有程式碼都不呼叫 Gateway，A 的 Gemini／Bedrock adapter 行為不變。
+- **限制與待確認：** 限流範圍是單一 process；設定 `BEDROCK_RATE_LIMIT_FILE` 後涵蓋同一台機器的多個 process，但**無法跨組員電腦**。因此同一時間只能有一台機器開 AWS 模式，或約定真實模型測試時段；未來若要部署共用 Gateway 服務，再另提案。以下事項待確認：活動頁實際指定的 Region、主要模型（A 文件抽取需支援 PDF／圖片）、服務配額，以及合成金融情境資料是否符合主辦方的資料規範（需寄信詢問）。
+- **驗證：** `tests/unit/test_bedrock_gateway.py` 共 17 項（Mock 標示、間隔、多執行緒排隊、佇列上限、跨實例檔案鎖、throttle 重試與上限、逾時、不可重試錯誤、快取與文件 hash、runtime client 相容、環境設定驗證）。另以 `hackathon` profile 經 Gateway 送出 1 次線上 smoke test：us-west-2 `us.anthropic.claude-haiku-4-5-20251001-v1:0` 回傳 `EDUPAY_OK`。
+- **審查結果：** 待 D 確認接手，A、C 確認介面。
+
 ## 待確認
 - Confirm allowed AWS services, Bedrock model/region, competition rules and whether bank sandbox exists.
 - Confirm deployment target and runtime dependency upgrade strategy.

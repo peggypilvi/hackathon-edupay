@@ -1,0 +1,11 @@
+# AWS mode override: lets the api container read the host's AWS CLI profiles (read-only).
+# Only the one teammate running real Bedrock uses this; everyone else stays in mock mode.
+#   BEDROCK_MODE=aws AWS_PROFILE=hackathon AWS_REGION=us-west-2 BEDROCK_MODEL_ID=<id> \
+#     docker compose -f docker-compose.yml -f docker-compose.aws.yml up --build
+# Credentials stay in ~/.aws on the host; nothing is copied into the image or the repo.
+services:
+  api:
+    environment:
+      BEDROCK_MODE: ${BEDROCK_MODE:-aws}
+    volumes:
+      - ${HOME}/.aws:/root/.aws:ro

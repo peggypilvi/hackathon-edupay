@@ -42,6 +42,10 @@ make up
 
 若只需個別啟動，在 `backend/` 的 Python 虛擬環境內執行 `pip install -e '.[test]'` 和 `uvicorn app.main:app --reload`。唯讀示範 API 不需資料庫。另在 `frontend/` 執行 `npm ci` 和 `npm run dev`。
 
+## AWS 競賽環境
+
+主辦方提供全隊共用的 AWS 帳號（2026/12/1 21:00 至 12/4 21:00）。Bedrock 全隊合計每秒最多 1 個請求，所有呼叫都經過 [共用 Bedrock Gateway](backend/app/integrations/bedrock/README.md)。預設 `BEDROCK_MODE=mock`，不需要 AWS 憑證就能開發。要開 AWS 模式、做 smoke test 與檢查敏感資訊，見 [AWS_SETUP](docs/AWS_SETUP.md)；資料與資源限制見 [AWS_CONSTRAINTS](docs/AWS_CONSTRAINTS.md)；LLM 分工見 [AGENT_DESIGN](docs/AGENT_DESIGN.md)。同一時間只有一台機器開 AWS 模式。
+
 ## 開發入口
 1. 全員先讀 [產品範圍](docs/PRODUCT.md)、[架構](docs/ARCHITECTURE.md)、[共用資料規格](docs/DATA.md)、[API Contract](docs/API.md)。
 2. D 維護共用 app、DB migration 和 UI layout。A/B/C 可依 fixtures 與 contract 平行開發。

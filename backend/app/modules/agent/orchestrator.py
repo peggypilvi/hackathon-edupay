@@ -18,7 +18,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.modules.agent.models import AgentRun, Notification
-from app.modules.agent.reasoner import DeterministicReasoner, Reasoner, configured_reasoner, ordered_tools
+from app.modules.agent.reasoner import (
+    DeterministicReasoner, Reasoner, configured_reasoner, numbers_grounded, planned_tools,
+)
 from app.modules.agent.tools import TOOLS, ToolState, money_text
 from app.modules.funding.money import dec, fmt
 from app.modules.fx import service as fx_service
@@ -258,44 +260,56 @@ def _mark_document_event(session: Session, user_id: UUID, event: dict, *, succee
         session.rollback()
 
 
-def _select_tools(reasoner: Reasoner, event: dict) -> tuple[list[str], str]:
-    try:
-        return ordered_tools(reasoner.select_tools(event), event["type"]), reasoner.name
-    except Exception:  # noqa: BLE001 LLM 失敗退回 deterministic
-        fallback = DeterministicReasoner()
-        return ordered_tools(fallback.select_tools(event), event["type"]), f"{reasoner.name}→deterministic"
-
-
-def _execute(session: Session, user_id: UUID, event: dict, run: AgentRun, reasoner: Reasoner,
-             risk_profile: str, revision: int, extra: dict) -> dict:
-    tool_names, used_reasoner = _select_tools(reasoner, event)
-    state = ToolState(session=session, user_id=user_id, risk_profile=risk_profile)
-    tool_log = []
-    for name in tool_names:
-        TOOLS[name].run(state)
-        tool_log.append({"name": name, "owner": TOOLS[name].owner})
-    computed = state.computed
-    old_summary = fx_service.latest_summary(session, user_id)
-    new_summary = computed["summary"]
-    changes = diff_summaries(old_summary, new_summary)
-    if old_summary and event["type"] == "fx_changed":
-        before, after = _twd_estimate(old_summary), _twd_estimate(new_summary)
+def compute_changes(old: dict | None, new: dict, event_type: str) -> list[dict]:
+    """舊／新輸入摘要的差異；匯率事件另加「以目前報價估算的台幣」變化。"""
+    changes = diff_summaries(old, new)
+    if old and event_type == "fx_changed":
+        before, after = _twd_estimate(old), _twd_estimate(new)
         for currency in sorted(set(before) & set(after)):
             if before[currency] != after[currency]:
                 changes.append({"field": "fx_plan", "label": f"以目前報價估算換 {currency} 所需台幣",
                                 "old": money_text(fmt(before[currency].quantize(Decimal('1'))), "TWD"),
                                 "new": money_text(fmt(after[currency].quantize(Decimal('1'))), "TWD")})
+    return changes
 
-    facts = {"event_type": event["type"], "changes": changes,
+
+def _execute(session: Session, user_id: UUID, event: dict, run: AgentRun, reasoner: Reasoner,
+             risk_profile: str, revision: int, extra: dict) -> dict:
+    state = ToolState(session=session, user_id=user_id, risk_profile=risk_profile, event_type=event["type"])
+    outputs: dict[str, object] = {}
+    tool_log: list[dict] = []
+
+    def execute(name: str):
+        if name not in outputs:  # 同一個工具在一次執行中只跑一次
+            outputs[name] = TOOLS[name].run(state)
+            tool_log.append({"name": name, "owner": TOOLS[name].owner})
+        return outputs[name]
+
+    llm_failed = False
+    try:
+        loop = reasoner.run({**event, "details": extra}, execute)
+        used_reasoner = loop.reasoner + ("（模擬）" if loop.is_mock and "mock" not in loop.reasoner else "")
+    except Exception:  # noqa: BLE001 LLM／Gateway 失敗：退回規則式，不擋重規劃
+        loop, llm_failed = None, True
+        used_reasoner = f"{reasoner.name}→deterministic"
+    for name in planned_tools(event["type"]):  # 不論 LLM 選了什麼，必要工具一定執行
+        execute(name)
+
+    computed = state.computed
+    old_summary = fx_service.latest_summary(session, user_id)
+    changes = compute_changes(old_summary, computed["summary"], event["type"])
+    facts = {"event_type": event["type"], "changes": changes, "tool_outputs": outputs,
              "action": next_action(computed["plans"], computed["funding_check"]), **extra}
     explanation = None
-    if not isinstance(reasoner, DeterministicReasoner):
-        try:
-            explanation = reasoner.explain(facts)
-        except Exception:  # noqa: BLE001
-            explanation = None
-            used_reasoner = f"{reasoner.name}→deterministic"
-    explanation = explanation or _template_explanation(event, changes, extra)
+    if loop is not None and loop.explanation:
+        if numbers_grounded(loop.explanation, facts):
+            explanation = ("（模擬 AI 說明）" if loop.is_mock else "") + loop.explanation
+        else:
+            used_reasoner += "（說明含未經工具驗證的數字，已改用模板）"
+    if explanation is None:
+        explanation = _template_explanation(event, changes, extra)
+        if llm_failed:
+            explanation = "AI 說明暫時無法產生。" + explanation
 
     plan_rows = fx_service.save_plans(session, user_id, run.id, computed)
     first_run = old_summary is None
@@ -333,7 +347,7 @@ def _execute(session: Session, user_id: UUID, event: dict, run: AgentRun, reason
     }
     run.status = "completed"
     run.tool_names = [t["name"] for t in tool_log]
-    run.reasoner = used_reasoner
+    run.reasoner = used_reasoner[:40]
     run.result = result
     session.commit()
     return result

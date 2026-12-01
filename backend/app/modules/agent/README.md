@@ -7,7 +7,7 @@
 - 過期：`expected_revision` 必須等於 A 目前的款項版本，否則 409 `STALE_REVISION`。
 - 文件事件：從 A 的 outbox（`get_pending_document_events`）驗證，完成後 `mark_document_event_processed`；失敗標 failed 可重試。
 - 通知類型：事件本身（`document_confirmed`／`fx_changed`／`funding_changed`／`manual_refresh`），另外在新出現台幣缺口時發 `funding_gap`、報價低於參考價時發 `rate_trigger`。
-- 規劃器（`reasoner.py`）：預設 deterministic；`AGENT_REASONER=gemini|bedrock` 時 LLM 只選工具與寫說明，必要工具一定執行、未知工具忽略、說明含事實外數字就丟棄；LLM 失敗退回 deterministic。
+- 規劃器（`reasoner.py`）：共用 Bedrock Gateway 為 Mock 模式（預設）時用 deterministic；`BEDROCK_MODE=aws` 時透過 Gateway（purpose `C.agent`）跑 Converse tool calling，每個事件最多 3 輪、不平行。模型只選工具與寫說明；必要工具一定補跑、未知工具回 error、說明含工具結果以外的數字就改用模板；Gateway 失敗退回規則式並顯示「AI 說明暫時無法產生」。`AGENT_REASONER=deterministic` 可強制不用 LLM。
 
 | Method / path | 說明 |
 |---|---|

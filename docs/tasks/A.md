@@ -81,3 +81,10 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 - 2026-12-01 確認錄取通知的預估支出處理方式
   - 產品規則：只把文件明確列出付款期限的款項建立為待付款項；預算／簽證用途的估算、申請期限及尚待正式帳單確認的費用，不推測成已到期款項。
   - 以本機文字檢視確認測試文件有明確的訂金付款期限，但其他費用是估算，且文件說明正式費用稍後才會列於帳單；訂金會抵扣學費，避免重複計入。未將原始文件再次傳送給 Gemini，亦未記錄文件中的個人資訊。
+
+## AWS 競賽環境（2026-12-01 補充）
+
+- 真實 Bedrock 呼叫一律經過共用 Gateway：`get_gateway().runtime_client("A.document_extraction")` 可以直接取代 `BedrockDocumentExtractor` 的 client。注意 except 要改捕捉 `BedrockGatewayError`。用法見 [Gateway README](../../backend/app/integrations/bedrock/README.md)。
+- 平常用 Mock：`get_gateway().mock.register("A.document_extraction", ...)` 回傳合成 `ImportDraft`。
+- 待辦：選定支援 PDF／圖片的主要模型，用合成 PDF 經 Gateway 測試一次，記到 DECISIONS。決定 Gemini 是否保留為備援。
+- 只能送 repo 裡標明合成的文件。限制見 [AWS_CONSTRAINTS](../AWS_CONSTRAINTS.md)。

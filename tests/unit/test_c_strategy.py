@@ -6,8 +6,10 @@ from decimal import Decimal
 import pytest
 
 from app.modules.agent.orchestrator import changed_fields, diff_summaries, next_action
+from app.integrations.bedrock import GatewaySettings, build_gateway
 from app.modules.agent.reasoner import (
-    DeterministicReasoner, LLMReasoner, numbers_grounded, ordered_tools,
+    MAX_ROUNDS, DeterministicReasoner, GatewayReasoner, configured_reasoner, numbers_grounded,
+    planned_tools,
 )
 from app.modules.agent.tools import REQUIRED_TOOLS, TOOLS
 from app.modules.fx.rates import get_history, get_rates
@@ -169,34 +171,65 @@ def test_next_action_prioritises_warnings():
 
 # ------------------------------------------------------------------ LLM 防護
 
-class FakeLLM(LLMReasoner):
-    name = "fake"
-
-    def __init__(self, replies):
-        self.replies = list(replies)
-
-    def _complete(self, prompt: str) -> str:
-        return self.replies.pop(0)
-
-
-def test_llm_tool_selection_cannot_drop_required_or_invent_tools():
-    llm = FakeLLM(['{"tools": ["read_huanan_quote", "confirm_transaction", "rm_rf"]}'])
-    tools = ordered_tools(llm.select_tools({"type": "fx_changed"}), "fx_changed")
-    assert set(REQUIRED_TOOLS) <= set(tools) and "read_huanan_quote" in tools
-    assert "confirm_transaction" not in tools and set(tools) <= set(TOOLS)
-    assert not any("confirm" in name or "draft" in name for name in TOOLS)
+def _converse_reply(tool_names=None, text=""):
+    content = [{"toolUse": {"toolUseId": f"t{i}", "name": n, "input": {}}} for i, n in enumerate(tool_names or [])]
+    if not content:
+        content = [{"text": text}]
+    return {"output": {"message": {"role": "assistant", "content": content}},
+            "stopReason": "tool_use" if tool_names else "end_turn",
+            "usage": {"inputTokens": 0, "outputTokens": 0}}
 
 
-def test_llm_explanation_with_invented_numbers_is_dropped():
+def _scripted_gateway(replies):
+    """真正的共用 Gateway（mock 模式），依序回傳預先寫好的 Converse 回應。"""
+    gateway = build_gateway(GatewaySettings(request_interval_seconds=1.0))
+    queue = list(replies)
+    gateway.mock.register("C.agent", lambda payload: queue.pop(0))
+    return gateway
+
+
+def test_gateway_loop_runs_requested_tools_and_rejects_unknown(monkeypatch):
+    gateway = _scripted_gateway([
+        _converse_reply(["read_payment_obligations", "confirm_transaction"]),
+        _converse_reply(text="學費淨額降為 USD 14,330。"),
+    ])
+    calls = []
+    result = GatewayReasoner(gateway).run({"type": "document_confirmed"},
+                                          lambda name: calls.append(name) or {"ok": True})
+    assert calls == ["read_payment_obligations"]  # 交易類工具不存在，不會被執行
+    assert result.explanation == "學費淨額降為 USD 14,330。"
+    assert result.rounds == 2 and result.is_mock and result.reasoner == "gateway-mock"
+    second = gateway.mock.calls[1]["payload"]["messages"][-1]["content"]
+    assert second[1]["toolResult"]["status"] == "error"
+    assert second[0]["toolResult"]["content"][0]["json"] == {"ok": True}
+    assert gateway.mock.calls[0]["payload"]["inferenceConfig"]["maxTokens"] == 512
+
+
+def test_gateway_loop_stops_after_three_rounds():
+    gateway = _scripted_gateway([_converse_reply(["read_exchange_rates"])] * 5)
+    result = GatewayReasoner(gateway).run({"type": "fx_changed"}, lambda name: {"r": 1})
+    assert result.explanation is None and result.rounds == MAX_ROUNDS
+    assert len(gateway.mock.calls) == MAX_ROUNDS
+
+
+def test_no_transaction_tools_and_required_tools_always_planned():
+    assert not any("confirm" in n or "draft" in n or "transfer" in n for n in TOOLS)
+    for event_type in ("document_confirmed", "fx_changed", "funding_changed", "manual_refresh", "x"):
+        assert set(REQUIRED_TOOLS) <= set(planned_tools(event_type))
+    assert "read_huanan_quote" not in planned_tools("funding_changed")
+
+
+def test_explanation_with_invented_numbers_is_not_grounded():
     facts = {"changes": [{"old": "USD 16,330", "new": "USD 14,330"}]}
     assert numbers_grounded("學費由 USD 16,330 降為 USD 14,330。", facts)
     assert not numbers_grounded("下個月匯率會到 30.5，可省 5000 元。", facts)
-    good = FakeLLM(['```json\n{"explanation": "學費降為 USD 14,330。"}\n```'])
-    assert good.explain(facts) == "學費降為 USD 14,330。"
-    assert FakeLLM(['{"explanation": "保證省下 9999 元"}']).explain(facts) is None
 
 
-def test_deterministic_reasoner_selects_by_event_type():
-    reasoner = DeterministicReasoner()
-    assert "read_huanan_quote" in reasoner.select_tools({"type": "document_confirmed"})
-    assert "read_huanan_quote" not in reasoner.select_tools({"type": "funding_changed"})
+def test_mock_gateway_mode_uses_deterministic(monkeypatch):
+    from app.integrations.bedrock import reset_gateway
+    monkeypatch.delenv("BEDROCK_MODE", raising=False)
+    reset_gateway()
+    assert isinstance(configured_reasoner(), DeterministicReasoner)
+    calls = []
+    DeterministicReasoner().run({"type": "funding_changed"}, calls.append)
+    assert calls == planned_tools("funding_changed")
