@@ -1,0 +1,50 @@
+.huanan-quote {
+  display: grid;
+  gap: .8rem;
+  margin-top: 1.25rem;
+}
+
+.huanan-quote dl {
+  margin: 0;
+}
+
+.huanan-quote dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: .75rem;
+  padding: .65rem .85rem;
+}
+
+.huanan-quote dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.huanan-quote-totals {
+  background: #f4f7fb;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  font-weight: 700;
+}
+
+.huanan-quote-totals dd {
+  font-size: 1.125rem;
+}
+
+.huanan-quote-totals > div:first-child dd {
+  font-size: 1.35rem;
+}
+
+.huanan-quote-fees > div + div,
+.huanan-quote-totals > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.huanan-quote-meta {
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .9rem;
+}
