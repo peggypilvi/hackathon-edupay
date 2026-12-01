@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { money } from '../funding/api'
+import { DraftDemo } from './DraftDemo'
+import { QuoteDetails, type WireQuote } from './QuoteDetails'
 import { ensureSession, type ApiResponse, type DemoSession } from '../../shared/api'
 
 type Obligation = { id: string; name: string; currency: string; net_amount: string; status: string }
 type Quote = {
-  quote: { cost_twd: string | null; eligible: boolean; reason: string | null } | null
+  quote: WireQuote | null
   baseline_delta: string | null
   eligibility: boolean
   valid_until: string | null
@@ -97,13 +100,14 @@ export function HuananPage() {
         </label>
         {quoteError ? <div role="alert"><p>無法取得報價。</p><button onClick={retry}>重試</button></div> :
           !quote ? <p role="status">正在取得報價…</p> : <div aria-live="polite">
-            <p>{quote.quote?.cost_twd ? `預估總成本 TWD ${quote.quote.cost_twd}` :
-              quote.quote?.reason ?? '目前沒有適用的模擬華南報價。'}</p>
-            {quote.baseline_delta !== null && <p>相較未套優惠的最低成本方案：TWD {quote.baseline_delta}</p>}
+            {quote.quote?.eligible && quote.quote.cost_twd !== null ? <QuoteDetails quote={quote.quote} /> :
+              <p>{quote.quote?.reason ?? '目前沒有適用的模擬華南報價。'}</p>}
+            {quote.baseline_delta !== null && <p>與未套優惠的最低方案相比：{money(quote.baseline_delta, 'TWD')}</p>}
             {quote.quote && quote.valid_until && <p>有效期限 {new Date(quote.valid_until).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}（台灣時間）</p>}
             {quote.quote?.eligible && <p>{quote.eligibility ? '符合模擬報價資格' : '連結模擬華南帳戶後可取得使用資格'}</p>}
           </div>}
       </>}
     </section>
+    <DraftDemo />
   </div>
 }
