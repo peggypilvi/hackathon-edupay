@@ -35,3 +35,8 @@ H2 確認服務驗證：`PYTHONPATH=backend python3 -m unittest discover -s test
 H2 前端離線示範：`node --experimental-strip-types --test frontend/tests/huanan-draft-demo.test.mjs` 2 項通過。示範使用固定合成款項，僅保留頁面狀態。
 
 H1 報價明細驗證：於 frontend 執行 `node --test tests/huanan-quote-details.test.mjs`，驗證新增台幣、零費用與不可用報價。
+
+- [x] 建立共用 Bedrock Gateway、Mock／AWS adapter、單程序佇列及離線 smoke test。
+- [ ] 依 [AWS 維運入口](D_HUANAN_INTEGRATION.md) 確認競賽 Sandbox、模型、權限、額度和合成資料規則後，協調唯一的 AWS smoke test 時段。
+
+AWS Gateway 驗證：Mock smoke test、Docker 離線 pytest（82 通過）、`make test-mocks` 及 Compose 配置檢查通過。AWS adapter 使用 SDK 測試替身，未連線至 Sandbox。

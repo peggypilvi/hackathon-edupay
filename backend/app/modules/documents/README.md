@@ -26,13 +26,11 @@ and [pricing](https://ai.google.dev/gemini-api/docs/pricing).
 This is a temporary demo choice because Nova Lite's on-demand per-model
 tokens-per-minute quota was 0 in the AWS account, and the synthetic live test
 was throttled. The account's 150,000,000 Cross-Model Max Tokens Per Day limit
-does not itself provide Nova Lite on-demand throughput. The Bedrock adapter is
-retained for a possible return: set `DOCUMENT_EXTRACTION_PROVIDER=bedrock`,
-`BEDROCK_MODEL_ID`, `AWS_REGION` (or `AWS_DEFAULT_REGION`), and provide
-credentials through the AWS SDK credential chain. Docker Compose forwards AWS
-credential environment variables when supplied by the host. The earlier
-synthetic test returned `ThrottlingException: Too many tokens per day`; do not
-retry Bedrock until the model quota or AWS throttle reason is clarified.
+does not itself provide Nova Lite on-demand throughput. The Bedrock adapter now uses D's shared Gateway in mock mode when
+`DOCUMENT_EXTRACTION_PROVIDER=bedrock` and `BEDROCK_MODE=mock`. The generic upload
+route uses manual review in AWS mode because it cannot establish approved
+synthetic provenance. See [AWS setup](../../../../docs/AWS_SETUP.md) for the
+separately coordinated AWS text smoke test.
 
 A synthetic PDF live smoke test against Gemini succeeded and its response
 passed `ImportDraft` validation. One request temporarily returned `503

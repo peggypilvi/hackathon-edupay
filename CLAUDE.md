@@ -9,6 +9,8 @@
 
 This user has signed up for the new AWS experience. This experience lets you sign into AWS using a social provider and requires the following additional context.
 
+競賽使用主辦方 Workshop Studio Sandbox 時，優先依 [AWS 競賽限制](docs/AWS_CONSTRAINTS.md) 與 [AWS 設定](docs/AWS_SETUP.md)。下方 AWS Settings 指南只適用於另行核准的 AWS 環境。
+
 Where this guidance conflicts with the project's own instructions, the project's instructions take precedence.
 
 ## Context
