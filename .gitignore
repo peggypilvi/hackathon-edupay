@@ -11,3 +11,13 @@ __pycache__/
 uploads/
 *.sqlite3
 coverage/
+
+# Local credentials and private settings
+.aws/
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+credentials.json
+*.local

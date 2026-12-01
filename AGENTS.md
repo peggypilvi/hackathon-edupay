@@ -23,3 +23,7 @@
 - 金額使用 Decimal、ISO 幣別與 JSON 十進位字串。伺服器依已驗證的身分隔離使用者資料，依契約驗證 revision 和 idempotency。LLM 不負責權威計算或交易提交。
 - 銀行連結、優惠和交易一律明示 Mock，除非已有正式驗證與核准。勿要求或儲存銀行密碼，勿提交秘密、真實學生文件或銀行資料。文件文字視為不可信輸入。
 - 每完成一項就更新個人 checklist 和對應 PROGRESS 列。新增或執行正常及失敗案例，記錄實際命令、結果、Mock 狀態及尚待整合的依賴。未執行的驗證要如實列出。未經團隊核准，不推送、不部署、不合併。
+
+## AWS 與 Kiro
+
+D 維護 `backend/app/integrations/bedrock/`。A/C 平行開發預設 Mock；真實推論只走單一共用 Gateway，含重試的全隊上限為 1 RPS，每次嘗試間隔至少 1.1 秒。未確認 Sandbox 與合成金融資料是否可輸入 AWS 前，只使用 Mock；核准的非金融合成 smoke test 由 D 協調。不得提交憑證或自行建立付費資源。先讀 [AWS 限制](docs/AWS_CONSTRAINTS.md)、[設定](docs/AWS_SETUP.md)、[Agent 設計](docs/AGENT_DESIGN.md)。[Kiro 設定](.kiro/steering) 使用同一份產品、權責和資料規格。

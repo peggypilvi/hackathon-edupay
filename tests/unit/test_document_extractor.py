@@ -5,7 +5,6 @@ from uuid import uuid4
 import pytest
 from botocore.exceptions import ClientError
 
-from app.modules.documents import extractor as extractor_module
 from app.modules.documents.extractor import (
     BedrockDocumentExtractor,
     DocumentExtractionOutputError,
@@ -97,35 +96,58 @@ def test_bedrock_extractor_surfaces_provider_errors() -> None:
         asyncio.run(extractor.extract(content=b"synthetic", mime_type="image/png"))
 
 
-def test_configured_extractor_uses_bedrock_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[str, dict[str, object]]] = []
-
-    def create_client(service_name: str, **kwargs: object) -> FakeBedrockClient:
-        calls.append((service_name, kwargs))
-        return FakeBedrockClient("{}")
-
+def test_configured_bedrock_extractor_uses_mock_without_credentials(monkeypatch):
     monkeypatch.setenv("DOCUMENT_EXTRACTION_PROVIDER", "bedrock")
-    monkeypatch.setenv("BEDROCK_MODEL_ID", "test-model")
-    monkeypatch.setenv("AWS_REGION", "us-west-2")
-    monkeypatch.setattr(extractor_module.boto3, "client", create_client)
+    monkeypatch.setenv("BEDROCK_MODE", "mock")
     configured_document_extractor.cache_clear()
     try:
         extractor = configured_document_extractor()
+        assert extractor is not None
+        assert asyncio.run(extractor.extract(content=b"synthetic", mime_type="image/png")) == {}
     finally:
         configured_document_extractor.cache_clear()
 
-    assert extractor is not None
-    assert calls[0][0] == "bedrock-runtime"
-    assert calls[0][1]["region_name"] == "us-west-2"
 
-
-def test_configured_extractor_is_disabled_without_model_id(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_configured_bedrock_extractor_does_not_forward_uploads_to_aws(monkeypatch):
     monkeypatch.setenv("DOCUMENT_EXTRACTION_PROVIDER", "bedrock")
-    monkeypatch.delenv("BEDROCK_MODEL_ID", raising=False)
+    monkeypatch.setenv("BEDROCK_MODE", "aws")
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "approved-model")
     configured_document_extractor.cache_clear()
     try:
         assert configured_document_extractor() is None
     finally:
         configured_document_extractor.cache_clear()
+
+
+def test_aws_adapter_blocks_uploads_and_maps_throttling(monkeypatch):
+    import boto3
+    from app.integrations.bedrock.provider import AwsBedrockProvider
+    from app.integrations.bedrock.schemas import BedrockGatewayError, BedrockRequest, RetryableBedrockError
+
+    calls = []
+
+    class FakeSession:
+        def __init__(self, profile_name):
+            assert profile_name == "sandbox-test"
+
+        def client(self, service, *, region_name, config):
+            assert service == "bedrock-runtime"
+            assert region_name == "example-region"
+            assert config.retries["total_max_attempts"] == 1
+            return self
+
+        def converse(self, **kwargs):
+            calls.append(kwargs)
+            raise ClientError({"Error": {"Code": "ThrottlingException"}}, "Converse")
+
+    monkeypatch.setattr(boto3, "Session", FakeSession)
+    provider = AwsBedrockProvider(region="example-region", model_id="mock-model", profile="sandbox-test")
+    with pytest.raises(BedrockGatewayError, match="uploads are disabled"):
+        provider.invoke(BedrockRequest([{"content": [{"document": {}}]}], {}, synthetic=True))
+    assert not calls
+
+    with pytest.raises(RetryableBedrockError):
+        provider.invoke(BedrockRequest(
+            [{"role": "user", "content": [{"text": "Synthetic test"}]}], {}, synthetic=True,
+        ))
+    assert len(calls) == 1

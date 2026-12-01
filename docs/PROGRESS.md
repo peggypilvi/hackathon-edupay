@@ -19,3 +19,5 @@
 | H4 資金專區 | D | 待做（P1） | 待補 | 待定 | 接 B 資金配置 |
 
 離線介面的案例與驗證方式見 [contracts/README.md](../contracts/README.md)。各業務路徑的規格見 [API.md](API.md)，都使用 `/api/v1` 前綴。
+
+AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證。AWS adapter 等主辦方 Sandbox 資料及團隊測試時段；A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。
