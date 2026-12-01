@@ -52,6 +52,7 @@ def serialize_obligation(session: OrmSession, row: PaymentObligation) -> dict:
         "latest_send_date": _latest_send_date(row.due_date, row.allowed_methods).isoformat(),
         "allowed_methods": row.allowed_methods,
         "reference_no": row.reference_no,
+        "recipient_details": row.recipient_details or {},
         "source_document_ids": row.source_document_ids,
         "source_evidence": row.source_evidence,
         "status": row.status,
