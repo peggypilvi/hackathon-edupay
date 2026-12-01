@@ -20,4 +20,12 @@ coverage/
 *.pfx
 credentials
 credentials.json
+credentials.*
+*.credentials.json
+secrets.*
 *.local
+.kiro/settings/
+.vscode/settings.json
+.idea/
+# Personal AWS toolkit rules (not project rules)
+.kiro/steering/aws-starter-rules.md
