@@ -58,3 +58,10 @@ class AllocateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     selected_account_ids: list[str] | None = None
+
+
+class SelectOptionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    option_id: str = Field(min_length=1, max_length=200)
+    expected_revision: int

@@ -40,6 +40,42 @@
 - **驗證：** `tests/integration/test_session_wiring.py`（無 cookie 401、偽造 cookie 401、兩個瀏覽器互相隔離）；Docker 經 Vite proxy 實測 session → 模擬連結 → summary/obligations/cashflow 皆 200。
 - **審查結果：** 待 D（Annie）確認；在 `peggy` 分支。
 
+## 提案：B 資金版本、給 D 的餘額快照、付款比較納入華南優惠（待審查）
+
+- **資金版本：** 新表 `funding_revisions`（migration `0004_funding_revision`）。帳戶新增／修改／刪除、模擬連結、撤銷都在同一交易內 +1。帳戶與連結端點的 envelope `revision` 改為資金版本；計算端點（allocate、cashflow、options）的 `revision` 仍沿用 A 的款項版本，另在 data 附 `funding_revision`。
+- **給 D（H2）：** `funding.service.funding_snapshot(session, user_id)` 回傳 `{available_twd: Decimal, funding_revision: int}`。`available_twd` 只算有效授權的台幣存款，不含信用卡額度。建議 D 的草稿快照記錄 `funding_revision`，確認時版本不同即回 `STALE_REVISION`／`DRAFT_CHANGED`。
+- **付款比較：** `GET /obligations/{id}/options` 會向 D 取同一份 `mock_offers`（沿用 D 的時鐘與 USD 限制），顯示規則見下一節。D 的 `/huanan/quotes` 仍自行帶 offers，不受影響。建議 D 之後提供 `offers_for(obligation, now)`，B 就不必知道 USD 限制。
+- **驗證：** `tests/integration/test_funding_api.py` 新增版本遞增、快照（信用卡不計）、華南優惠排名與過期後消失；Docker PostgreSQL 升到 `0004_funding_revision`。
+- **審查結果：** 待 D 確認；`peggy` 分支。
+
+## B → D（Annie）：付款比較的華南方案顯示規則（待 D 確認）
+
+- **規則：** 華南不一定最便宜，排名一律只看台幣總成本。
+  - 已連結華南：華南方案與其他方案一起排名，不置頂；較貴就排在後面。
+  - 未連結華南：排名只含使用者「現在就能用」的方案，第 1 名一定是可用的最便宜方案。只有當華南比這個最便宜方案還便宜時，才額外顯示華南卡片「連結華南帳戶，這筆可再省 TWD X」，作為連結誘因；華南不比較便宜就不顯示。
+- **API：** `GET /obligations/{id}/options` 的 data 新增 `huanan_linked` 與 `partner_offer`。`partner_offer` 只在「未連結且華南較便宜」時有值：`{option, savings_twd, requires_link: true}`，`option` 沿用 B 付款方案欄位、`rank` 為 null；其他情況為 null。`savings_twd` = 可用最便宜方案成本 − 華南成本。
+- **與 H1 的關係：** 與 `/huanan/quotes` 的 `baseline_delta`（華南 − 未套優惠最低可行成本）語義一致，正負號相反；B 頁面與華南頁的數字可互相對照。
+- **示範資料建議（D）：** 目前模擬優惠是「同一個 fixture 匯率再減 0.03／USD＋手續費 5 折」，只要電匯可行，華南必定比一般電匯便宜；且示範款項只允許電匯，所以華南永遠最便宜。建議 Demo 至少加一個反例：
+  1. 華南改用自己的報價匯率（例如 ask 比一般銀行高），只有手續費省下的比匯差多時才勝出；或
+  2. 增加允許第三方支付或信用卡的款項，讓非華南方案成為最便宜。
+  這樣能展示「推薦最便宜的方式，不因合作銀行而偏袒」。
+- **驗證：** `tests/integration/test_funding_api.py`：未連結且華南較便宜 → 排名不含華南、`partner_offer.savings_twd` 正確；華南較貴 → 無 `partner_offer`；已連結且較貴 → 排在最後；優惠過期 → 消失。Docker 瀏覽器實測訪客畫面：第 1 名一般電匯 TWD 523,601，下方華南卡片「可再省 TWD 771」。
+- **審查結果：** 待 D 確認；`peggy` 分支。
+
+## 提案：B 選定付款方案（給 A 最晚匯出日、D 的 H2 草稿；待 A、D 審查）
+
+- **原因：** A 的 F2 要「依 B 選定付款方式的到帳日計算最晚匯出日」，D 的 `create_draft(option_id)` 要能在伺服器端取回同一個方案，但契約沒有「選定方案」的地方。
+- **新增端點：**
+  - `PUT /obligations/{id}/selected-option`，body `{option_id, expected_revision}`。B 先在伺服器重算方案，只接受目前 `eligible_options` 裡的 `option_id`；金額、到帳日一律以重算結果為準，不信任 client。款項 revision 不符回 409 `STALE_REVISION`；方案不可用（含未連結華南卻選華南）回 409 `OPTION_UNAVAILABLE`；別人的款項回 404。
+  - `DELETE /obligations/{id}/selected-option` 取消選擇。
+  - `GET /obligations/{id}/options` 的 data 多 `selection`（沒選過為 null）；若該方案已不在可行清單或成本改變，`selection.stale = true`，前端提示重新選擇。
+- **資料：** 新表 `payment_selections`（migration `0005_payment_selections`），主鍵 `(user_id, obligation_id)`，存 `option_id, method, provider, cost_twd, new_cash_twd, arrival_business_days, latest_send_date, offer_applied, option(完整快照), plan_revision, funding_revision`。DATA.md 原列的 `payment_options` 表沒有實作成每次計算都存；方案每次即時算，只存「使用者選定的那一個」。
+- **給 A（Tina）：** `funding.service.get_selection(session, user_id, obligation_id)` → 選定快照或 None。最晚匯出日可直接用 `latest_send_date`，或用 `arrival_business_days` 自己算；沒選時維持目前預設（電匯 5 天）。
+- **給 D（Annie）：** H2 建草稿時用 `get_selection` 取 `option_id`、`new_cash_twd`、`plan_revision`、`funding_revision` 組 `RemittanceSnapshot`，不用再信任前端傳來的金額；確認時配合 `lock_funding_snapshot` 比對 `funding_revision`。
+- **B 現金流：** `/cashflow` 預設依選定方式排月份（信用卡落在還款月）。
+- **驗證：** `tests/integration/test_funding_api.py`：選卡→快照正確、現金流移到次月、A/D service 取回、取消；revision 不符／ACH／未連結選華南皆 409；跨使用者 404；華南優惠過期後 `stale=true`。瀏覽器實測「選擇此方案」與提示列。
+- **審查結果：** 待 A、D 確認；`peggy` 分支（PR peggypilvi/hackathon-edupay#2）。
+
 ## 待確認
 - Confirm allowed AWS services, Bedrock model/region, competition rules and whether bank sandbox exists.
 - Confirm deployment target and runtime dependency upgrade strategy.
@@ -79,3 +115,10 @@
 - **原子性**：確認時依 D session 的使用者鎖定交易範圍。於同一資料庫交易內比對舊請求、確認草稿所有權、讀取最新快照、驗證餘額及期限並寫入結果。A/B/C 需確認變更偵測與鎖定策略，以免驗證後與寫入前的異動被漏掉。
 - **相容性與驗收**：不重寫既有 A/B/C 資料或 fixtures。以兩個並行確認請求驗證只產生一筆結果，測試不同瀏覽器、過期報價、過期版本、同鍵不同請求及交易失敗後重試。
 - **審查**：D 與 A/B/C 審查後再實作 migration、API 接線及 PostgreSQL 併發測試。前端的離線示範使用獨立合成款項。
+
+#### B 回覆：H2 草稿儲存提案的餘額版本與鎖定
+
+- **變更偵測：** 草稿快照請記錄 `funding_revision`。B 的帳戶新增／修改／刪除、模擬連結、撤銷都會在同一交易內把 `funding_revisions` 該使用者那列 +1；確認時版本不同即可回 `STALE_REVISION`／`DRAFT_CHANGED`。
+- **鎖定：** 確認交易內呼叫 `funding.service.lock_funding_snapshot(session, user_id)`，它以 `SELECT … FOR UPDATE` 鎖住同一列，回傳 `{available_twd, funding_revision}`。因為 B 的所有資金變更都會更新這一列，D commit 前 B 的變更會等待，驗證後到寫入前不會被插隊。已在 Docker PostgreSQL 實測：D 持鎖時 B 新增帳戶得到 `LockNotAvailable`（lock_timeout 1s），D commit 後 B 寫入成功、版本 +1。
+- **建立草稿時**用不鎖的 `funding_snapshot`；**確認時**用 `lock_funding_snapshot`，並和 D 自己的使用者鎖放在同一個交易。`available_twd` 只算有效授權的台幣存款、不含信用卡額度，對應 `draft_policy` 的 `available_twd`。
+- **B 這邊不需要新 migration**（`0004_funding_revision` 已建表）。測試：`tests/integration/test_funding_api.py::test_lock_funding_snapshot_creates_row_and_matches_snapshot`。

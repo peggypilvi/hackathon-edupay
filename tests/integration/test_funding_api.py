@@ -1,5 +1,6 @@
 """B F3 API：帳戶 CRUD、模擬連結、撤銷、使用者隔離（SQLite + 合成資料）。"""
 
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -171,3 +172,196 @@ def test_options_endpoint_and_isolation(planned):
     assert any(o["method"] == "ach" for o in data["ineligible_options"])
     current["user"] = users[1]
     assert client.get(f"/api/v1/obligations/{obligation_id}/options").status_code == 404
+
+
+# --- 資金版本與給 D 的快照 -----------------------------------------------------
+
+def test_funding_revision_bumps_on_every_change(api):
+    client, _, _ = api
+    assert client.get("/api/v1/accounts").json()["revision"] == 1
+    account = client.post("/api/v1/accounts", json={
+        "bank_code": "X", "currency": "TWD", "balance": "100"}).json()
+    assert account["revision"] == 2
+    client.patch(f"/api/v1/accounts/{account['data']['id']}", json={"balance": "200"})
+    conn = client.post("/api/v1/connections/mock",
+                       json={"bank_code": "MOCK_BANK_B", "consent": True}).json()["data"]["connection"]
+    client.delete(f"/api/v1/connections/{conn['id']}")
+    summary = client.get("/api/v1/funding/summary").json()
+    assert summary["revision"] == summary["data"]["funding_revision"] == 5
+
+
+def test_funding_snapshot_for_huanan(api):
+    from decimal import Decimal
+
+    from app.modules.funding.service import funding_snapshot
+    client, users, _ = api
+    client.post("/api/v1/accounts", json={"bank_code": "X", "currency": "TWD", "balance": "1000"})
+    client.post("/api/v1/connections/mock", json={"bank_code": "MOCK_BANK_B", "consent": True})
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    snap = funding_snapshot(session, users[0])
+    gen.close()
+    # 1000 手動＋180000 模擬存款；信用卡額度 150000 不算
+    assert snap == {"available_twd": Decimal("181000"), "funding_revision": 3}
+
+
+def _clock(monkeypatch, year, month, day):
+    from datetime import datetime
+
+    from app.modules.huanan import quotes
+
+    class DemoClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(year, month, day, tzinfo=tz)
+
+    monkeypatch.setattr(quotes, "datetime", DemoClock)
+    return quotes
+
+
+def test_unlinked_sees_huanan_only_as_extra_when_cheaper(planned, monkeypatch):
+    quotes = _clock(monkeypatch, 2026, 12, 1)
+    client, obligation_id, _, _ = planned
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert data["huanan_linked"] is False
+    # 排名只含目前能用的方案；第一名是一般電匯
+    assert not any(o["offer_applied"] for o in data["eligible_options"])
+    best = data["eligible_options"][0]
+    upsell = data["partner_offer"]
+    assert upsell["option"]["provider"] == quotes.OFFER["provider"]
+    assert upsell["option"]["rank"] is None and upsell["requires_link"] is True
+    assert Decimal(upsell["savings_twd"]) == Decimal(best["cost_twd"]) - Decimal(upsell["option"]["cost_twd"]) > 0
+
+
+def test_unlinked_no_upsell_when_huanan_not_cheapest(planned, monkeypatch):
+    quotes = _clock(monkeypatch, 2026, 12, 1)
+    # 華南匯率比一般銀行差（每 USD 多 0.5）：不是最便宜就不額外顯示
+    monkeypatch.setattr(quotes, "mock_offers", lambda now: [
+        {**quotes.OFFER, "fx_discount": "-0.5", "fee_discount": "0"}])
+    client, obligation_id, _, _ = planned
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert data["partner_offer"] is None
+    assert not any(o["offer_applied"] for o in data["eligible_options"])
+
+
+def test_linked_ranks_huanan_with_others(planned, monkeypatch):
+    quotes = _clock(monkeypatch, 2026, 12, 1)
+    monkeypatch.setattr(quotes, "mock_offers", lambda now: [
+        {**quotes.OFFER, "fx_discount": "-0.5", "fee_discount": "0"}])
+    client, obligation_id, _, _ = planned
+    from app.shared.models import User
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    for user in session.query(User).all():
+        user.customer_status = "huanan_linked"
+    session.commit()
+    gen.close()
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert data["huanan_linked"] is True and data["partner_offer"] is None
+    providers = [o["provider"] for o in data["eligible_options"]]
+    assert providers[-1] == quotes.OFFER["provider"]  # 較貴就排後面，不置頂
+
+
+def test_expired_offer_disappears(planned, monkeypatch):
+    _clock(monkeypatch, 2027, 2, 1)
+    client, obligation_id, _, _ = planned
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert data["partner_offer"] is None
+    assert not any(o["offer_applied"] for o in data["eligible_options"])
+
+
+def test_lock_funding_snapshot_creates_row_and_matches_snapshot(api):
+    from decimal import Decimal
+
+    from app.modules.funding.service import funding_snapshot, lock_funding_snapshot
+    client, users, _ = api
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    # 還沒有任何帳戶變動：建立版本列，版本為 1
+    assert lock_funding_snapshot(session, users[0]) == {"available_twd": Decimal("0"), "funding_revision": 1}
+    session.commit()
+    client.post("/api/v1/accounts", json={"bank_code": "X", "currency": "TWD", "balance": "500"})
+    session.expire_all()
+    locked = lock_funding_snapshot(session, users[0])
+    assert locked == funding_snapshot(session, users[0]) == {
+        "available_twd": Decimal("500"), "funding_revision": 2}
+    session.rollback()
+    gen.close()
+
+
+# --- 選定付款方案 ----------------------------------------------------------------
+
+def _options(client, obligation_id):
+    body = client.get(f"/api/v1/obligations/{obligation_id}/options").json()
+    return body["data"], body["revision"]
+
+
+def test_select_option_snapshot_and_cashflow_month(planned, monkeypatch):
+    from app.modules.funding.service import get_selection
+    _clock(monkeypatch, 2026, 12, 1)
+    client, obligation_id, users, _ = planned
+    client.post("/api/v1/accounts", json={"bank_code": "CARD", "type": "credit_card",
+                                          "currency": "TWD", "balance": "0",
+                                          "available_amount": "2000000"})
+    data, revision = _options(client, obligation_id)
+    assert data["selection"] is None
+    card = next(o for o in data["eligible_options"] if o["method"] == "card")
+
+    chosen = client.put(f"/api/v1/obligations/{obligation_id}/selected-option",
+                        json={"option_id": card["id"], "expected_revision": revision})
+    assert chosen.status_code == 200
+    sel = chosen.json()["data"]
+    assert sel["method"] == "card" and sel["cost_twd"] == card["cost_twd"]
+    assert sel["arrival_business_days"] == card["arrival_business_days"]
+
+    data, _ = _options(client, obligation_id)
+    assert data["selection"]["option_id"] == card["id"] and data["selection"]["stale"] is False
+
+    # 現金流：信用卡在還款月（截止月的下個月）付出
+    flow = client.get("/api/v1/cashflow?months=12").json()["data"]
+    months = {o.get("obligation_id"): m["month"] for m in flow["months"] for o in m["outflows"]}
+    assert months[obligation_id] == "2027-08"
+
+    # A／D 可用 service 取回同一份快照
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    assert get_selection(session, users[0], obligation_id)["option_id"] == card["id"]
+    gen.close()
+
+    assert client.delete(f"/api/v1/obligations/{obligation_id}/selected-option").status_code == 200
+    assert _options(client, obligation_id)[0]["selection"] is None
+
+
+def test_select_rejects_stale_revision_and_unavailable_option(planned, monkeypatch):
+    _clock(monkeypatch, 2026, 12, 1)
+    client, obligation_id, users, current = planned
+    data, revision = _options(client, obligation_id)
+    wire = data["eligible_options"][0]
+    path = f"/api/v1/obligations/{obligation_id}/selected-option"
+    assert client.put(path, json={"option_id": wire["id"], "expected_revision": revision + 1}).status_code == 409
+    ach = next(o for o in data["ineligible_options"] if o["method"] == "ach")
+    assert client.put(path, json={"option_id": ach["id"], "expected_revision": revision}).status_code == 409
+    # 未連結華南不能選華南方案
+    partner_id = data["partner_offer"]["option"]["id"]
+    rejected = client.put(path, json={"option_id": partner_id, "expected_revision": revision})
+    assert rejected.status_code == 409 and rejected.json()["error"]["code"] == "OPTION_UNAVAILABLE"
+    current["user"] = users[1]
+    assert client.put(path, json={"option_id": wire["id"], "expected_revision": revision}).status_code == 404
+
+
+def test_selection_marked_stale_when_option_disappears(planned, monkeypatch):
+    from app.shared.models import User
+    _clock(monkeypatch, 2026, 12, 1)
+    client, obligation_id, users, _ = planned
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    session.get(User, users[0]).customer_status = "huanan_linked"
+    session.commit()
+    gen.close()
+    data, revision = _options(client, obligation_id)
+    huanan = next(o for o in data["eligible_options"] if o["offer_applied"])
+    client.put(f"/api/v1/obligations/{obligation_id}/selected-option",
+               json={"option_id": huanan["id"], "expected_revision": revision})
+    _clock(monkeypatch, 2027, 2, 1)  # 優惠過期
+    data, _ = _options(client, obligation_id)
+    assert data["selection"]["stale"] is True

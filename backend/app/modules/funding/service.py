@@ -14,7 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.funding.allocation import summarize_funding
-from app.modules.funding.models import BankConnection, FinancialAccount
+from app.modules.funding.models import (
+    BankConnection, FinancialAccount, FundingRevision, PaymentSelection,
+)
 from app.modules.funding.money import fmt
 from app.modules.funding.schemas import AccountCreate, AccountUpdate
 
@@ -33,6 +35,52 @@ MOCK_BANKS: dict[str, list[dict]] = {
          "available_amount": "150000", "card_fee_rate": "0.015", "card_reward_rate": "0.01"},
     ],
 }
+
+
+def funding_revision(session: Session, user_id: UUID) -> int:
+    row = session.get(FundingRevision, user_id)
+    return row.revision if row else 1
+
+
+def _bump(session: Session, user_id: UUID) -> None:
+    """在同一個交易裡把資金版本 +1（呼叫端負責 commit）。"""
+    row = session.get(FundingRevision, user_id)
+    if row is None:
+        session.add(FundingRevision(user_id=user_id, revision=2))
+    else:
+        row.revision += 1
+
+
+def funding_snapshot(session: Session, user_id: UUID) -> dict:
+    """給 D（H2 草稿／確認）與 C：目前可用台幣與資金版本。
+
+    available_twd 只算有效授權的存款帳戶，不含信用卡額度；版本不同代表帳戶或連結已變動。
+    """
+    from app.modules.funding.allocation import usable_asset_accounts
+    from app.modules.funding.money import dec
+    accounts, connections = funding_inputs(session, user_id)
+    twd = sum((dec(a["available_amount"]) for a in usable_asset_accounts(accounts, connections)
+               if a["currency"] == "TWD"), Decimal("0"))
+    return {"available_twd": twd, "funding_revision": funding_revision(session, user_id)}
+
+
+def lock_funding_snapshot(session: Session, user_id: UUID) -> dict:
+    """給 D 的 H2 確認：在呼叫端的交易內鎖住此使用者的資金版本列，再回傳快照。
+
+    B 的所有帳戶／連結變更都會更新同一列（_bump），所以 D 交易 commit 前，B 的變更會等待；
+    D 驗證完到寫入確認之間，資金不會被改掉。呼叫端負責 commit／rollback。
+    PostgreSQL 用 SELECT ... FOR UPDATE；SQLite 測試環境會忽略鎖，但邏輯相同。
+    """
+    from sqlalchemy.exc import IntegrityError
+    row = session.get(FundingRevision, user_id, with_for_update=True)
+    if row is None:
+        try:
+            with session.begin_nested():
+                session.add(FundingRevision(user_id=user_id, revision=1))
+        except IntegrityError:
+            pass  # 同時有人建立了這一列，下面重新鎖定即可
+        session.get(FundingRevision, user_id, with_for_update=True, populate_existing=True)
+    return funding_snapshot(session, user_id)
 
 
 def _not_found(what: str) -> HTTPException:
@@ -100,6 +148,7 @@ def funding_summary(session: Session, user_id: UUID) -> dict:
     summary["accounts"] = accounts
     summary["connections"] = connections
     summary["excluded_account_ids"] = [a["id"] for a in accounts if a["status"] != "active"]
+    summary["funding_revision"] = funding_revision(session, user_id)
     return summary
 
 
@@ -114,6 +163,7 @@ def create_account(session: Session, user_id: UUID, payload: AccountCreate) -> d
     row = FinancialAccount(id=uuid4(), user_id=user_id, source="manual",
                            as_of=datetime.now(timezone.utc), **payload.model_dump())
     session.add(row)
+    _bump(session, user_id)
     session.commit()
     return serialize_account(row)
 
@@ -127,6 +177,7 @@ def update_account(session: Session, user_id: UUID, account_id: UUID,
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(row, key, value)
     row.as_of = datetime.now(timezone.utc)
+    _bump(session, user_id)
     session.commit()
     return serialize_account(row)
 
@@ -137,6 +188,7 @@ def delete_account(session: Session, user_id: UUID, account_id: UUID) -> None:
         raise HTTPException(409, {"code": "READ_ONLY_ACCOUNT",
                                   "message": "Revoke the connection to remove linked accounts."})
     session.delete(row)
+    _bump(session, user_id)
     session.commit()
 
 
@@ -173,6 +225,7 @@ def connect_mock_bank(session: Session, user_id: UUID, bank_code: str, consent: 
         row.card_fee_rate = Decimal(spec["card_fee_rate"]) if "card_fee_rate" in spec else None
         row.card_reward_rate = Decimal(spec["card_reward_rate"]) if "card_reward_rate" in spec else None
         row.as_of = now
+    _bump(session, user_id)
     session.commit()
     accounts = session.scalars(select(FinancialAccount).where(
         FinancialAccount.connection_id == connection.id).order_by(FinancialAccount.external_id)).all()
@@ -185,6 +238,7 @@ def revoke_connection(session: Session, user_id: UUID, connection_id: UUID) -> d
     if row is None or row.user_id != user_id:
         raise _not_found("Connection")
     row.status = "revoked"  # 帳戶保留紀錄，但之後不算可用資金
+    _bump(session, user_id)
     session.commit()
     return serialize_connection(row)
 
@@ -234,6 +288,7 @@ def allocate(session: Session, user_id: UUID, selected_account_ids=None) -> dict
     data = result.to_dict()
     data["net_amounts"] = {k: fmt(v) for k, v in result.net_amounts.items()}
     data["revision"] = inputs["revision"]
+    data["funding_revision"] = funding_revision(session, user_id)
     return data
 
 
@@ -241,19 +296,141 @@ def cashflow(session: Session, user_id: UUID, chosen_methods: dict | None = None
              months: int = 12) -> dict:
     from app.modules.funding.cashflow import calculate_cashflow
     inputs, result = allocation_for(session, user_id)
-    snapshot = {**inputs, "allocation": result, "chosen_methods": chosen_methods or {},
+    if chosen_methods is None:  # 預設用使用者在付款比較選定的方式（信用卡會落在還款月）
+        chosen_methods = {oid: sel["method"] for oid, sel in get_selections(session, user_id).items()}
+    snapshot = {**inputs, "allocation": result, "chosen_methods": chosen_methods,
                 "wire_business_days": inputs["rules"].get("wire_business_days", 5),
                 "today": _today()}
-    return calculate_cashflow(snapshot, months=months).to_dict()
+    return calculate_cashflow(snapshot, months=months).to_dict() | {
+        "funding_revision": funding_revision(session, user_id)}
 
 
-def options(session: Session, user_id: UUID, obligation_id: str, offers=None) -> dict:
+def _partner_offers(session: Session, user_id: UUID, obligation: dict) -> tuple[list[dict], bool]:
+    """D 的華南模擬優惠（與 /huanan/quotes 同一來源），及使用者是否已連結華南。
+
+    優惠只作為比較項目、照成本排名，不置頂；未連結者也看得到，但標示需連結才能使用。
+    """
+    from app.modules.huanan import quotes  # 用 D 模組的時鐘與優惠規則，避免兩邊不一致
+    from app.shared.models import User
+    user = session.get(User, user_id)
+    linked = bool(user and user.customer_status == "huanan_linked")
+    offers = quotes.mock_offers(quotes.datetime.now(quotes.TAIPEI)) \
+        if obligation["currency"] == "USD" else []
+    return offers, linked
+
+
+def options(session: Session, user_id: UUID, obligation_id: str, offers=None, *,
+            partner_offers: bool = False) -> dict:
+    """offers 由呼叫端（D 的 quote）帶入；partner_offers=True 時改由 B 自己向 D 取華南優惠。
+
+    partner_offers 的顯示規則（DECISIONS「付款比較的華南方案顯示規則」）：
+    - 已連結華南：華南方案和其他方案一起依成本排名。
+    - 未連結：排名只含目前能用的方案；華南比其中最便宜的還便宜時，另放在 partner_offer 當作誘因。
+    """
+    from app.modules.funding.money import dec
     from app.modules.optimizer import compare_options
     inputs, result = allocation_for(session, user_id)
     obligation = next((o for o in inputs["obligations"] if o["id"] == obligation_id), None)
     if obligation is None:
         raise _not_found("Obligation")
-    return compare_options(obligation, inputs["accounts"], inputs["rates"], offers,
-                           allocation=result, connections=inputs["connections"],
-                           rules=inputs["rules"], today=_today(),
-                           revision=inputs["revision"]).to_dict() | {"revision": inputs["revision"]}
+
+    def compare(with_offers):
+        return compare_options(obligation, inputs["accounts"], inputs["rates"], with_offers,
+                               allocation=result, connections=inputs["connections"],
+                               rules=inputs["rules"], today=_today(),
+                               revision=inputs["revision"]).to_dict()
+
+    meta = {"revision": inputs["revision"], "funding_revision": funding_revision(session, user_id)}
+    if not partner_offers or offers is not None:
+        return compare(offers) | meta
+
+    offers, linked = _partner_offers(session, user_id, obligation)
+    meta["huanan_linked"] = linked
+    meta["selection"] = get_selection(session, user_id, obligation_id)
+    if linked or not offers:
+        return _mark_stale(compare(offers or None) | meta | {"partner_offer": None})
+
+    usable = compare(None)
+    with_partner = compare(offers)
+    partner = next((o for o in with_partner["eligible_options"] if o["offer_applied"]), None)
+    best = usable["eligible_options"][0] if usable["eligible_options"] else None
+    upsell = None
+    if partner and (best is None or dec(partner["cost_twd"]) < dec(best["cost_twd"])):
+        partner = {**partner, "rank": None, "delta_vs_best_twd": None}
+        savings = dec(best["cost_twd"]) - dec(partner["cost_twd"]) if best else None
+        upsell = {"option": partner, "savings_twd": fmt(savings) if savings is not None else None,
+                  "requires_link": True}
+    return _mark_stale(usable | meta | {"partner_offer": upsell})
+
+
+def _mark_stale(data: dict) -> dict:
+    """已選方案若不在目前可行清單（費率、資金或資格變了），標示需重新選擇。"""
+    selection = data.get("selection")
+    if selection is not None:
+        current = {o["id"]: o for o in data["eligible_options"]}
+        option = current.get(selection["option_id"])
+        selection["stale"] = option is None or option["cost_twd"] != selection["cost_twd"]
+    return data
+
+
+# --- 選定付款方案（給 A 的最晚匯出日、D 的 H2 草稿、B 的現金流） --------------
+
+def serialize_selection(row: PaymentSelection) -> dict:
+    return {"obligation_id": str(row.obligation_id), "option_id": row.option_id,
+            "method": row.method, "provider": row.provider,
+            "cost_twd": fmt(row.cost_twd), "new_cash_twd": fmt(row.new_cash_twd),
+            "arrival_business_days": row.arrival_business_days,
+            "latest_send_date": row.latest_send_date, "offer_applied": row.offer_applied,
+            "option": row.option, "plan_revision": row.plan_revision,
+            "funding_revision": row.funding_revision,
+            "selected_at": row.selected_at.isoformat() if row.selected_at else None}
+
+
+def get_selections(session: Session, user_id: UUID) -> dict[str, dict]:
+    rows = session.scalars(select(PaymentSelection).where(PaymentSelection.user_id == user_id)).all()
+    return {str(r.obligation_id): serialize_selection(r) for r in rows}
+
+
+def get_selection(session: Session, user_id: UUID, obligation_id) -> dict | None:
+    """A／D 用：取得某筆款項選定的方案；沒選過回 None。"""
+    row = session.get(PaymentSelection, (user_id, UUID(str(obligation_id))))
+    return serialize_selection(row) if row else None
+
+
+def select_option(session: Session, user_id: UUID, obligation_id: str, option_id: str,
+                  expected_revision: int) -> dict:
+    """伺服器重算方案後才存：client 只能指定 option_id，金額與到帳日一律以重算結果為準。"""
+    data = options(session, user_id, obligation_id, partner_offers=True)
+    if data["revision"] != expected_revision:
+        raise HTTPException(409, {"code": "STALE_REVISION",
+                                  "message": "款項已更新，請重新整理付款方案後再選擇。"})
+    option = next((o for o in data["eligible_options"] if o["id"] == option_id), None)
+    if option is None:
+        raise HTTPException(409, {"code": "OPTION_UNAVAILABLE",
+                                  "message": "這個方案目前不可用，請重新整理後再選擇。"})
+    key = (user_id, UUID(obligation_id))
+    row = session.get(PaymentSelection, key)
+    if row is None:
+        row = PaymentSelection(user_id=user_id, obligation_id=key[1])
+        session.add(row)
+    row.option_id = option["id"]
+    row.method = option["method"]
+    row.provider = option["provider"]
+    row.cost_twd = Decimal(option["cost_twd"])
+    row.new_cash_twd = Decimal(option["new_cash_twd"])
+    row.arrival_business_days = int(option["arrival_business_days"])
+    row.latest_send_date = option["latest_send_date"]
+    row.offer_applied = bool(option["offer_applied"])
+    row.option = option
+    row.plan_revision = data["revision"]
+    row.funding_revision = data["funding_revision"]
+    row.selected_at = datetime.now(timezone.utc)
+    session.commit()
+    return serialize_selection(row)
+
+
+def clear_selection(session: Session, user_id: UUID, obligation_id: str) -> None:
+    row = session.get(PaymentSelection, (user_id, UUID(obligation_id)))
+    if row is not None:
+        session.delete(row)
+        session.commit()

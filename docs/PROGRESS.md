@@ -7,9 +7,9 @@
 | 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI 已接 session；A/B 已透過 `attach_session_user` 接上 session |
 | F1 文件匯入與確認 | A | 可獨立驗證 | Gemini `gemini-3.1-flash-lite` 合成 PDF live test 通過並驗證 `ImportDraft`；AWS Nova Lite on-demand TPM 為 0 | import/confirm API 已實作；D demo session 已接入 | C 事件消費、C/D 端到端整合與正式文件驗收 |
 | F2 繳款總覽 | A | 開發中 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；D demo session 已接入 | 依 B 選定付款方式到帳日計算最晚匯出日；整合驗收 |
-| F3 跨行資金 | B | P0 可驗收：API＋「資金與現金流」頁（帳戶、手動新增／刪除、模擬連結／撤銷、可用資金） | 合成 Mock 銀行 A/B | `/accounts`、`/connections`、`/funding/summary` 可用 | revision 與 A 協調；帳戶變更通知 C |
+| F3 跨行資金 | B | P0 可驗收：API＋「資金與現金流」頁；資金版本 `funding_revision`、給 D 的 `funding_snapshot` | 合成 Mock 銀行 A/B | `/accounts`、`/connections`、`/funding/summary` 可用 | D H2 接 `funding_snapshot`；帳戶變更通知 C |
 | F4 現金流與缺口 | B | P0 可驗收：外幣分配／待換金額、12 個月現金流表（缺口、預期收入情境）已上畫面 | 匯率暫用 fixture | `/funding/allocate`、`/cashflow` 可用 | C 匯率區間與換匯步驟 |
-| F5 付款比較 | B | P0 可驗收：「付款方案」頁排名、費用明細、不可行原因 | 費率與匯率為模擬值 | `/obligations/{id}/options` 可用 | C 匯率、D 優惠（`offers`）；正式費率表 |
+| F5 付款比較 | B | P0 可驗收：「付款方案」頁排名、費用明細、不可行原因、華南誘因卡片；可選定方案（`payment_selections`） | 費率與匯率為模擬值 | `/obligations/{id}/options`、`PUT/DELETE /obligations/{id}/selected-option` 可用 | A 用 `get_selection` 算最晚匯出日；D H2 用選定快照；C 匯率；正式費率表 |
 | F6 換匯策略 | C | 頁面骨架 | Dashboard 匯率與離線計畫 | 契約 | 使用 B 缺口與期限 |
 | F7 重規劃與通知 | C | 頁面骨架 | 離線重規劃及過期版本案例 | 契約 | A/B/D 事件與服務 |
 | F8 付款追蹤 | A | 開發中 | 合成款項 | 手動狀態 API 已實作、revision 檢查；D demo session 已接入 | 狀態整合驗收；匯出不代表收款 |
