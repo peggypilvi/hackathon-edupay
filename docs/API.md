@@ -26,16 +26,22 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 | A | GET /obligations | — | obligations[] 含 net_amount/latest_send_date |
 | A | GET /incomes | — | incomes[] |
 | A | PATCH /obligations/{id}/status | status, expected_revision | obligation |
-| B | GET /accounts | — | accounts[] |
-| B | POST /accounts | bank_code,type,currency,balance,available_amount | account |
-| B | PATCH /accounts/{id} | editable fields | account |
-| B | DELETE /accounts/{id} | — | removed |
-| B | POST /connections/mock | bank_code,consent | connection,accounts[] |
-| B | DELETE /connections/{id} | — | revoked |
-| B | GET /funding/summary | — | balances_by_currency,credit_limits |
-| B | POST /funding/allocate | obligations[],accounts[],revision | allocations[],gaps[] |
-| B | GET /cashflow | — | months[], gaps[] |
-| B | GET /obligations/{id}/options | — | eligible_options[],ineligible_options[] |
+| B | GET /accounts | — | accounts[]（含 status：active/revoked/expired） |
+| B | POST /accounts | bank_code,type,currency,balance,available_amount（金額字串，拒絕 number） | account＋plan_update |
+| B | PATCH /accounts/{id} | editable fields（僅手動帳戶，連結帳戶 409） | account＋plan_update |
+| B | DELETE /accounts/{id} | —（僅手動帳戶） | id,removed,plan_update |
+| B | GET /connections | — | connections[] |
+| B | POST /connections/mock | bank_code,consent | connection,accounts[],plan_update |
+| B | DELETE /connections/{id} | — | connection（revoked）＋plan_update |
+| B | GET /funding/summary | — | balances_by_currency,credit_limits,accounts[],connections[],excluded_account_ids,funding_revision |
+| B | POST /funding/allocate | selected_account_ids?（款項與帳戶由伺服器讀，不收 client 款項） | allocations[],gaps[],net_amounts,revision,funding_revision |
+| B | GET /cashflow | months? | months[],gaps[],feasible,beyond_window[],unscheduled_incomes[],assumptions[],fx_plan,rates[],funding_revision |
+| B | GET /obligations/{id}/options | — | eligible_options[],ineligible_options[],huanan_linked,partner_offer,selection,funding_revision |
+| B | PUT /obligations/{id}/selected-option | option_id,expected_revision | selection |
+| B | DELETE /obligations/{id}/selected-option | — | obligation_id,removed |
+
+B 帳戶／連結寫入回應的 `plan_update`：`updated`（已送 `funding_changed` 給 C 並重規劃）／`failed`（帳戶已儲存，計畫待更新）／`skipped`（尚無待付款項）。`/cashflow` 的 `fx_plan` 標示是否採用 C 已儲存的換匯步驟及是否過期；`rates` 為實際使用的報價（C `get_rates`）。細節見 `backend/app/modules/funding/README.md`。
+
 | C | GET /fx/rates | currency | rates[] |
 | C | GET /fx/plans | — | plans[] |
 | C | POST /agent/replan | event_id,type,expected_revision | run_id,status,changed_fields,plans[],notifications[] |
