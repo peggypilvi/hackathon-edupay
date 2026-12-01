@@ -1,0 +1,119 @@
+.huanan-draft-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .35rem 1rem;
+}
+
+.huanan-draft-heading h2 { margin: 0; }
+
+.huanan-draft-heading span {
+  border-radius: .4rem;
+  background: #f4f7fb;
+  color: var(--muted);
+  padding: .2rem .55rem;
+  font-size: .85rem;
+}
+
+.huanan-draft-note {
+  color: var(--muted);
+  margin: .55rem 0 1.1rem;
+}
+
+.huanan-draft-setup {
+  display: grid;
+  gap: .55rem;
+}
+
+.huanan-draft-setup select {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  padding: .65rem;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+
+.huanan-draft-setup button { justify-self: start; }
+
+.huanan-draft-details {
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  margin: 0 0 1rem;
+}
+
+.huanan-draft-details > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  align-items: baseline;
+  gap: .6rem;
+  padding: .65rem .8rem;
+}
+
+.huanan-draft-details > div + div { border-top: 1px solid var(--line); }
+
+.huanan-draft-details dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.huanan-draft-amount {
+  background: #f4f7fb;
+  border-radius: .65rem .65rem 0 0;
+  font-weight: 700;
+}
+
+.huanan-draft-amount dd { font-size: 1.35rem; }
+
+.huanan-draft-review {
+  display: grid;
+  gap: .6rem;
+  min-width: 0;
+  border: 0;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.huanan-draft-review legend {
+  margin-bottom: .5rem;
+  font-weight: 700;
+}
+
+.huanan-draft-review label {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  padding: .55rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+}
+
+.huanan-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+
+.huanan-draft button:disabled { opacity: .55; cursor: not-allowed; }
+
+.huanan-draft .huanan-draft-secondary {
+  background: white;
+  color: inherit;
+  border: 1px solid var(--line);
+}
+
+.huanan-draft-result {
+  background: #eff8f2;
+  color: #17613a;
+  border-radius: .5rem;
+  padding: .65rem .8rem;
+}
+
+.huanan-draft-result.is-stale {
+  background: #fff3e7;
+  color: #843b13;
+}

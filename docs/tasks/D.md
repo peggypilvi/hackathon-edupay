@@ -13,6 +13,7 @@ huanan 模組、users/bank_offers/transactions；共用 UI/DB/registry、部署�
 - [x] 建立前後端、Compose、`users` migration、共用 UI 和唯讀示範 API。
 - [x] 接上伺服器端模擬 session、華南連結及使用者隔離測試。
 - [x] H1 提供結構化模擬優惠，使用 B 成本引擎驗證資格、期限及非最低成本報價。
+- [x] H1 報價頁顯示費用、已有美元、新增台幣需求及最晚匯出日。
 - [x] H2 草稿與確認前置驗證，涵蓋過期報價、版本不符、收款資訊缺漏、未確認或餘額不足。
 - [x] H2 確認服務使用儲存測試替身，驗證同鍵重送、鍵衝突及同草稿防重複確認。
 - [x] H2 華南頁面離線草稿預覽、兩次人工核對及版本失效示範。
@@ -32,3 +33,5 @@ H2 前置驗證：`PYTHONPATH=backend python3 -m unittest discover -s tests/unit
 H2 確認服務驗證：`PYTHONPATH=backend python3 -m unittest discover -s tests/unit -p 'test_huanan*.py'` 共 7 項通過，`make test-mocks` 共 3 項通過。資料庫 adapter、併發測試及 H2 API 尚待接線。
 
 H2 前端離線示範：`node --experimental-strip-types --test frontend/tests/huanan-draft-demo.test.mjs` 2 項通過。示範使用固定合成款項，僅保留頁面狀態。
+
+H1 報價明細驗證：於 frontend 執行 `node --test tests/huanan-quote-details.test.mjs`，驗證新增台幣、零費用與不可用報價。
