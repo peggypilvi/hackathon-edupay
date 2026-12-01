@@ -1,0 +1,34 @@
+.a-panel {
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+  background: #fff;
+  border: 1px solid #dfe5ed;
+  border-radius: .9rem;
+}
+.a-panel h2 { margin: 0 0 .4rem; }
+.a-panel h3 { margin: 1.25rem 0 .5rem; }
+.a-muted { color: #506079; line-height: 1.55; }
+.a-form { display: grid; gap: .9rem; margin-top: 1rem; }
+.a-form label, .a-review label { display: grid; gap: .35rem; font-size: .92rem; }
+.a-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; }
+.a-panel input:not([type="file"]):not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  padding: .6rem;
+  border: 1px solid #cbd4e0;
+  border-radius: .4rem;
+  font: inherit;
+}
+.a-review { display: grid; gap: .8rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid #dfe5ed; }
+.a-review h3 { margin: 0; }
+.a-review fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; border: 1px solid #dfe5ed; border-radius: .5rem; }
+.a-review legend { font-weight: 700; }
+.a-review fieldset p { grid-column: 1 / -1; margin: 0; }
+.a-check { display: flex !important; align-items: center; }
+.a-excluded { display: grid; gap: .45rem; padding: .8rem; background: #f7f8fb; border-radius: .45rem; }
+.a-excluded p { margin: 0; }
+.a-error { color: #9a1f32; }
+.a-success { color: #17613c; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .a-panel { padding: 1rem; }
+}

@@ -4,18 +4,20 @@
 
 | 功能 | Owner | 實作狀態 | Mock 狀態 | API 完成度 | 待整合 |
 |---|---|---|---|---|---|
-| 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status` 可用 | Session、模組 router |
-| F1 文件匯入與確認 | A | 待做 | 離線抽取與確認案例 | 契約 | 上傳、人工確認、事件給 C |
-| F2 繳款總覽 | A | 頁面骨架 | Dashboard 與離線款項 | 義務 API 為契約 | 接 A 淨額及 B 到帳日 |
-| F3 跨行資金 | B | 頁面骨架 | Dashboard 與離線帳戶 | 契約 | 授權、撤銷及 session |
-| F4 現金流與缺口 | B | 待做 | 離線資金分配案例 | 契約 | 接 A 收支及 C 換匯步驟 |
-| F5 付款比較 | B | 頁面骨架 | 離線方案案例 | 契約 | 接 C 匯率及 D 優惠 |
+| 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI 已接 session；A/B 已透過 `attach_session_user` 接上 session |
+| F1 文件匯入與確認 | A | 可獨立驗證 | Gemini `gemini-3.1-flash-lite` 合成 PDF live test 通過並驗證 `ImportDraft`；AWS Nova Lite on-demand TPM 為 0 | import/confirm API 已實作；D demo session 已接入 | C 事件消費、C/D 端到端整合與正式文件驗收 |
+| F2 繳款總覽 | A | 開發中 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；D demo session 已接入 | 依 B 選定付款方式到帳日計算最晚匯出日；整合驗收 |
+| F3 跨行資金 | B | P0 可驗收：API＋「資金與現金流」頁；資金版本 `funding_revision`、給 D 的 `funding_snapshot` | 合成 Mock 銀行 A/B | `/accounts`、`/connections`、`/funding/summary` 可用 | D H2 接 `funding_snapshot`；帳戶變更通知 C |
+| F4 現金流與缺口 | B | P0 可驗收：外幣分配／待換金額、12 個月現金流表（缺口、預期收入情境）已上畫面 | 匯率暫用 fixture | `/funding/allocate`、`/cashflow` 可用 | C 匯率區間與換匯步驟 |
+| F5 付款比較 | B | P0 可驗收：「付款方案」頁排名、費用明細、不可行原因、華南誘因卡片；可選定方案（`payment_selections`） | 費率與匯率為模擬值 | `/obligations/{id}/options`、`PUT/DELETE /obligations/{id}/selected-option` 可用 | A 用 `get_selection` 算最晚匯出日；D H2 用選定快照；C 匯率；正式費率表 |
 | F6 換匯策略 | C | 頁面骨架 | Dashboard 匯率與離線計畫 | 契約 | 使用 B 缺口與期限 |
 | F7 重規劃與通知 | C | 頁面骨架 | 離線重規劃及過期版本案例 | 契約 | A/B/D 事件與服務 |
-| F8 付款追蹤 | A | 待做 | 離線款項供測試 | 契約 | 手動更新；D 匯出狀態不可直接標收到 |
-| H1 華南報價 | D | 頁面骨架 | 離線報價案例 | 契約 | 使用 B 成本引擎 |
-| H2 模擬換匯／匯款 | D | 待做 | 離線草稿及拒絕案例 | 契約 | 接 A/B/C 資料、人工確認與防重送 |
+| F8 付款追蹤 | A | 開發中 | 合成款項 | 手動狀態 API 已實作、revision 檢查；D demo session 已接入 | 狀態整合驗收；匯出不代表收款 |
+| H1 華南報價 | D | 可獨立驗證 | USD 模擬優惠、資格與費用明細 | `/huanan/quotes/{obligation_id}` | 已用 B 成本引擎；H2 草稿與比較頁優惠串接待整合 |
+| H2 模擬換匯／匯款 | D | 開發中：草稿驗證、確認服務、離線確認畫面 | 合成案例及記憶體測試替身 | 契約 | 審查儲存提案、接 A/B/C 快照、資料庫併發與 API 及 UI 接線 |
 | H3 交易同步 | D | 待做（P1） | 待補 | 契約 | 對照 A 款項與 D 模擬交易 |
 | H4 資金專區 | D | 待做（P1） | 待補 | 待定 | 接 B 資金配置 |
 
 離線介面的案例與驗證方式見 [contracts/README.md](../contracts/README.md)。各業務路徑的規格見 [API.md](API.md)，都使用 `/api/v1` 前綴。
+
+AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證。AWS adapter 已以非金融合成文字在 Sandbox 實測 1 次成功（us-west-2，Claude Haiku 4.5；見 AWS_SETUP），Region／主要模型與合成金融資料規則待確認；A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。

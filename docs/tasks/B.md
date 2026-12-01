@@ -11,10 +11,49 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
 
 ## 開發 Checklist
 
-- [ ] F3 完成帳戶 CRUD 及單一模擬連結／撤銷，驗證信用卡額度與存款分開。
-- [ ] F4 完成資金分配服務，向 C 提供各款項的幣別、已分配資金及缺口，沿用同一 revision；付款方案附最晚匯出日。
-- [ ] F4 完成 12 個月現金流，驗證分批換匯與未確認收入對缺口的影響。
-- [ ] F5 完成付款方案比較，驗證費用、回饋、到帳日、ACH 不可用及華南非最低成本的情境。
-- [ ] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。
+- [x] F3 完成帳戶 CRUD 及單一模擬連結／撤銷，驗證信用卡額度與存款分開。
+- [ ] F4 完成資金分配服務，向 C 提供各款項的幣別、已分配資金及缺口，沿用同一 revision；付款方案附最晚匯出日。（服務與 API 完成；B 有自己的 `funding_revision`，計算端點同時回 A 的 revision）
+- [x] F4 完成 12 個月現金流，驗證分批換匯與未確認收入對缺口的影響。
+- [x] F5 完成付款方案比較，驗證費用、回饋、到帳日、ACH 不可用及華南非最低成本的情境（費率為模擬值）。
+- [ ] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。（A、D 優惠已串接；C 待做）
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、C `rates`、D `quote` 模擬輸入，再用 B `allocation`、`options`、`option_missing` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的 F3–F5。
+
+## 進度紀錄
+
+- 2026-11-29 計算引擎（純函式，`peggy` 分支，尚未開 PR）
+  - `funding/allocation.py`：`allocate_funds`、`summarize_funding`。信用卡、撤銷授權、未選用帳戶不分配；同一筆外幣不重複使用。
+  - `optimizer/costs.py`：`compare_options`。電匯、信用卡、第三方（模擬）、ACH；不可行附原因；依台幣總成本排名，`offers` 參數讓 D 帶優惠且不置頂。費率在 `optimizer/fees.py`，目前是模擬值。
+  - `funding/cashflow.py`：`calculate_cashflow`。12 個月、匯率區間、信用卡次月還款、換匯步驟、未確認收入另列情境。
+  - 驗證：`cd backend && python -m pytest ../tests/unit/test_b_engine.py`，22 項通過（全部 27 項通過）；`make test-mocks` 通過。
+  - 未做：持有成本與延後扣款利息（P1）、帳戶 CRUD／Mock 連結 API、DB 表、前端畫面、正式費率表。
+- 2026-11-30 F3 API 與 DB（`peggy` 分支）
+  - `funding/models.py`＋migration `0003_funding`：`bank_connections`、`financial_accounts`。
+  - `funding/router.py`、`service.py`：帳戶 CRUD（手動帳戶可改／刪，連結帳戶唯讀）、模擬連結（重複連結不重複建帳戶）、撤銷、資金總覽。
+  - `calculate_cashflow`：A 允許收入沒有日期，這類收入改列 `unscheduled_incomes`，不放進任何月份。
+  - 驗證：全部 34 項通過；Docker PostgreSQL `alembic upgrade head` 成功。
+  - 待整合：A 的 obligations 合進 main 後再做 `/funding/allocate`、`/cashflow`、`/obligations/{id}/options`；D session 接上 `request.state.user_id`；前端頁面。
+- 2026-11-30 合併 A（Tina）、D（Annie）到 `peggy`，接上計算 API
+  - migration 改為 `0003_funding`，接在 A 的 `0002_document_payment` 後（單一 head）。
+  - `POST /funding/allocate`、`GET /cashflow`、`GET /obligations/{id}/options`：款項與收入讀 A 的 `get_obligations`／`get_incomes`（排除 sent/received），帳戶讀 B 表；request 不接受 client 傳款項。
+  - 匯率與付款規則暫用 `fixtures/demo.json`（`funding.service.market_inputs`），C 的 `get_rates` 完成後替換。
+  - 驗證：全部 57 項通過；Docker PostgreSQL 0001→0002→0003 upgrade 成功。
+  - 仍待：D 的 cookie session 寫入 `request.state.user_id`（A、B API 都靠它）；前端頁面。
+- 2026-12-01 合併 Tina 新進度（Gemini 抽取），代 D 接上 session
+  - `attach_session_user`：cookie → `request.state.user_id`，套在 A/B 路由；前端 AppShell 先取 session。
+  - 驗證：全部 67 項通過、前端 build 成功；Docker 實測 A/B API 經 cookie 可用、無 cookie 401。
+  - 待辦：B 前端頁面（資金、現金流、付款比較）；B 回應的 revision 目前固定 1，需與 A 的 user revision 協調。
+- 2026-12-01 B 前端頁面
+  - `frontend/src/features/funding/`：`FundingPage`（可用資金、帳戶、手動新增／刪除、模擬連結／撤銷、外幣分配與待換金額、12 個月現金流）；`api.ts` 共用型別與 client。
+  - `frontend/src/features/optimizer/ComparisonPage.tsx`：選款項 → 可行方案排名（總成本、新增台幣支出、到帳日、最晚付出日、費用明細）＋不可行原因。
+  - 皆有 loading／error（重試）／empty 狀態；金額字串只做千分位顯示、不轉 float。
+  - 後端計算日期改用台灣日期（容器為 UTC）。
+  - 驗證：前端 type check＋build 成功；後端 67 項通過；Docker 瀏覽器實測：A 確認款項 → 新增台幣帳戶 → 連結模擬銀行 A（USD 3000 先分給學費、住宿不重複使用）→ 撤銷後資金與待換金額恢復 → 付款比較（電匯可行、信用卡額度不足、第三方與 ACH 不可行附原因）。
+  - 未做：前端自動化測試（專案尚無前端測試框架）；帳戶變更通知 C。
+- 2026-12-01 接 D 的 H1／H2 進度
+  - `funding_revisions` 表（migration `0004_funding_revision`），帳戶與連結變動即 +1；`funding_snapshot` 提供 D 的 H2 可用台幣與資金版本。
+  - 付款比較納入 D 的華南模擬優惠，依成本排名不置頂；前端未連結時顯示「連結華南帳戶後才能使用」。
+  - 驗證：後端 79 項通過、前端 build 成功；Docker 瀏覽器實測訪客看到華南方案與連結提示，連結後 `huanan_linked` 為 true。
+- 2026-12-01 華南方案顯示規則：已連結一起排名；未連結時排名只含可用方案，華南較便宜才另列「連結可再省」卡片（`partner_offer`）。後端 82 項通過、前端 build 成功、瀏覽器實測。
+- 2026-12-01 合併 Annie H2 離線示範；回覆 D 的 H2 儲存提案：新增 `lock_funding_snapshot`（FOR UPDATE 鎖資金版本列）。Docker PostgreSQL 實測 D 持鎖時 B 寫入被擋、commit 後恢復。`make test`（CI 同指令）83 項通過、前端 build 成功。
+- 2026-12-01 合併 Annie（H1 報價明細、草稿頁）與 Tina（obligations 回傳 recipient_details）；新增「選定付款方案」：`payment_selections`（migration `0005`）、`PUT/DELETE /obligations/{id}/selected-option`、`get_selection` 給 A/D、現金流依選定方式排月份、前端「選擇此方案」。後端 87 項、前端 node test 4 項通過，build 成功，瀏覽器實測。

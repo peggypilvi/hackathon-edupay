@@ -17,3 +17,5 @@ fx/agent 模組、exchange_rates/fx_plans/notifications/agent_runs；至少兩�
 - [ ] 驗證文件補助及匯率變動兩種端到端情境。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、B `allocation`／`options` 與 D `quote` 開發，再用 C `rates`、`replan`、`replan_stale` 跑接收端。B 持有資金缺口及成本公式；C 使用結果並回傳換匯步驟給 B。逐項更新 [進度](../PROGRESS.md) 的 F6、F7。
+
+AWS 與 Mock 接線見 [C_FX_AGENT.md](C_FX_AGENT.md)。工具迴圈須有步驟與時間上限，使用 D 的共用 Gateway。

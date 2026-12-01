@@ -21,6 +21,14 @@
 
 FK：deductions→obligations；allocations→accounts/obligations；options→obligations；transactions→obligations/options；connection_id nullable；來源文件需保留定位（page / quote / field）。每項抵扣只計一次，未確認的條件式補助不計已生效抵扣；收入不重複當抵扣。淨額=max(0,gross−有效抵扣)。
 
+A implementation also uses an internal `document_extractions` review record plus
+per-user revision and retryable event-outbox records. These are implementation
+details, not additional client-owned identities. `documents.storage_ref` currently
+holds a content-hash reference only; upload bytes are not persisted. Document
+`extraction_status` may be `needs_correction` when structured extraction is
+invalid or no extraction provider is configured. Evidence stores optional
+`document_id`, `page_number`, `quote`, and `field_path`.
+
 ## 狀態
 文件 pending_review/confirmed/rejected；款項 funding_pending/funding_partial/ready/sent/received；付款風險及逾期另以旗標表示，不能僅以匯出推定收到。銀行連結 manual 或 mock，授權 active/revoked/expired。交易 draft/confirmed_mock/sent_mock/failed_mock；不代表真實交易。信用卡額度不列存款資產；跨行帳戶以 connection+external id 去重，手動重複由使用者確認。
 

@@ -1,7 +1,7 @@
 # A｜AI 文件理解與繳費管理
 Owner: A · branch `feat/document-payment` · F1 F2 F8
 ## P0 工作順序
-1. 定義 extraction schema，PDF/圖片輸入及手動表單；Bedrock structured output（模型權限待確認）。
+1. 定義 extraction schema，PDF/圖片輸入及手動表單；demo 使用 Gemini structured JSON output，保留 Bedrock adapter 作為可選替代。
 2. 多文件關係：估計 vs 帳單、重複、訂金抵扣、補助、收入；來源頁碼與原文片段；日期/幣別正規化。
 3. 確認頁：使用者可修正、推翻 excluded，確認後才寫 DB；同文件重傳不重複建立款項。
 4. CRUD/讀取 API、淨額、時間軸、手動狀態；付款方案選定後用 B 到帳日重算。
@@ -11,10 +11,75 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 
 ## 開發 Checklist
 
-- [ ] F1 實作 PDF／圖片選擇、上傳與手動輸入，測試不支援的格式與重複檔案。
-- [ ] F1 驗證抽取結果、來源及抵扣／收入分類，讓使用者修正並確認後才寫入。
-- [ ] F2 串接款項與收入 API，驗證學費 16330 → 14330 及 B 提供到帳日後的最晚匯出日。
-- [ ] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
-- [ ] 交付確認後事件給 C，驗證重試不重複寫入，再記錄整合結果。
+- [x] F1 實作 PDF／圖片選擇、上傳與手動輸入，測試不支援的格式與重複檔案。
+- [x] F1 驗證抽取結果、來源及抵扣／收入分類，讓使用者修正並確認後才寫入。
+- [x] F2 串接款項與收入 API，驗證學費 16330 → 14330。
+- [ ] F2 改用 B 選定付款方式的到帳日計算最晚匯出日；目前僅用固定五個工作日。
+- [x] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
+- [x] 建立確認事件 outbox，驗證確認重試與事件失敗後可重試。
+- [ ] 由 C 消費文件確認事件並執行重規劃，完成端到端整合。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `document_import`、`obligations`、`confirm_stale` 驗證介面。B 到帳日及 C 重規劃未完成時，在測試注入固定回應。逐項更新 [進度](../PROGRESS.md) 的 F1、F2、F8。
+
+## 實作狀態
+
+目前已加入 A 專屬 SQLAlchemy models/migration、文件匯入與確認 API、
+obligations/incomes/status API，以及繳費工作區 UI。上傳只檢查 PDF/JPEG/PNG
+並在記憶體處理；目前 demo 預設使用 Gemini Developer API structured JSON output，
+另保留可選 Bedrock Converse adapter。抽取使用 JSON 而非 agent，並由 Pydantic
+與使用者 review 把關。未設定 provider credentials 時仍可手動輸入，無效抽取會標示需修正。
+D 的 demo session 已透過 `attach_session_user` 接入 A/B router，將已驗證 cookie
+對應的 UUID 放入 `request.state.user_id`；沒有有效 session 時仍拒絕存取。
+文件確認會建立待處理 `event_id`，尚未串接 C 的重規劃 service。
+
+Bedrock adapter 的 request/output 與失敗路徑以假 client 測試。建議模型已選為
+`amazon.nova-lite-v1:0`（ap-southeast-2 on-demand；可處理 PDF/圖片，但不支援
+Bedrock 原生 structured outputs，仍由 Pydantic 與使用者確認把關）。AWS CLI 可列出
+該區域模型，但 Boto3 直接讀取 `aws login` profile 缺少 `botocore[crt]`。
+一次合成 PDF 線上 smoke test 收到 `ThrottlingException: Too many tokens per day`；
+帳戶方案為 FREE；Cross-Model Max Tokens Per Day 套用值為 150,000,000，
+但 Nova Lite on-demand tokens/minute 為 0，且未查到其他正的 per-model
+tokens/minute 配額。兩種限制都會影響 bedrock-runtime，線上抽取尚未驗收。
+未使用真實文件；釐清 per-model quota 或 AWS throttle 原因前不重試。
+
+**Demo provider（2026-11-30）：**暫時改用 Gemini Developer API 的
+`gemini-3.1-flash-lite`，因 AWS 帳戶的 Nova Lite on-demand TPM 為 0，合成
+PDF live test 曾收到 throttling。此為 demo 替代方案，不代表正式環境選型。
+Gemini adapter 已接入，並以合成 PDF 完成 live smoke test：成功抽取
+`USD 125.00`、到期日及收款方，回應通過 `ImportDraft` 驗證；測試期間曾遇
+一次暫時性 `503 UNAVAILABLE`，稍後重試成功。這只驗證 provider 呼叫及抽取，
+不代表完整匯入 API 的線上路徑已驗收；D demo session 現已接入。只送合成／去識別文件；Google
+條款允許將免費層輸入與回覆用於改善產品，且可能由人工檢視，所以禁止送入
+真實財務、個資或機密文件。
+Gemini API key 經 `GEMINI_API_KEY` 環境變數傳入，不可提交到版本庫。
+
+`fixtures/documents/demo_import.json` 是合成抽取樣本，不代表原始 01–06 文件。
+Gemini adapter 初次整合時 Docker 後端 28 項測試通過（fake Bedrock/Gemini
+client），並另以合成 PDF 完成 live smoke test；合併 B/D 後的最新整體驗證見下方紀錄。
+先前前端 TypeScript check、Vite production build 與 SQLite migration upgrade 成功。
+D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
+
+## 進度紀錄
+
+- 2026-11-30 合併 B 計算 API 至 `Tina`（merge `659d638`；B 整合 commit `6e50b2a`）
+  - B 的 `plan_inputs` 使用 A 的 `get_obligations`／`get_incomes` 與同一 DB session；資金計畫排除 `sent`／`received` 款項。`/funding/allocate` 不接受 client 傳入款項，`/cashflow` 和 `/obligations/{id}/options` 也從 server-side 資料組裝。
+  - migration 為單一鏈：`0001_users` → `0002_document_payment` → `0003_funding`；`alembic heads` 顯示唯一 head `0003_funding`。
+  - 驗證：Docker 後端測試 62 passed；未發現未解 merge conflict markers；工作樹在本次文件更新前乾淨。
+  - 待處理：D 的 cookie session API 尚未將已驗證 user UUID 寫入 `request.state.user_id`，A/B API 目前仍會要求此值；由 D 統一並接上共用 auth dependency。
+  - 跨模組待整合：C 的匯率／換匯服務完成前，B 仍從 `fixtures/demo.json` 讀取 mock market inputs；B 帳戶 CRUD 目前回傳固定 `REVISION = 1`，需與 A 的共同 user revision 協調。
+  - A 待完成：接 C 消費文件確認 outbox event 並重規劃；F2 依 B 選定付款方式的到帳日計算最晚匯出日，目前仍使用固定五個工作日。
+- 2026-12-01 合併 Annie 的 D 整合至 `Tina`（目前 HEAD `fa34cfe`）
+  - `attach_session_user` 已由 `main.py` 套用於 A/B routers；以 cookie 建立的 session 可取得 `request.state.user_id`。整合測試覆蓋無 session 401、A/B API 存取與跨使用者隔離。
+  - H1 華南報價已從 A 的 `get_obligations` 取款項，再呼叫 B 的付款比較；H2 目前只有純函式前置驗證，尚無草稿 API、持久化或確認流程。
+  - 發現 A 的 `get_obligations` 序列化漏掉已儲存的 `recipient_details`，會阻礙 D 組裝 H2 匯款資料；已補回唯讀欄位並新增 API 整合測試。
+  - 驗證：Docker 後端全測試 73 passed；前端 TypeScript check 與 Vite production build 通過；diff check 通過且無 unmerged entries。
+  - 下一步：C 消費確認事件並重規劃；D 完成 H2 server-side 快照、持久化草稿、確認與冪等；A 依 B 選定方式的到帳日計算 F2 最晚匯出日。B 帳戶 revision 與 C mock market inputs 仍待跨模組整合。
+- 2026-12-01 修正文件匯入空白手動表單跳過抽取
+  - 根因：前端即使沒有手動填寫欄位也會送出 `manual` JSON；後端原本只檢查欄位是否存在，因此將空草稿當作有效手動輸入，未呼叫文件抽取器。
+  - 修正：只有手動草稿包含款項、抵扣、收入或排除項目時才覆蓋抽取結果；上傳文件搭配空白手動表單時會正常執行設定的抽取 provider。
+  - 驗證：Docker 後端全測試 74 passed；以記憶體 SQLite、合成 PDF 和空白 `manual` JSON 呼叫匯入 API，Gemini 回傳 `pending_review`，抽出 1 筆 USD 125.00 學費及到期日、收款方。常駐 Compose API 已重建，API 與 web healthcheck 均通過，`/health` 回傳 `{"status":"ok"}`。未使用或傳送使用者文件。
+- 2026-12-01 確認錄取通知的預估支出處理方式
+  - 產品規則：只把文件明確列出付款期限的款項建立為待付款項；預算／簽證用途的估算、申請期限及尚待正式帳單確認的費用，不推測成已到期款項。
+  - 以本機文字檢視確認測試文件有明確的訂金付款期限，但其他費用是估算，且文件說明正式費用稍後才會列於帳單；訂金會抵扣學費，避免重複計入。未將原始文件再次傳送給 Gemini，亦未記錄文件中的個人資訊。
+
+AWS 與 Mock 接線見 [A_DOCUMENT_PAYMENT.md](A_DOCUMENT_PAYMENT.md)。一般文件上傳在 Bedrock AWS 模式下保留手動輸入；Gemini 既有整合獨立於 Bedrock Gateway。

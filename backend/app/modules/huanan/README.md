@@ -1,3 +1,3 @@
-# backend/app/modules/huanan
+# 華南模擬金融服務
 
-Reserved directory. No implementation yet. See root README and owner task specification.
+`session.py` 提供模擬身分與帳戶連結。`quotes.py` 提供 H1 模擬報價與優惠資格，使用 B 的成本引擎和目前 session 的款項資料。報價與方案皆為示範。端點見 [API 契約](../../../../docs/API.md)。
