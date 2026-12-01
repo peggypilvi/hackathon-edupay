@@ -4,6 +4,8 @@ from app.core.database import Base, engine
 from app.core.config import database_url
 from app.modules.documents import models as document_models  # Registers A tables.
 from app.modules.funding import models as funding_models  # Registers B tables.
+from app.modules.fx import models as fx_models  # Registers C tables.
+from app.modules.agent import models as agent_models  # Registers C tables.
 from app.shared.models import User  # Registers users in Base.metadata.
 
 

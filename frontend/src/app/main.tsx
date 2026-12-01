@@ -7,6 +7,8 @@ import { PaymentsPage } from '../features/payments/PaymentsPage'
 import { FundingPage } from '../features/funding/FundingPage'
 import { HuananPage } from '../features/huanan/HuananPage'
 import { ComparisonPage } from '../features/optimizer/ComparisonPage'
+import { FxPage } from '../features/fx/FxPage'
+import { NotificationsPage } from '../features/agent/NotificationsPage'
 import { getDemo, type Demo } from '../shared/api'
 import './styles.css'
 
@@ -77,8 +79,14 @@ function WorkspacePage({ view }: { view: View }) {
   if (view.path === 'comparison') return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
     <ComparisonPage />
   </>
+  if (view.path === 'fx') return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
+    <FxPage />
+  </>
+  if (view.path === 'notifications') return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
+    <NotificationsPage />
+  </>
   if (view.path === 'huanan') return <><h1>{view.title}</h1><HuananPage /></>
-  const fixtureViews = ['dashboard', 'fx']
+  const fixtureViews = ['dashboard']
   return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
     {fixtureViews.includes(view.path) ? <FixturePage view={view} /> :
       <Panel title="待串接"><p>本頁已保留介面入口，功能由模組負責人接續開發。</p></Panel>}

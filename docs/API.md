@@ -41,6 +41,10 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 | C | POST /agent/replan | event_id,type,expected_revision | run_id,status,changed_fields,plans[],notifications[] |
 | C | GET /notifications | — | notifications[] |
 | C | POST /demo/fx-event | currency,ask | event_id,revision |
+| C | GET /fx/history | currency,days | points[],current,range（合成資料） |
+| C | POST /agent/replan/pending | risk_profile? | 處理／重試 A 待處理文件事件的結果[] |
+| C | GET /agent/runs | — | runs[]（tool_names、status、attempts） |
+| C | POST /notifications/{id}/read | — | notification |
 | D | GET /session | — | customer_status,is_mock |
 | D | POST /demo/link-huanan | consent | customer_status,is_mock |
 | D | GET /huanan/quotes/{obligation_id} | — | quote,eligibility,baseline_delta,valid_until |
