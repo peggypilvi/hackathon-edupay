@@ -62,6 +62,25 @@ def funding_snapshot(session: Session, user_id: UUID) -> dict:
     return {"available_twd": twd, "funding_revision": funding_revision(session, user_id)}
 
 
+def lock_funding_snapshot(session: Session, user_id: UUID) -> dict:
+    """給 D 的 H2 確認：在呼叫端的交易內鎖住此使用者的資金版本列，再回傳快照。
+
+    B 的所有帳戶／連結變更都會更新同一列（_bump），所以 D 交易 commit 前，B 的變更會等待；
+    D 驗證完到寫入確認之間，資金不會被改掉。呼叫端負責 commit／rollback。
+    PostgreSQL 用 SELECT ... FOR UPDATE；SQLite 測試環境會忽略鎖，但邏輯相同。
+    """
+    from sqlalchemy.exc import IntegrityError
+    row = session.get(FundingRevision, user_id, with_for_update=True)
+    if row is None:
+        try:
+            with session.begin_nested():
+                session.add(FundingRevision(user_id=user_id, revision=1))
+        except IntegrityError:
+            pass  # 同時有人建立了這一列，下面重新鎖定即可
+        session.get(FundingRevision, user_id, with_for_update=True, populate_existing=True)
+    return funding_snapshot(session, user_id)
+
+
 def _not_found(what: str) -> HTTPException:
     return HTTPException(404, {"code": "NOT_FOUND", "message": f"{what} not found."})
 

@@ -101,3 +101,10 @@
 - **原子性**：確認時依 D session 的使用者鎖定交易範圍。於同一資料庫交易內比對舊請求、確認草稿所有權、讀取最新快照、驗證餘額及期限並寫入結果。A/B/C 需確認變更偵測與鎖定策略，以免驗證後與寫入前的異動被漏掉。
 - **相容性與驗收**：不重寫既有 A/B/C 資料或 fixtures。以兩個並行確認請求驗證只產生一筆結果，測試不同瀏覽器、過期報價、過期版本、同鍵不同請求及交易失敗後重試。
 - **審查**：D 與 A/B/C 審查後再實作 migration、API 接線及 PostgreSQL 併發測試。前端的離線示範使用獨立合成款項。
+
+#### B 回覆：H2 草稿儲存提案的餘額版本與鎖定
+
+- **變更偵測：** 草稿快照請記錄 `funding_revision`。B 的帳戶新增／修改／刪除、模擬連結、撤銷都會在同一交易內把 `funding_revisions` 該使用者那列 +1；確認時版本不同即可回 `STALE_REVISION`／`DRAFT_CHANGED`。
+- **鎖定：** 確認交易內呼叫 `funding.service.lock_funding_snapshot(session, user_id)`，它以 `SELECT … FOR UPDATE` 鎖住同一列，回傳 `{available_twd, funding_revision}`。因為 B 的所有資金變更都會更新這一列，D commit 前 B 的變更會等待，驗證後到寫入前不會被插隊。已在 Docker PostgreSQL 實測：D 持鎖時 B 新增帳戶得到 `LockNotAvailable`（lock_timeout 1s），D commit 後 B 寫入成功、版本 +1。
+- **建立草稿時**用不鎖的 `funding_snapshot`；**確認時**用 `lock_funding_snapshot`，並和 D 自己的使用者鎖放在同一個交易。`available_twd` 只算有效授權的台幣存款、不含信用卡額度，對應 `draft_policy` 的 `available_twd`。
+- **B 這邊不需要新 migration**（`0004_funding_revision` 已建表）。測試：`tests/integration/test_funding_api.py::test_lock_funding_snapshot_creates_row_and_matches_snapshot`。

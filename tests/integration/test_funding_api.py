@@ -268,3 +268,22 @@ def test_expired_offer_disappears(planned, monkeypatch):
     data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
     assert data["partner_offer"] is None
     assert not any(o["offer_applied"] for o in data["eligible_options"])
+
+
+def test_lock_funding_snapshot_creates_row_and_matches_snapshot(api):
+    from decimal import Decimal
+
+    from app.modules.funding.service import funding_snapshot, lock_funding_snapshot
+    client, users, _ = api
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    # 還沒有任何帳戶變動：建立版本列，版本為 1
+    assert lock_funding_snapshot(session, users[0]) == {"available_twd": Decimal("0"), "funding_revision": 1}
+    session.commit()
+    client.post("/api/v1/accounts", json={"bank_code": "X", "currency": "TWD", "balance": "500"})
+    session.expire_all()
+    locked = lock_funding_snapshot(session, users[0])
+    assert locked == funding_snapshot(session, users[0]) == {
+        "available_twd": Decimal("500"), "funding_revision": 2}
+    session.rollback()
+    gen.close()

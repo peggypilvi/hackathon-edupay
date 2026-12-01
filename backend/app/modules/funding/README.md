@@ -31,6 +31,7 @@
 
 ## 給其他模組
 
-- `funding_snapshot(session, user_id)` → `{available_twd, funding_revision}`：D 的 H2 檢查餘額與版本。
+- `funding_snapshot(session, user_id)` → `{available_twd, funding_revision}`：D 的 H2 建草稿時檢查餘額與版本。
+- `lock_funding_snapshot(session, user_id)`：同上但先鎖住資金版本列（確認交易用，呼叫端 commit）。
 - 帳戶／連結任何變動，`funding_revision` 都會 +1；計算端點的 data 也帶 `funding_revision`。
 - `/obligations/{id}/options` 會帶入 D 的華南模擬優惠（`huanan.quotes.mock_offers`），回應附 `huanan_linked`、`partner_offer`；規則見 DECISIONS「付款比較的華南方案顯示規則」。
