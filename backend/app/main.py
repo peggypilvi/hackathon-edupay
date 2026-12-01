@@ -11,6 +11,8 @@ from app.modules.huanan.session import attach_session_user, router as huanan_ses
 from app.modules.documents.router import router as documents_router
 from app.modules.payments.router import router as payments_router
 from app.modules.funding.router import router as funding_router
+from app.modules.fx.router import router as fx_router
+from app.modules.agent.router import router as agent_router
 from app.shared.contracts import DemoStatus, Envelope
 
 app = FastAPI(title="EduPay AI Starter", version="0.1.0")
@@ -74,3 +76,5 @@ session_user = [Depends(attach_session_user)]
 app.include_router(documents_router, dependencies=session_user)
 app.include_router(payments_router, dependencies=session_user)
 app.include_router(funding_router, dependencies=session_user)
+app.include_router(fx_router, dependencies=session_user)
+app.include_router(agent_router, dependencies=session_user)

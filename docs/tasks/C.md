@@ -10,10 +10,17 @@ fx/agent 模組、exchange_rates/fx_plans/notifications/agent_runs；至少兩�
 
 ## 開發 Checklist
 
-- [ ] F6 實作可替換匯率 provider，測試缺資料時明確回傳 fixture 來源與 as_of。
-- [ ] F6 使用 B 的缺口與可行方案期限，驗證各風險偏好的換匯步驟總額、最晚日期及資金不足的告警。
-- [ ] F7 串接文件、帳戶與匯率事件，注入 A/B/D 服務，驗證去重、 stale revision 及重試。
-- [ ] F7 顯示通知中的舊值、新值及建議行動，完成換匯與通知畫面的正常、空白與失敗狀態。
-- [ ] 驗證文件補助及匯率變動兩種端到端情境。
+- [x] F6 實作可替換匯率 provider，測試缺資料時明確回傳 fixture 來源與 as_of。
+- [x] F6 使用 B 的缺口與可行方案期限，驗證各風險偏好的換匯步驟總額、最晚日期及資金不足的告警。
+- [x] F7 串接文件、帳戶與匯率事件，注入 A/B/D 服務，驗證去重、 stale revision 及重試。
+- [x] F7 顯示通知中的舊值、新值及建議行動，完成換匯與通知畫面的正常、空白與失敗狀態。
+- [x] 驗證文件補助及匯率變動兩種端到端情境。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、B `allocation`／`options` 與 D `quote` 開發，再用 C `rates`、`replan`、`replan_stale` 跑接收端。B 持有資金缺口及成本公式；C 使用結果並回傳換匯步驟給 B。逐項更新 [進度](../PROGRESS.md) 的 F6、F7。
+
+
+## 實作狀態（feat/fx-agent）
+
+- 已完成 P0：見 `backend/app/modules/fx/README.md`、`backend/app/modules/agent/README.md`。
+- 「帳戶事件」：後端支援 `funding_changed`，但 B 尚未在帳戶變更時送出事件；目前可由頁面「重新規劃」手動觸發。
+- 未做（P1）：回測、新聞事件解釋、更多通知觸發。
