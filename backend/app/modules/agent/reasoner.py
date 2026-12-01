@@ -1,9 +1,9 @@
 """F7 Agent 的「規劃與說明」層。
 
 - 預設 deterministic：依事件類型決定工具順序，用模板寫說明。測試與 demo 不需要 AWS。
-- 共用 Bedrock Gateway 在 AWS 模式（BEDROCK_MODE=aws）時，改用 Converse tool calling：
+- 明確開啟（C_AGENT_LLM=enabled 且 BEDROCK_MODE=aws）時，透過 D 的共用 Gateway 做 Converse tool calling：
   模型自己決定要呼叫哪些唯讀工具，看完工具結果後寫 2–3 句說明。
-  規則依 docs/AGENT_DESIGN.md：一個模型、一組工具、每個事件最多 3 輪、不平行、失敗退回規則式結果。
+  規則依 docs/AGENT_DESIGN.md：一個模型、一組工具、每個事件最多 3 輪且有總時間上限、不平行、失敗退回規則式結果。
 - 不論誰規劃，金額都由工具（各模組的確定性函式）算出；必要工具一定會執行；
   說明裡出現工具結果以外的數字就丟棄。Agent 沒有任何交易工具。
 """
@@ -14,12 +14,13 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from time import monotonic
 from typing import Any, Callable, Protocol
 
 from app.modules.agent.tools import REQUIRED_TOOLS, TOOLS
 
-PURPOSE = "C.agent"
 MAX_ROUNDS = 3
+TIME_BUDGET_SECONDS = 45.0
 MAX_EXPLANATION = 600
 EVENT_TOOLS = {
     "document_confirmed": REQUIRED_TOOLS + ("compare_with_previous_plan", "read_huanan_quote"),
@@ -88,57 +89,72 @@ def _as_json_object(value: Any) -> dict:
 
 
 class GatewayReasoner:
-    """透過共用 Bedrock Gateway 跑有上限的 tool-calling loop。gateway 需有 converse(ConverseRequest)。"""
+    """透過 D 的共用 Bedrock Gateway（get_bedrock_gateway().invoke）跑有上限的 tool-calling loop。
+
+    上限：每個事件最多 MAX_ROUNDS 輪、總時間 TIME_BUDGET_SECONDS 秒；一次一個請求，不平行。
+    """
+
+    name = "bedrock"
 
     def __init__(self, gateway: Any) -> None:
         self._gateway = gateway
 
-    @property
-    def name(self) -> str:
-        mode = getattr(getattr(self._gateway, "mode", None), "value", "aws")
-        return "bedrock" if mode == "aws" else "gateway-mock"
-
     def run(self, event: dict, execute: Execute) -> LoopResult:
-        from app.integrations.bedrock import ConverseRequest
+        from app.integrations.bedrock.schemas import BedrockRequest
 
         prompt = {"event_type": event["type"], "risk_profile": event.get("risk_profile"),
                   "event_details": event.get("details") or {}}
-        messages: list[dict] = [{"role": "user", "content": [{"text": json.dumps(prompt, ensure_ascii=False)}]}]
+        # 共用 Gateway 沒有 system 欄位：把規則放在第一則訊息
+        messages: list[dict] = [{"role": "user", "content": [
+            {"text": SYSTEM_PROMPT + "\n\n事件：" + json.dumps(prompt, ensure_ascii=False, default=str)}]}]
+        deadline = monotonic() + TIME_BUDGET_SECONDS
         is_mock = False
         for round_no in range(1, MAX_ROUNDS + 1):
-            result = self._gateway.converse(ConverseRequest(
-                purpose=PURPOSE, messages=messages, system=[{"text": SYSTEM_PROMPT}],
-                inference_config={"maxTokens": 512, "temperature": 0}, tool_config=_tool_config()))
-            is_mock = is_mock or result.is_mock
-            uses = result.tool_uses()
+            remaining = deadline - monotonic()
+            if remaining <= 1:
+                break
+            response = self._gateway.invoke(BedrockRequest(
+                messages=messages, inference_config={"maxTokens": 512, "temperature": 0},
+                tool_config=_tool_config()), timeout=min(30.0, remaining))
+            is_mock = is_mock or response.mode == "mock"
+            content = (response.output.get("output") or {}).get("message", {}).get("content") or []
+            uses = [block["toolUse"] for block in content if "toolUse" in block]
             if not uses:
-                text = (result.text or "").strip()
-                return LoopResult(explanation=text[:MAX_EXPLANATION] or None, reasoner=self.name,
+                text = "".join(block.get("text", "") for block in content).strip()
+                return LoopResult(explanation=text[:MAX_EXPLANATION] or None,
+                                  reasoner="gateway-mock" if is_mock else self.name,
                                   is_mock=is_mock, rounds=round_no)
-            messages.append({"role": "assistant", "content": result.content})
+            messages.append({"role": "assistant", "content": content})
             replies = []
-            for use in uses:
+            for use in uses:  # 依序一次執行一個工具
                 name = use.get("name")
                 if name in TOOLS:
                     replies.append({"toolResult": {"toolUseId": use["toolUseId"],
                                                    "content": [{"json": _as_json_object(execute(name))}]}})
-                else:  # 不存在的工具（包含任何交易類名稱）一律拒絕
+                else:  # allowlist 以外（包含任何交易類名稱）一律拒絕
                     replies.append({"toolResult": {"toolUseId": use["toolUseId"], "status": "error",
                                                    "content": [{"text": f"unknown tool: {name}"}]}})
             messages.append({"role": "user", "content": replies})
-        # 3 輪都還在要工具：停止，改用規則式說明
-        return LoopResult(explanation=None, reasoner=self.name, is_mock=is_mock, rounds=MAX_ROUNDS)
+            if round_no == MAX_ROUNDS:
+                break
+        # 超過輪數或時間上限：停止，改用規則式說明
+        return LoopResult(explanation=None, reasoner="gateway-mock" if is_mock else self.name,
+                          is_mock=is_mock, rounds=round_no)
 
 
 def configured_reasoner() -> Reasoner:
-    """Gateway 在 AWS 模式才用 LLM；Mock 模式用 deterministic，避免把模擬文字當成 AI 說明。"""
-    if os.getenv("AGENT_REASONER", "auto").strip().lower() == "deterministic":
+    """預設 deterministic。
+
+    依 docs/AGENT_DESIGN.md 與 AWS_CONSTRAINTS.md，C 的真實工具循環要等審查與主辦方確認；
+    而且目前 AWS adapter 只接受純文字。因此只有在 BEDROCK_MODE=aws 且明確設定
+    C_AGENT_LLM=enabled 時才嘗試 LLM；被拒絕時 orchestrator 會退回規則式結果。
+    """
+    if os.getenv("C_AGENT_LLM", "").strip().lower() != "enabled":
+        return DeterministicReasoner()
+    if os.getenv("BEDROCK_MODE", "mock").strip().lower() != "aws":
         return DeterministicReasoner()
     try:
-        from app.integrations.bedrock import GatewayMode, get_gateway
-        gateway = get_gateway()
+        from app.integrations.bedrock.client import get_bedrock_gateway
+        return GatewayReasoner(get_bedrock_gateway())
     except Exception:  # noqa: BLE001 設定錯誤時不擋重規劃
         return DeterministicReasoner()
-    if gateway.mode is GatewayMode.AWS:
-        return GatewayReasoner(gateway)
-    return DeterministicReasoner()

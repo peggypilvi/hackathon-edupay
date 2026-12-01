@@ -38,13 +38,9 @@ make up
 
 若連接埠已被使用，可執行 `EDUPAY_API_PORT=18181 EDUPAY_WEB_PORT=15174 make up`。前端代理會繼續透過 Docker 內部網路連線。
 
-共用畫面透過 Vite 代理讀取 `fixtures/demo.json`。示範 API 每次讀取相同初始資料，現階段沒有可重置的交易或使用者狀態。Compose 自帶本機設定。自行啟動時，後端可透過 `DATABASE_URL` 設定 PostgreSQL 連線，前端可透過 `API_PROXY_TARGET` 指向 API。一般示範使用模擬資料，無須 AWS 或銀行憑證；文件 AI 線上抽取的暫用 demo provider 是 Gemini Developer API，需另外設定 `GEMINI_API_KEY`。Bedrock adapter 保留作為可選替代，並非目前 demo 預設。
+共用畫面透過 Vite 代理讀取 `fixtures/demo.json`。示範 API 每次讀取相同初始資料，現階段沒有可重置的交易或使用者狀態。Compose 自帶本機設定。自行啟動時，後端可透過 `DATABASE_URL` 設定 PostgreSQL 連線，前端可透過 `API_PROXY_TARGET` 指向 API。一般示範使用模擬資料，無須 AWS 或銀行憑證；文件 AI 線上抽取的暫用 demo provider 是 Gemini Developer API，需另外設定 `GEMINI_API_KEY`。Bedrock Gateway 預設為 Mock，AWS 模式依競賽規則另行啟用。
 
 若只需個別啟動，在 `backend/` 的 Python 虛擬環境內執行 `pip install -e '.[test]'` 和 `uvicorn app.main:app --reload`。唯讀示範 API 不需資料庫。另在 `frontend/` 執行 `npm ci` 和 `npm run dev`。
-
-## AWS 競賽環境
-
-主辦方提供全隊共用的 AWS 帳號（2026/12/1 21:00 至 12/4 21:00）。Bedrock 全隊合計每秒最多 1 個請求，所有呼叫都經過 [共用 Bedrock Gateway](backend/app/integrations/bedrock/README.md)。預設 `BEDROCK_MODE=mock`，不需要 AWS 憑證就能開發。要開 AWS 模式、做 smoke test 與檢查敏感資訊，見 [AWS_SETUP](docs/AWS_SETUP.md)；資料與資源限制見 [AWS_CONSTRAINTS](docs/AWS_CONSTRAINTS.md)；LLM 分工見 [AGENT_DESIGN](docs/AGENT_DESIGN.md)。同一時間只有一台機器開 AWS 模式。
 
 ## 開發入口
 1. 全員先讀 [產品範圍](docs/PRODUCT.md)、[架構](docs/ARCHITECTURE.md)、[共用資料規格](docs/DATA.md)、[API Contract](docs/API.md)。
@@ -63,3 +59,7 @@ make up
 - `fixtures/`：純虛構 demo 資料
 - `tests/`：Starter smoke tests 與各模組整合驗收規格
 - `AGENTS.md` / `CLAUDE.md`：Coding Agent 開發約束
+
+## AWS 競賽環境
+
+預設用 `BEDROCK_MODE=mock` 開發，無須 AWS 憑證。D 維護 A/C 共用的 Bedrock Gateway，全隊真實推論只走單一程序。使用 AWS 前先確認主辦方 Sandbox、Region、模型和資料限制。詳見 [AWS 設定](docs/AWS_SETUP.md)、[競賽限制](docs/AWS_CONSTRAINTS.md) 和 [Agent 設計](docs/AGENT_DESIGN.md)。Kiro 可讀取 [.kiro/steering](.kiro/steering)。

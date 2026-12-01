@@ -1,68 +1,10 @@
 # Shared Bedrock Gateway
 
-這是 EduPay 呼叫 Amazon Bedrock 的唯一入口。D 維護這個模組，A、C 共用。其他模組不要自己建 `boto3.client("bedrock-runtime")`。
+D 維護，A/C 共用。透過 `get_bedrock_gateway().invoke(BedrockRequest(...))` 呼叫，非同步路由請用 `asyncio.to_thread`。Provider 回應包含 Converse 格式的 `output` 以及 `mode`，兩種模式沿用相同型別。上層仍需驗證模型輸出。AWS 模式僅接受受信任服務標記的已核准合成文字；不要將 HTTP 參數映射成 `synthetic=True`。一般文件上傳無可信合成來源，AWS 模式走人工輸入。
 
-| 檔案 | 用途 |
-|---|---|
-| `client.py` | `BedrockGateway`：cache → 共用限流 → provider → 有上限的重試 → metrics；`get_gateway()`、`runtime_client()` |
-| `provider.py` | 實際的 Bedrock Converse provider。關掉 botocore 內建重試，讓每次重試都經過限流 |
-| `mock_provider.py` | 離線 Mock，回應格式與 Converse 相同，並標示 `is_mock` |
-| `rate_limiter.py` | 依到達順序排隊，相鄰請求至少間隔 1.1 秒；可選檔案鎖讓同一台機器的多個 process 共用 |
-| `schemas.py` | `ConverseRequest`、`ConverseResult`、設定與錯誤類別 |
-| `smoke_test.py` | 最小線上測試：送一句合成 prompt，只發一個請求 |
+- 單一程序內有一條有界 FIFO（16 筆）和一個 worker。請求滿額失敗，AWS 每次嘗試起始至少間隔 1.1 秒。SDK 只發一次，暫時性失敗最多重試兩次，退避 1、2 秒，並與間距共同作用。
+- 呼叫者預設最多等 30 秒，含排隊與重試。進行中的 SDK 呼叫依連線／讀取逾時結束；呼叫者逾時後不啟動重試。AWS 失敗透過 Gateway 例外回傳。
+- 僅對明確開啟 cache 的合成請求使用程序內快取（64 筆、5 分鐘）。不上傳或保存文件至雲端，也不記錄 prompt、模型輸出或憑證。內部計數可用 `metrics()` 讀取。
+- 全隊限流條件是只有一個 AWS Gateway 程序、一個 ASGI worker、無其他直接推論。設定 `BEDROCK_SINGLE_GATEWAY_OWNER=true` 是操作確認，不是跨主機鎖。多程序部署須另做集中式 Gateway 或分散式協調，現階段不部署。
 
-## 用法
-
-```python
-from app.integrations.bedrock import ConverseRequest, get_gateway, BedrockGatewayError
-
-result = get_gateway().converse(ConverseRequest(
-    purpose="C.replan_explainer",          # 「成員.用途」，會寫進 metrics 與 log
-    messages=[{"role": "user", "content": [{"text": "..."}]}],
-    system=[{"text": "..."}],
-    inference_config={"maxTokens": 512, "temperature": 0},
-    tool_config=None,                      # C 的 tool calling 用 Converse 的 toolConfig 格式
-))
-result.text, result.tool_uses(), result.is_mock, result.cached
-```
-
-async 程式用 `await get_gateway().aconverse(...)`。
-
-已經寫成 `client.converse(modelId=..., messages=..., inferenceConfig=...)` 的程式碼（例如 A 的 `BedrockDocumentExtractor`），可以直接換成：
-
-```python
-client = get_gateway().runtime_client("A.document_extraction")
-```
-
-注意：這個 client 丟出的是 `BedrockGatewayError` 子類別，不是 botocore 的 `ClientError`，呼叫端的 except 要跟著改。
-
-## Mock 模式（預設）
-
-`BEDROCK_MODE=mock` 不需要 AWS 憑證。沒有註冊回應時，Mock 回傳固定文字 `[MOCK] ...`。各模組可以依 `purpose` 註冊合成回應：
-
-```python
-get_gateway().mock.register("A.document_extraction", lambda payload: {"text": json.dumps(draft)})
-get_gateway().mock.register("C.agent", lambda payload: {"tool_use": {"toolUseId": "t1", "name": "get_plan", "input": {}}})
-```
-
-Mock 結果的 `is_mock=True`、`provider="mock"`。畫面與文件不可以把它說成 Bedrock 推論結果。
-
-## 限流、重試與快取
-
-- 相鄰請求至少間隔 `BEDROCK_REQUEST_INTERVAL_SECONDS`，預設 1.1 秒，設定值不可小於 1.0。排隊預估超過 `BEDROCK_MAX_QUEUE_WAIT_SECONDS`（預設 30 秒）時，直接回 `GatewayBusyError`，不會無限排隊。
-- 只重試 Throttling、ServiceUnavailable、ModelTimeout、InternalServer 與逾時，最多 `BEDROCK_MAX_RETRIES` 次（上限 3）。退避時間是指數加隨機，而且每次重試都要重新排隊。Validation 和 AccessDenied 不重試。
-- 呼叫端沒有指定 `maxTokens` 時，自動設為 1024，避免 Bedrock 依模型上限預留配額。
-- 相同請求在 TTL（預設 600 秒）內直接回傳快取，不呼叫 Bedrock。快取鍵對文件 bytes 只取 hash。結果不是決定性、或請求會造成副作用時，設 `cache=False`。
-- `get_gateway().metrics()` 回傳請求數、實際呼叫數、快取命中、重試、throttle、錯誤、排隊時間、延遲與 token 數，也有依 `purpose` 分的統計。
-
-## 限流的適用範圍（重要）
-
-限流只在同一個 process 內有效。設定 `BEDROCK_RATE_LIMIT_FILE` 後，同一台機器的多個 process 也會共用。**不同組員的電腦無法互相限流。** 因此全隊同一時間只能有一台機器開 `BEDROCK_MODE=aws`，其他人一律用 Mock。規則見 [AWS_CONSTRAINTS](../../../../docs/AWS_CONSTRAINTS.md)。
-
-## 驗證
-
-```sh
-cd backend && .venv/bin/python -m pytest ../tests/unit/test_bedrock_gateway.py -q
-```
-
-線上 smoke test 的方法見 [AWS_SETUP](../../../../docs/AWS_SETUP.md)。
+詳見 [AWS 設定](../../../../docs/AWS_SETUP.md) 與 [Agent 介面](../../../../docs/AGENT_DESIGN.md)。

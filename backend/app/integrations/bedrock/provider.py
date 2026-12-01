@@ -1,51 +1,44 @@
-"""Real Bedrock provider: a thin wrapper over ``bedrock-runtime.converse``.
+from typing import Protocol
 
-botocore's own retries are disabled (``total_max_attempts=1``) so that every
-attempt, including retries, goes through the gateway's shared rate limiter.
-"""
-
-from __future__ import annotations
-
-from typing import Any, Protocol
+from .schemas import BedrockGatewayError, BedrockRequest, BedrockResponse, RetryableBedrockError
 
 
-class ConverseProvider(Protocol):
-    name: str
-    is_mock: bool
-
-    def converse(self, payload: dict[str, Any], *, purpose: str = "") -> dict[str, Any]:
-        """Send one Converse request (already-built kwargs) and return the raw response."""
-        ...
+class BedrockProvider(Protocol):
+    def invoke(self, request: BedrockRequest) -> BedrockResponse: ...
 
 
-class BedrockProvider:
-    name = "bedrock"
-    is_mock = False
+class AwsBedrockProvider:
+    def __init__(self, *, region: str, model_id: str, profile: str | None = None):
+        import boto3
+        from botocore.config import Config
 
-    def __init__(
-        self,
-        *,
-        region: str | None,
-        profile: str | None,
-        timeout_seconds: float,
-        client: Any | None = None,
-    ) -> None:
-        if client is None:
-            # Imported lazily so mock mode works without AWS libraries configured.
-            import boto3
-            from botocore.config import Config
+        self.model_id = model_id
+        self.client = boto3.Session(profile_name=profile).client(
+            "bedrock-runtime", region_name=region,
+            config=Config(connect_timeout=3, read_timeout=10, retries={"total_max_attempts": 1}),
+        )
 
-            # Credentials come from the standard provider chain (profile, env, container role).
-            session = boto3.Session(profile_name=profile or None, region_name=region or None)
-            client = session.client(
-                "bedrock-runtime",
-                config=Config(
-                    retries={"total_max_attempts": 1, "mode": "standard"},
-                    connect_timeout=min(10.0, timeout_seconds),
-                    read_timeout=timeout_seconds,
-                ),
+    def invoke(self, request: BedrockRequest) -> BedrockResponse:
+        from botocore.exceptions import BotoCoreError, ClientError, ConnectionError, HTTPClientError
+
+        if not request.synthetic or not request.messages or any(
+            not message.get("content") or any(
+                set(block) != {"text"} or not isinstance(block["text"], str)
+                for block in message["content"]
             )
-        self._client = client
+            for message in request.messages
+        ):
+            raise BedrockGatewayError("AWS mode requires approved synthetic text; uploads are disabled.")
 
-    def converse(self, payload: dict[str, Any], *, purpose: str = "") -> dict[str, Any]:
-        return self._client.converse(**payload)
+        try:
+            output = self.client.converse(modelId=self.model_id, **request.parameters())
+        except ClientError as error:
+            code = error.response.get("Error", {}).get("Code")
+            if code in {"ThrottlingException", "ServiceUnavailableException", "InternalServerException"}:
+                raise RetryableBedrockError("Bedrock temporarily rejected the request.") from None
+            raise BedrockGatewayError("Bedrock rejected the request.") from None
+        except (ConnectionError, HTTPClientError):
+            raise RetryableBedrockError("Bedrock transport temporarily unavailable.") from None
+        except BotoCoreError:
+            raise BedrockGatewayError("Bedrock transport unavailable.") from None
+        return BedrockResponse(output, "aws")

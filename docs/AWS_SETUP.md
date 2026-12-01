@@ -1,95 +1,73 @@
-# AWS 環境設定
+# AWS Hackathon 環境設定
 
-限制規則見 [AWS_CONSTRAINTS](AWS_CONSTRAINTS.md)。平常開發不需要 AWS，用預設的 Mock 模式即可。
+先讀 [競賽限制](AWS_CONSTRAINTS.md)。安裝與啟動專案仍依根目錄 [README](../README.md)。平常開發不需要 AWS。
 
-## 1. 進入主辦方 Workshop Studio
+## 登入主辦方 Sandbox（Workshop Studio）
 
-1. 開啟主辦方信件裡的活動連結（`catalog.us-east-1.prod.workshops.aws/join`）。
-2. 選 **Email one-time password (OTP)**，填報名時登記的 Email，輸入收到的 9 位數驗證碼。
-3. 輸入本組的活動 Access Code（只在信裡，不要寫進 repo），同意條款後 Join event。
-4. 進入活動頁後有兩個入口：
-   - **Open AWS console**：網頁版管理介面。
-   - **Get AWS CLI credentials**：給終端機用的臨時金鑰。
+1. 開啟主辦方信件的活動連結（`catalog.us-east-1.prod.workshops.aws/join`）。選 **Email one-time password (OTP)**，填報名信箱，再輸入寄來的 9 位數驗證碼。
+2. 輸入本組的活動 Access Code（只在主辦方信件中，不要寫進 repo），同意條款後 **Join event**。每組只有一個帳號，由報名信箱的擁有者登入。
+3. 活動頁有兩個入口：**Open AWS console**（網頁管理介面），以及 **Get AWS CLI credentials**（短期憑證）。介面以主辦方頁面為準。[AWS Workshop Studio](https://catalog.workshops.aws/)
 
-每組只有一個帳號，由報名 Email 的擁有者登入。其他組員需要真實 Bedrock 時，先跟目前的 AWS 模式負責人協調，不要轉傳金鑰。
+## 設定本機憑證（只存在自己電腦）
 
-## 2. 設定本機憑證（只存在自己電腦）
-
-從 **Get AWS CLI credentials** 複製金鑰，自己在終端機存成 profile：
+從 **Get AWS CLI credentials** 複製憑證，在 repo 以外的 SDK profile 設定，要包含 session token：
 
 ```sh
-aws configure --profile hackathon            # 貼 Access Key、Secret；region 依活動頁顯示
+aws configure --profile hackathon            # Access Key、Secret；region 依活動頁
 aws configure set aws_session_token <token> --profile hackathon
 aws sts get-caller-identity --profile hackathon
 ```
 
-成功時 Arn 會是 `assumed-role/WSParticipantRole/Participant`。臨時金鑰幾小時後會過期，過期就重複上述步驟。**金鑰不要貼進聊天、文件、`.env.example` 或程式碼。**
+SDK 透過 Credential Provider Chain 讀取憑證，專案不需要寫死金鑰。[Boto3 credentials](https://boto3.amazonaws.com/v1/documentation/api/latest/guide/credentials.html) 短期憑證幾小時後過期，到時重新複製即可。不要把金鑰貼進聊天、issue、CI log 或任何檔案。
 
-## 3. 確認 Region 與 Bedrock 模型
+## 確認 Region 與模型
+
+在主辦方允許的 Region 確認三件事：模型或推論設定檔支援 Converse、IAM 允許呼叫、符合活動額度。只申請專案要用的模型。[模型發現](https://docs.aws.amazon.com/bedrock/latest/userguide/models-get-info.html) [模型存取](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)
 
 ```sh
-aws configure get region --profile hackathon
-aws bedrock list-inference-profiles --profile hackathon --region <region> \
+aws bedrock list-inference-profiles --profile hackathon --region "$AWS_REGION" \
   --query 'inferenceProfileSummaries[].inferenceProfileId' --output text | tr '\t' '\n'
 ```
 
-Anthropic 等較新的模型要用推論設定檔 ID（`us.` 或 `global.` 開頭），不能直接用基礎模型 ID。
+Anthropic 等較新的模型要用推論設定檔 ID（`us.`／`global.` 開頭）。
 
-**2026-12-01 實測**（B 用 `hackathon` profile 執行）：
+**2026-12-01 實測（B，`hackathon` profile）：**
 
-- 身分為 `WSParticipantRole/Participant`。profile region 設為 `us-west-2`，活動頁實際指定的 Region 仍待負責人確認。
-- us-west-2 與 us-east-1 都可以列出 Claude（Haiku 4.5、Sonnet 4/5/5.5、Opus 等）與 Amazon Nova 的推論設定檔。
-- 經 Gateway 送 1 次 smoke test：`us.anthropic.claude-haiku-4-5-20251001-v1:0`（us-west-2）回傳 `EDUPAY_OK`，輸入 17、輸出 9 tokens，約 2 秒。這證明這個帳號可以實際呼叫該模型。之後又用 `docker-compose.aws.yml` 在 api 容器內跑同一個 smoke test，也成功，表示容器能讀到唯讀掛載的 profile。兩次加起來共 2 個請求。
-- 其他模型沒有測試，服務配額也還沒查。A 的文件抽取要用哪個模型（需支援 PDF／圖片），由 A 測試後記在 DECISIONS。
+- 身分為 `assumed-role/WSParticipantRole/Participant`。profile region 設為 `us-west-2`；活動頁實際指定的 Region 待 D 確認。
+- us-west-2 與 us-east-1 都能列出 Claude（Haiku 4.5、Sonnet、Opus）與 Amazon Nova 的推論設定檔。
+- 在 us-west-2 對 `us.anthropic.claude-haiku-4-5-20251001-v1:0` 送了固定的非金融合成文字，共 3 次：其中 1 次經由 D 的 Gateway smoke test，其餘 2 次是整合前的原型測試。三次都成功。其他模型與服務配額都還沒測。
 
-## 4. 最小 Smoke Test
+## Mock 與 AWS 模式
 
-送一句合成 prompt，只發一個請求，經過 Gateway 限流：
-
-```sh
-cd backend
-BEDROCK_MODE=aws AWS_PROFILE=hackathon AWS_REGION=us-west-2 \
-BEDROCK_MODEL_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0 \
-.venv/bin/python -m app.integrations.bedrock.smoke_test
-```
-
-成功時輸出 `"provider": "bedrock"`、`"is_mock": false` 和模型回覆。失敗時印出錯誤代碼：
-
-- `AI_GATEWAY_CONFIG`：沒有憑證、region 或 model ID。
-- `AI_REQUEST_REJECTED`：模型沒開或沒有權限。
-- `AI_THROTTLED`：超過配額。
-
-## 5. 切換 Mock／AWS 模式
-
-| 設定 | Mock（預設） | AWS |
-|---|---|---|
-| `BEDROCK_MODE` | `mock` | `aws` |
-| 憑證 | 不需要 | `AWS_PROFILE=hackathon` |
-| `BEDROCK_MODEL_ID` | 可空 | 必填 |
-| 結果標示 | `is_mock=true`、`provider=mock` | `is_mock=false`、`provider=bedrock` |
-
-Docker Compose 的 AWS 模式要加上 override，把主機的 `~/.aws` 以唯讀方式掛進 api 容器：
+一般開發使用 `BEDROCK_MODE=mock`，不需要 AWS 憑證。在 repo 根目錄執行：
 
 ```sh
-BEDROCK_MODE=aws AWS_PROFILE=hackathon AWS_REGION=us-west-2 BEDROCK_MODEL_ID=<id> \
-  docker compose -f docker-compose.yml -f docker-compose.aws.yml up --build
+PYTHONPATH=backend BEDROCK_MODE=mock python3 -m app.integrations.bedrock.client
+PYTHONPATH=backend python3 -m unittest discover -s tests/unit -p test_bedrock_gateway.py
 ```
 
-本機直接跑 uvicorn 時，把同樣的環境變數放進自己的 `.env`。`.env` 已被 git 忽略。
+AWS smoke test 只由持有團隊時段的成員執行。執行前，先確認其他程序、組員和 AWS Console playground 都沒有同時呼叫 Bedrock，並確認本機 Python 已安裝 backend 依賴。只在該次程序開啟 AWS 模式：
 
-## 6. 不要超過隊伍請求限制
+```sh
+PYTHONPATH=backend BEDROCK_MODE=aws BEDROCK_SINGLE_GATEWAY_OWNER=true \
+  AWS_PROFILE=hackathon AWS_REGION=<活動 Region> BEDROCK_MODEL_ID=<已核准的推論設定檔> \
+  python3 -m app.integrations.bedrock.client
+```
 
-- 全隊同一時間只有一台機器開 AWS 模式，其他人用 Mock。要切換前，先在群組說「我要開 AWS 模式」。
-- 同一台機器跑多個 process 時，設 `BEDROCK_RATE_LIMIT_FILE=/tmp/edupay-bedrock.slot`，讓它們共用排隊。
-- 不要寫迴圈測試真實模型。不要平行送請求。每個使用者操作最多觸發一次 LLM，相同輸入會用快取。
-- 用 `get_gateway().metrics()` 檢查實際呼叫次數與 throttle 次數。
+這個 CLI 只送固定的非金融合成文字，成功時印出 `Bedrock smoke test completed in aws mode.`。它會另外啟動一個程序，所以只能在共用 Gateway 沒有使用 AWS 模式時執行。正式整合時，A／C 在同一個後端程序裡使用同一個 Gateway。Compose 沿用既有方式傳遞臨時環境變數憑證，不會掛載主機的 `~/.aws`；用本機 profile 的 smoke test 請直接在主機執行。
 
-## 7. 檢查沒有提交敏感資訊
+`FILE_STORAGE_MODE=local` 與 `S3_BUCKET_NAME` 是部署用的預留設定，目前沒有 S3 adapter，也沒有建立 bucket。
+
+收到拒絕時，依序檢查活動 Region、角色、模型存取、額度與憑證時效。不要改用未核准的 Region、模型或帳號。合成金融情境在獲得許可前維持 Mock。
+
+## 提交前檢查
 
 ```sh
 git status --short
 git diff --cached | grep -nE 'AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|aws_secret_access_key|aws_session_token|BEGIN (RSA |EC )?PRIVATE KEY' || echo 'no credentials found'
-git check-ignore -v .env ~/.aws/credentials
+git check-ignore -v .env .aws/credentials local.pem credentials.json
+git ls-files | grep -iE 'credential|\.pem$|\.env$'
 ```
 
-也要確認 diff 裡沒有活動 Access Code、Kiro 兌換碼、OTP 或真實 Email。
+- ignore 不會取消已追蹤的檔案，所以要用 `git ls-files` 檢查。另外確認 diff 裡沒有活動 Access Code、Kiro 兌換碼、OTP 或真實 Email。
+- 若憑證曾被提交，依團隊流程立即撤銷或輪替，並處理歷史紀錄。不要把範例變數換成實值後提交。

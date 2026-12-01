@@ -6,7 +6,8 @@ from decimal import Decimal
 import pytest
 
 from app.modules.agent.orchestrator import changed_fields, diff_summaries, next_action
-from app.integrations.bedrock import GatewaySettings, build_gateway
+from app.integrations.bedrock.client import BedrockGateway
+from app.integrations.bedrock.schemas import BedrockResponse
 from app.modules.agent.reasoner import (
     MAX_ROUNDS, DeterministicReasoner, GatewayReasoner, configured_reasoner, numbers_grounded,
     planned_tools,
@@ -180,11 +181,23 @@ def _converse_reply(tool_names=None, text=""):
             "usage": {"inputTokens": 0, "outputTokens": 0}}
 
 
+class ScriptedProvider:
+    """依序回傳預先寫好的 Converse 回應（mode=mock），並記錄收到的請求。"""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def invoke(self, request):
+        self.calls.append(request)
+        return BedrockResponse(self.replies.pop(0), "mock")
+
+
 def _scripted_gateway(replies):
-    """真正的共用 Gateway（mock 模式），依序回傳預先寫好的 Converse 回應。"""
-    gateway = build_gateway(GatewaySettings(request_interval_seconds=1.0))
-    queue = list(replies)
-    gateway.mock.register("C.agent", lambda payload: queue.pop(0))
+    """D 的共用 Gateway，換上腳本 provider。"""
+    provider = ScriptedProvider(replies)
+    gateway = BedrockGateway(provider, max_retries=0)
+    gateway.calls = provider.calls
     return gateway
 
 
@@ -199,17 +212,18 @@ def test_gateway_loop_runs_requested_tools_and_rejects_unknown(monkeypatch):
     assert calls == ["read_payment_obligations"]  # 交易類工具不存在，不會被執行
     assert result.explanation == "學費淨額降為 USD 14,330。"
     assert result.rounds == 2 and result.is_mock and result.reasoner == "gateway-mock"
-    second = gateway.mock.calls[1]["payload"]["messages"][-1]["content"]
+    second = gateway.calls[1].messages[-1]["content"]
     assert second[1]["toolResult"]["status"] == "error"
     assert second[0]["toolResult"]["content"][0]["json"] == {"ok": True}
-    assert gateway.mock.calls[0]["payload"]["inferenceConfig"]["maxTokens"] == 512
+    assert gateway.calls[0].inference_config["maxTokens"] == 512
+    assert gateway.calls[0].synthetic is False  # 不自行標成已核准合成資料
 
 
 def test_gateway_loop_stops_after_three_rounds():
     gateway = _scripted_gateway([_converse_reply(["read_exchange_rates"])] * 5)
     result = GatewayReasoner(gateway).run({"type": "fx_changed"}, lambda name: {"r": 1})
     assert result.explanation is None and result.rounds == MAX_ROUNDS
-    assert len(gateway.mock.calls) == MAX_ROUNDS
+    assert len(gateway.calls) == MAX_ROUNDS
 
 
 def test_no_transaction_tools_and_required_tools_always_planned():
@@ -225,10 +239,20 @@ def test_explanation_with_invented_numbers_is_not_grounded():
     assert not numbers_grounded("下個月匯率會到 30.5，可省 5000 元。", facts)
 
 
-def test_mock_gateway_mode_uses_deterministic(monkeypatch):
-    from app.integrations.bedrock import reset_gateway
-    monkeypatch.delenv("BEDROCK_MODE", raising=False)
-    reset_gateway()
+def test_gateway_loop_respects_time_budget(monkeypatch):
+    from app.modules.agent import reasoner
+    monkeypatch.setattr(reasoner, "TIME_BUDGET_SECONDS", 0.5)
+    gateway = _scripted_gateway([])
+    result = GatewayReasoner(gateway).run({"type": "fx_changed"}, lambda name: {})
+    assert result.explanation is None and gateway.calls == []
+
+
+def test_llm_is_off_unless_explicitly_enabled_in_aws_mode(monkeypatch):
+    monkeypatch.delenv("C_AGENT_LLM", raising=False)
+    monkeypatch.setenv("BEDROCK_MODE", "aws")
+    assert isinstance(configured_reasoner(), DeterministicReasoner)
+    monkeypatch.setenv("C_AGENT_LLM", "enabled")
+    monkeypatch.setenv("BEDROCK_MODE", "mock")
     assert isinstance(configured_reasoner(), DeterministicReasoner)
     calls = []
     DeterministicReasoner().run({"type": "funding_changed"}, calls.append)

@@ -36,8 +36,7 @@ H2 前端離線示範：`node --experimental-strip-types --test frontend/tests/h
 
 H1 報價明細驗證：於 frontend 執行 `node --test tests/huanan-quote-details.test.mjs`，驗證新增台幣、零費用與不可用報價。
 
-## AWS 競賽環境（2026-12-01 補充）
+- [x] 建立共用 Bedrock Gateway、Mock／AWS adapter、單程序佇列及離線 smoke test。
+- [ ] 依 [AWS 維運入口](D_HUANAN_INTEGRATION.md) 確認競賽 Sandbox、模型、權限、額度和合成資料規則後，協調唯一的 AWS smoke test 時段。
 
-- D 維護共用 Bedrock Gateway：`backend/app/integrations/bedrock/`。B 已先完成第一版，請審查後接手，見 DECISIONS 的「AWS 競賽環境與共用 Bedrock Gateway」。
-- 負責協調「同一時間只有一台機器開 AWS 模式」。確認活動頁指定的 Region、主要模型與服務配額。評估是否部署共用 Gateway 服務。
-- 部署前先讀 [AWS_CONSTRAINTS](../AWS_CONSTRAINTS.md)：不建公開 S3／RDS，EC2 的 Security Group 不完全對外開放。目前維持本機 Compose。
+AWS Gateway 驗證：Mock smoke test、Docker 離線 pytest（82 通過）、`make test-mocks` 及 Compose 配置檢查通過。AWS adapter 使用 SDK 測試替身，未連線至 Sandbox。

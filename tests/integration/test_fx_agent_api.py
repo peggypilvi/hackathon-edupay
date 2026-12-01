@@ -216,11 +216,15 @@ def test_twd_shortfall_is_warned_not_hidden(env):
 
 
 def _gateway_with(replies):
-    from app.integrations.bedrock import GatewaySettings, build_gateway
-    gateway = build_gateway(GatewaySettings(request_interval_seconds=1.0))
+    from app.integrations.bedrock.client import BedrockGateway
+    from app.integrations.bedrock.schemas import BedrockResponse
     queue = list(replies)
-    gateway.mock.register("C.agent", lambda payload: queue.pop(0))
-    return gateway
+
+    class Scripted:
+        def invoke(self, request):
+            return BedrockResponse(queue.pop(0), "mock")
+
+    return BedrockGateway(Scripted(), max_retries=0)
 
 
 def _reply(tools=None, text=""):
@@ -249,7 +253,7 @@ def test_gateway_agent_explanation_is_grounded(env, monkeypatch):
 
 
 def test_gateway_agent_invented_numbers_or_failure_fall_back(env, monkeypatch):
-    from app.integrations.bedrock import GatewayThrottledError
+    from app.integrations.bedrock.schemas import BedrockGatewayError
     from app.modules.agent.reasoner import GatewayReasoner
     client, _, _ = env
     _, first = _seed(client)
@@ -259,11 +263,8 @@ def test_gateway_agent_invented_numbers_or_failure_fall_back(env, monkeypatch):
     assert "8888" not in data["explanation"] and "已改用模板" in data["reasoner"]
 
     class Broken:
-        mode = None
-        name = "bedrock"
-
-        def converse(self, request):
-            raise GatewayThrottledError("throttled")
+        def invoke(self, request, timeout=30):
+            raise BedrockGatewayError("AWS mode requires approved synthetic text; uploads are disabled.")
 
     monkeypatch.setattr(orchestrator, "configured_reasoner", lambda: GatewayReasoner(Broken()))
     data = _replan(client, "manual-1", "manual_refresh", first["revision"]).json()["data"]
