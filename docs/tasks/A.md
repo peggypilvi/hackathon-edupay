@@ -18,7 +18,7 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 - [x] F2 在款項總覽依 B 已選方案的到帳工作日計算最晚匯出日；未選、取消或款項／資金版本過期時回到原本計算，並有整合測試。
 - [x] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
 - [x] 建立確認事件 outbox，驗證確認重試與事件失敗後可重試。
-- [ ] 由 C 消費文件確認事件並執行重規劃，完成端到端整合。
+- [x] 由 C 消費文件確認事件並執行重規劃，完成端到端整合（API／後端層）。C 的 `process_pending_documents` 與 `/agent/replan/pending` 讀取 A 的 `get_pending_document_events`；`tests/integration/test_fx_agent_api.py` 涵蓋確認→重規劃（16330→14330）、事件去重、過期 revision 409、失敗後重試與使用者隔離。尚未做：確認後前端自動觸發重規劃（目前只能從智慧換匯頁手動觸發，需與 C 協調）。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `document_import`、`obligations`、`confirm_stale` 驗證介面。B 到帳日及 C 重規劃未完成時，在測試注入固定回應。逐項更新 [進度](../PROGRESS.md) 的 F1、F2、F8。
 
@@ -99,5 +99,11 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 移除 Gemini provider 與 `google-genai` runtime dependency；A extractor、Compose 與 `.env.example` 預設 Bedrock，開發環境仍為 Mock。
   - 主辦方已允許完全虛構的合成財務文件用於開發／測試；一般上傳仍不送 AWS，待 D 審查可信 fixture provenance 及 Gateway 支援。A 的 `hackathon` profile 與模型尚未驗證，未執行 AWS 呼叫。
   - 驗證：後端全測試 127 passed；Docker Compose 重建後 API `/health` 成功，web proxy `/api/v1/demo/status` 回 `is_mock=true`。`git diff --check` 通過。
+
+- 2026-12-01 確認 A→C 端到端整合
+  - 檢視 C 的 `process_pending_documents`、`/agent/replan/pending` 與 `test_fx_agent_api.py`，確認 A 的確認事件已由 C 消費並重規劃；未新增程式。
+  - 驗證：`python -m pytest tests/integration/test_fx_agent_api.py tests/integration/test_document_payment.py -q` 26 passed；先前全測試 127 passed。未手動操作前端，也未呼叫 AWS。
+  - 已完成：6 份虛構 PDF、預期 JSON 與 SHA-256 manifest（`fixtures/documents/`），提案記於 DECISIONS.md，等 D 審查 provenance 比對；`tests/unit/test_document_fixtures.py` 19 passed，全測試 146 passed，無 AWS 呼叫。
+  - 待辦：確認後前端自動觸發重規劃（流程已寫入 DECISIONS.md「A→C 文件確認後立即重規劃」，待 C／D 審查後實作；確認前影響預覽為選配）；01–06 原文件與 22430 總額到位後追加驗收。
 
 AWS 與 Mock 接線見 [A_DOCUMENT_PAYMENT.md](A_DOCUMENT_PAYMENT.md)。真實 Bedrock 推論由 D 協調單一 Gateway；未完成受控合成文件路徑前，A 的 AWS 模式維持手動輸入。

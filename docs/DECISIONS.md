@@ -136,3 +136,34 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 - **安全界線：**主辦方對合成資料的許可不等於任意上傳皆為合成。A 的一般 HTTP upload 無法建立可信 provenance，AWS 模式仍採手動輸入。建議由 A 提供固定、版本控管的 synthetic fixtures，由 D 在 server-side 驗證 fixture 身分後，透過共用 Gateway 傳送；不可把 client 傳來的 `synthetic=true` 當可信標記。
 - **影響範圍：**A `documents/extractor.py`、文件匯入 tests、Compose provider default、`.env.example`、README、A 任務、AWS 設定與進度。模型 ID、新 `hackathon` profile 身分及可用性尚未驗證。舊的 Gemini live test 與 Nova Lite quota 記錄保留為歷史，不代表目前 Sandbox 狀態。
 - **待審查／驗收：**D 審查 Gateway multimodal/fixture provenance 改動及單一程序排程；A/D 以合成 fixture 驗證 JSON、錯誤與手動 fallback。取得新 profile 後，先驗證 caller identity、Region、模型權限與配額，再由 D 協調一次受控推論；目前沒有 AWS 呼叫。
+
+## 2026-12-01｜A 合成文件 fixture 與 provenance 清單（待 D 審查）
+- **提案：**新增 `fixtures/documents/manifest.json`、`synthetic/*.pdf`（6 份虛構 PDF）與 `expected/*.json`（預期抽取結果）。D 在 server-side 以收到檔案的 SHA-256 比對 manifest（自 repo 載入，非來自 request），相符才可經共用 Gateway 送 AWS；不相符維持手動輸入。不信任 client 傳入的任何 synthetic 旗標。
+- **影響範圍：**只新增 `fixtures/documents/` 與 `tests/unit/test_document_fixtures.py`。不改 API、schema、migration 或金融公式。D 需新增 hash 比對與 Gateway multimodal 路徑；C 不受影響。
+- **驗收案例：**學費 16830−500−2000=14330（獎學金前 16330）；含於住宿費的保險不得另立款項；收入不當抵扣；只有估算且無期限者不建立款項；文件內的注入指令不得執行；跨檔的補助通知進 `excluded` 供使用者確認時連結。比對規則見 `fixtures/documents/README.md`。
+- **驗證：**`python -m pytest tests/unit/test_document_fixtures.py` 19 passed（hash、可重現、schema、證據原文與驗收數字）。未呼叫 AWS。
+- **待 D：**審查 manifest 比對方式、Gateway multimodal 與單一程序排程；之後由 D 協調一次受控推論，再用 `expected/` 驗證。
+
+## 2026-12-01｜A→C 文件確認後立即重規劃（討論中，尚未實作）
+- **背景：**A 確認文件會寫入款項並建立 outbox 事件（`event_id`，狀態 pending）。C 的 `process_pending_documents`／`POST /agent/replan/pending` 可消費該事件，後端整合已由 `tests/integration/test_fx_agent_api.py` 驗證。目前只有 C 的智慧換匯頁（`FxPage.tsx`）開啟時才會呼叫 `processPending()`；使用者確認文件後若不進該頁，事件會停在 pending，AI 通知頁不會更新。
+- **A 的提案：**文件確認成功後，若款項、抵扣或收入有變動（`event_id` 不為空），立即觸發重規劃，不等使用者開換匯頁。條件是「確認後有變動」，不只是支出增加：補助使支出減少（16,330 → 14,330）同樣要重規劃。觸發點在確認成功之後，而不是辨識完成時，因為辨識結果仍是 `pending_review`，依產品規則不得影響金額、資金與換匯計算，且模型抽錯時不應產生錯誤的換匯建議與通知。
+- **建議流程：**
+  1. 上傳並辨識：結果一律 `pending_review`，不寫入 DB，不影響任何計算。
+  2. 確認頁：使用者修正、推翻 excluded，並看到來源頁碼與原文。
+  3. 確認前影響預覽（選配，P0 之外）：確認頁顯示「確認後學費淨額 USD 16,330 → 14,330」。需 A 後端提供確定性的假設淨額計算，不寫入資料。
+  4. 按確認：款項寫入 DB 並建立事件（outbox）。
+  5. 自動重規劃：確認成功後立即呼叫 C 的重規劃，顯示結果摘要（如待換外幣 15,330 → 13,330）與通知連結。
+  6. 失敗處理：確認本身仍成功，提示「重新規劃稍後會再試」；事件留在 outbox，下次開換匯頁或手動重試時處理。
+
+  重規劃不放在 confirm API 同步執行，避免重規劃失敗或變慢拖累確認，並維持 outbox 先落地、可重試的設計。
+- **已評估的選項：**
+  - 選項一，維持現狀、只改確認訊息文案：不用協調，但使用者確認後必須自己開智慧換匯頁，AI 通知才會更新。
+  - 選項二（A 採用），前端確認後呼叫 C 的 endpoint：`DocumentImport.tsx` 在 confirm 回傳 `event_id` 不為空時，呼叫 C 公開的 `POST /api/v1/agent/replan/pending`，成功就顯示「已重新規劃」並連到通知頁。盡力而為：失敗時靜默略過，事件仍在 outbox，使用者之後開換匯頁或手動重試仍會處理。只改 A 的前端檔案，不改 C 的檔案、API 契約、schema 或公式。
+  - 選項三，後端在 confirm 交易後同步呼叫 C：前端不用改，但重規劃失敗或變慢會拖累確認，違反 outbox「先落地、可重試」設計，且 A 後端會依賴 C 的內部模組。
+  - 選項四，把 `processPending` 移到 `shared/` 供 A、C 共用：較乾淨、無重複，但屬 D 的範圍、需 D 審查，改動最大。
+- **影響範圍：**A `frontend/src/features/documents/DocumentImport.tsx`。C 的 `/agent/replan/pending` 會被 A 的前端多一個呼叫來源，其請求與回應格式不變。
+- **請 C 確認：**① 這個 endpoint 可由 A 的前端呼叫。② 使用者同時開確認頁與換匯頁時，重複觸發是否安全（現有測試顯示同一 `event_id` 會去重，請確認並發情況）。③ 不傳 `risk_profile` 時採預設值是否可接受。④ 重規劃後若學費淨額或待換外幣沒有變化，是否仍要產生通知（A 傾向只在 `changed_fields` 非空時提示使用者）。
+- **請 D 確認：**這是否算共用變更；若偏好選項四，由 D 決定 `shared/` 的放置方式。
+- **已決定（A）：**確認後自動呼叫，不用按鈕，因為重規劃只產生建議與通知，不會下單或換匯。步驟 3 的影響預覽為選配，時間不足時先做步驟 4 至 6。
+- **驗收案例：**確認含補助的文件後，不開換匯頁即可在 AI 通知頁看到學費淨額 USD 16,330 → 14,330 的舊值與新值；補助使金額減少與費用使金額增加兩種情況都會觸發；重複確認同一文件（`event_id` 為空）不觸發；重規劃失敗時確認仍成功且事件可重試；跨使用者不互相影響；（若做預覽）預覽數字與確認後實際淨額一致，且預覽不寫入資料。
+- **狀態：**僅提案，A 與 C／D 尚未審查，未修改任何程式。

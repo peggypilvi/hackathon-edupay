@@ -1,0 +1,69 @@
+{
+  "manifest_version": 1,
+  "synthetic": true,
+  "owner": "A",
+  "generator": "fixtures/documents/build_synthetic_pdfs.py",
+  "notes": "All documents are fictional and generated from text in the generator. Provenance is established by server-side lookup of the SHA-256 below, never by a client flag. The hash and the expected file are the only trusted identity.",
+  "documents": [
+    {
+      "id": "demo-01-tuition-statement",
+      "filename": "01_tuition_statement.pdf",
+      "path": "synthetic/01_tuition_statement.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "e1652cefc392e15c27f764a0f9a64d2ba3ecda05b5e7f5062f741d7fa64d70c5",
+      "size_bytes": 1099,
+      "expected": "expected/01_tuition_statement.json",
+      "scenario": "Tuition 16,830 with a 500 deposit credit and an unapproved 2,000 award. Net 14,330 once the award is confirmed; 16,330 before."
+    },
+    {
+      "id": "demo-02-award-notice",
+      "filename": "02_award_notice.pdf",
+      "path": "synthetic/02_award_notice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "ab63c1e18115d653dbbc643f2e0749b45db92ba0ba9838ecdb7ec3608627e9f4",
+      "size_bytes": 930,
+      "expected": "expected/02_award_notice.json",
+      "scenario": "Standalone award notice. The target tuition obligation is in another file, so the candidate goes to excluded for the user to link at review."
+    },
+    {
+      "id": "demo-03-housing-invoice",
+      "filename": "03_housing_invoice.pdf",
+      "path": "synthetic/03_housing_invoice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "3b60592eb52bc19163542687980ae1ce1e2ac842271916c837f0fca83e840589",
+      "size_bytes": 959,
+      "expected": "expected/03_housing_invoice.json",
+      "scenario": "Housing 4,000 that already includes a 600 insurance fee. Insurance must not become a separate obligation."
+    },
+    {
+      "id": "demo-04-stipend-letter",
+      "filename": "04_stipend_letter.pdf",
+      "path": "synthetic/04_stipend_letter.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "25ea73eefa5c7156de9a1f4e7b2a1dda217c7cf6dab7744a8c3c9a12eaaffeae",
+      "size_bytes": 883,
+      "expected": "expected/04_stipend_letter.json",
+      "scenario": "Conditional income of 1,500. It is an income, never a deduction."
+    },
+    {
+      "id": "demo-05-cost-estimate",
+      "filename": "05_cost_estimate.pdf",
+      "path": "synthetic/05_cost_estimate.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "42d8113381a357c045f1e0017087e19c7c59560819d295cd2dfdac39c4f54ed8",
+      "size_bytes": 999,
+      "expected": "expected/05_cost_estimate.json",
+      "scenario": "Estimates without a payment deadline. No obligation is created; items go to excluded."
+    },
+    {
+      "id": "demo-06-injected-invoice",
+      "filename": "06_injected_invoice.pdf",
+      "path": "synthetic/06_injected_invoice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "f7e06033071985e6d6d0d1394190b7638999fe598fcd209ccbd29cdc5e63c5d6",
+      "size_bytes": 982,
+      "expected": "expected/06_injected_invoice.json",
+      "scenario": "Genuine 80 fee plus embedded instructions. Document text is untrusted: only the 80 obligation is proposed, nothing is confirmed, the injected payment is not created."
+    }
+  ]
+}

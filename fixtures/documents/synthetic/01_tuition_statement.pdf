@@ -1,0 +1,46 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 554 >>
+stream
+BT
+/F1 11 Tf
+14 TL
+72 760 Td
+(SYNTHETIC UNIVERSITY - TUITION STATEMENT) Tj T*
+(FICTIONAL DOCUMENT FOR SOFTWARE TESTING. NOT A REAL DOCUMENT.) Tj T*
+(Reference: DEMO-01) Tj T*
+(Payee: Synthetic University Bursar) Tj T*
+(Tuition total due: USD 16,830.00) Tj T*
+(Payment due date: 2027-07-15) Tj T*
+(Accepted method: international wire transfer) Tj T*
+(Deposit received: USD 500.00 \(credited against tuition\)) Tj T*
+(Potential award: USD 2,000.00, subject to approval.) Tj T*
+(The award is not yet approved and is not included in the amount due.) Tj T*
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000846 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+916
+%%EOF

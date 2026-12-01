@@ -1,0 +1,24 @@
+{
+  "proposed_obligations": [],
+  "deductions": [],
+  "incomes": [],
+  "excluded": [
+    {
+      "item_type": "obligation",
+      "reason": "Estimate only. The document states no payment is due now and gives no payment deadline.",
+      "candidate_data": {"name": "Books and supplies", "amount": "1200", "currency": "USD"},
+      "evidence": [
+        {"page_number": 1, "quote": "Estimated books and supplies: USD 1,200.00", "field_path": "excluded.books"}
+      ]
+    },
+    {
+      "item_type": "obligation",
+      "reason": "Estimate only. The document states no payment is due now and gives no payment deadline.",
+      "candidate_data": {"name": "Transportation", "amount": "600", "currency": "USD"},
+      "evidence": [
+        {"page_number": 1, "quote": "Estimated transportation: USD 600.00", "field_path": "excluded.transportation"}
+      ]
+    }
+  ],
+  "evidence": []
+}

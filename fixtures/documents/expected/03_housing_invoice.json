@@ -1,0 +1,32 @@
+{
+  "proposed_obligations": [
+    {
+      "id": "a0000003-0000-4000-8000-000000000001",
+      "name": "Housing",
+      "payee": "Synthetic Residence Office",
+      "currency": "USD",
+      "gross_amount": "4000",
+      "due_date": "2027-08-15",
+      "allowed_methods": ["wire"],
+      "reference_no": "DEMO-03",
+      "evidence": [
+        {"page_number": 1, "quote": "Housing fee total due: USD 4,000.00", "field_path": "gross_amount"},
+        {"page_number": 1, "quote": "Payment due date: 2027-08-15", "field_path": "due_date"}
+      ]
+    }
+  ],
+  "deductions": [],
+  "incomes": [],
+  "excluded": [
+    {
+      "item_type": "obligation",
+      "reason": "Health insurance fee is already included in the housing total and must not be paid separately.",
+      "candidate_data": {"name": "Health insurance", "amount": "600", "currency": "USD"},
+      "evidence": [
+        {"page_number": 1, "quote": "Includes mandatory health insurance fee of USD 600.00.", "field_path": "excluded.insurance"},
+        {"page_number": 1, "quote": "Do not pay the insurance fee separately.", "field_path": "excluded.insurance"}
+      ]
+    }
+  ],
+  "evidence": []
+}
