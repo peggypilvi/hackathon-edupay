@@ -76,6 +76,7 @@ export function HncbSiteNav() {
       </div>}
     </div>
 
+    <p className="hncb-page-title">{SERVICE_NAME}</p>
     <nav className="hncb-crumb" aria-label="目前位置">
       <span className="hncb-crumb-home"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none"
         stroke="currentColor" strokeWidth="1.8"><path d="M3.5 11 12 4l8.5 7" /><path d="M6 9.5V20h12V9.5" /><path d="M10 20v-5h4v5" /></svg>首頁</span>
