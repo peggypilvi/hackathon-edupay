@@ -106,7 +106,11 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 檢視 C 的 `process_pending_documents`、`/agent/replan/pending` 與 `test_fx_agent_api.py`，確認 A 的確認事件已由 C 消費並重規劃；未新增程式。
   - 驗證：`python -m pytest tests/integration/test_fx_agent_api.py tests/integration/test_document_payment.py -q` 26 passed；先前全測試 127 passed。未手動操作前端，也未呼叫 AWS。
   - 已完成：6 份虛構 PDF、預期 JSON 與 SHA-256 manifest（`fixtures/documents/`），提案記於 DECISIONS.md，等 D 審查 provenance 比對；`tests/unit/test_document_fixtures.py` 19 passed，全測試 146 passed，無 AWS 呼叫。
-  - 待辦：確認後前端自動觸發重規劃（已決定照 B 的做法，確認 commit 後同步呼叫 C 的 `replan`，見 DECISIONS.md「A→C 文件確認後重規劃」，待 C 確認後實作；確認前影響預覽暫不做）；請 B 以文字（PR 或 DECISIONS）確認 sample_set 可使用；模型實際抽取 01–06 的結果待 D 的 provenance 與受控推論後比對 `expected/sample_*.json`。
+  - 待辦：確認後前端自動觸發重規劃（已決定照 B 的做法，確認 commit 後同步呼叫 C 的 `replan`，見 DECISIONS.md「A→C 文件確認後重規劃」，待 C 確認後實作；確認前影響預覽暫不做）；~~請 B 以文字確認 sample_set 可使用~~（B 已於 2026-12-02 在 DECISIONS 書面確認）；模型實際抽取 01–06 的結果待 D 的 provenance 與受控推論後比對 `expected/sample_*.json`。
+- 2026-12-02 合併 B 的 `d5632fd`（快轉，無衝突）
+  - B 在 DECISIONS 回覆 A 的三項請求：sample_set 書面同意（含測試與 demo）；款項編輯後選定方案失效是正確行為，B 不自動重驗；付款方式代碼同意 `wire`／`card`／`third_party`／`ach`，之後新增會先通知 A。B 也改了 `fixtures/documents/README.md` 的授權說明。
+  - A 跟著更新 manifest 的 `use_approved_by`，並在 DECISIONS 原「請 B 補書面確認」處註明已完成。B 的付款比較新增機會成本等計算，未改 A 的模組。
+  - 驗證：後端 298 passed、6 skipped；前端 `tsc --noEmit` 通過；Alembic 單一 head `0008_card_fx_details`。
 - 2026-12-02 修正付款方式代碼不一致
   - 實際 bug：12/01 以 Gemini 抽出的 Enrollment Deposit 存成 `["international wire transfer", "credit card"]`，B 只認 `wire`／`card`／`third_party`／`ach`，付款比較全部顯示不可行。
   - 修正：schema 只接受這四個代碼；抽取層把文件寫法對應成代碼，對不上的丟掉；prompt 寫明代碼；確認頁與編輯表單加付款方式勾選；繳費總覽對無法辨識的舊值顯示提示。舊資料不 migration，由使用者用編輯修正。
