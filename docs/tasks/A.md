@@ -107,6 +107,10 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 驗證：`python -m pytest tests/integration/test_fx_agent_api.py tests/integration/test_document_payment.py -q` 26 passed；先前全測試 127 passed。未手動操作前端，也未呼叫 AWS。
   - 已完成：6 份虛構 PDF、預期 JSON 與 SHA-256 manifest（`fixtures/documents/`），提案記於 DECISIONS.md，等 D 審查 provenance 比對；`tests/unit/test_document_fixtures.py` 19 passed，全測試 146 passed，無 AWS 呼叫。
   - 待辦：確認後前端自動觸發重規劃（已決定照 B 的做法，確認 commit 後同步呼叫 C 的 `replan`，見 DECISIONS.md「A→C 文件確認後重規劃」，待 C 確認後實作；確認前影響預覽暫不做）；請 B 以文字（PR 或 DECISIONS）確認 sample_set 可使用；模型實際抽取 01–06 的結果待 D 的 provenance 與受控推論後比對 `expected/sample_*.json`。
+- 2026-12-02 修正付款方式代碼不一致
+  - 實際 bug：12/01 以 Gemini 抽出的 Enrollment Deposit 存成 `["international wire transfer", "credit card"]`，B 只認 `wire`／`card`／`third_party`／`ach`，付款比較全部顯示不可行。
+  - 修正：schema 只接受這四個代碼；抽取層把文件寫法對應成代碼，對不上的丟掉；prompt 寫明代碼；確認頁與編輯表單加付款方式勾選；繳費總覽對無法辨識的舊值顯示提示。舊資料不 migration，由使用者用編輯修正。
+  - 驗證：後端 294 passed、6 skipped；前端 `tsc --noEmit` 通過；重建 Docker 後實測自由文字回 422，標準代碼的款項付款比較有 5 個可行電匯方案。未在瀏覽器點擊。
 - 2026-12-02 新增編輯已確認款項
   - 後端 `PATCH /obligations/{id}`：部分更新；可改名稱、收款方、金額、截止日、付款方式、參考編號、收款資料（只接受 H2 讀的三個鍵）；不可改幣別與狀態；`sent`／`received` 回 409 `OBLIGATION_LOCKED`；有變更才遞增款項與使用者 revision，並鎖住同一列。不動 `source_key`、來源 id 與原文。
   - 連動：B 的選定方案因版本過期而失效（預期行為）；A 不建立重規劃事件，待 C 決定事件類型；D 的舊草稿會被版本檢查擋下。

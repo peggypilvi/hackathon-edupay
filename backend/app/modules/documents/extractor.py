@@ -22,6 +22,9 @@ not yet approved: state the condition and leave it pending_review, the user deci
 If the bill a deduction applies to is not in this document, do not create the deduction; put it
 in `excluded` with the reason and the target reference in candidate_data.
 Omit `allowed_methods` unless the document states payment methods; never return an empty list.
+`allowed_methods` may only contain these codes: "wire" (international wire or bank transfer),
+"card" (credit or debit card), "third_party" (a named third-party payment service), "ach" (ACH or
+e-check). Do not write the document's wording there.
 If the document states, for paying an obligation, a beneficiary name, a bank identifier (SWIFT/BIC
 or bank code) or an account number, copy each one exactly as written into that obligation's
 `recipient_details` with the keys recipient_name, recipient_bank_code and account_number. Include
@@ -66,6 +69,29 @@ class DocumentExtractionOutputError(Exception):
 # The only recipient keys the H2 remittance draft (huanan/draft_inputs.py) reads. Anything else a
 # model adds, for example a copy of the payee, is dropped.
 RECIPIENT_KEYS = ("recipient_name", "recipient_bank_code", "account_number")
+
+# Map the wording documents and models use to B's payment method codes. The tuple order is the
+# output order. Unrecognised wording is dropped, never guessed.
+_METHOD_PATTERNS = (
+    ("wire", re.compile(r"\bwire\b|telegraphic|\bswift\b|bank transfer|電匯|匯款", re.IGNORECASE)),
+    ("card", re.compile(r"\bcard\b|\bvisa\b|mastercard|\bamex\b|信用卡|刷卡", re.IGNORECASE)),
+    ("third_party", re.compile(r"third[\s_-]?party|flywire|paypal|第三方", re.IGNORECASE)),
+    ("ach", re.compile(r"\bach\b|\be[\s-]?check\b", re.IGNORECASE)),
+)
+
+
+def _payment_method_codes(value: object) -> list[str] | None:
+    """Normalise model output to payment method codes. None when the value is not a list."""
+    if not isinstance(value, list):
+        return None
+    entries = [entry.strip() for entry in value if isinstance(entry, str)]
+    # Always in the order of _METHOD_PATTERNS, so equal sets give equal lists.
+    return [
+        code
+        for code, pattern in _METHOD_PATTERNS
+        if any(entry == code or pattern.search(entry.replace("_", " ")) for entry in entries)
+    ]
+
 
 _FENCE = re.compile(r"^\s*```[A-Za-z0-9_-]*\s*\n(.*?)\n\s*```\s*$", re.DOTALL)
 
@@ -120,8 +146,14 @@ def _clean_model_payload(payload: dict[str, object]) -> dict[str, object]:
                 new_items.append(item)
                 continue
             item = dict(item)
-            if item.get("allowed_methods") == []:
-                del item["allowed_methods"]
+            if "allowed_methods" in item:
+                methods = _payment_method_codes(item["allowed_methods"])
+                if methods is None:
+                    pass  # not a list: leave it for ImportDraft to report
+                elif methods:
+                    item["allowed_methods"] = methods
+                else:
+                    del item["allowed_methods"]  # nothing recognisable: "not stated"
             if key == "proposed_obligations" and "recipient_details" in item:
                 details = item["recipient_details"]
                 kept_details = {

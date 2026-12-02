@@ -308,6 +308,25 @@ def test_edit_obligation_updates_fields_and_bumps_revisions(api):
         ) == 1
 
 
+def test_edit_obligation_fixes_payment_methods(api):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    edited = client.patch(f"/api/v1/obligations/{item['id']}", json={
+        "expected_revision": item["revision"], "allowed_methods": ["wire", "card"]})
+    assert edited.status_code == 200 and edited.json()["data"]["allowed_methods"] == ["wire", "card"]
+
+
+def test_manual_draft_with_method_wording_is_rejected(api):
+    client, _, _ = api
+    form = {"proposed_obligations": [{
+        "name": "Fee", "currency": "USD", "gross_amount": "10", "due_date": "2027-07-15",
+        "allowed_methods": ["international wire transfer"]}]}
+    response = client.post("/api/v1/documents/import", data={"manual": json.dumps(form)})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "INVALID_MANUAL_DRAFT"
+
+
 def test_edit_obligation_without_changes_keeps_revision(api):
     client, _, _ = api
     assert _confirm(client, _manual_import(client)).status_code == 200
@@ -345,6 +364,7 @@ def test_edit_obligation_invalidates_selected_payment_option(api):
         {"name": None},
         {"due_date": None},
         {"allowed_methods": []},
+        {"allowed_methods": ["credit card"]},                  # only B's method codes
         {"recipient_details": {"swift": "X"}},                 # only the keys H2 reads
         {"status": "sent"},                                    # status has its own endpoint
         {},                                                    # nothing to change

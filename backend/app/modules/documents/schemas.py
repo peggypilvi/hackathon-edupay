@@ -15,6 +15,11 @@ from typing_extensions import Annotated
 
 Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
 
+# Payment method codes B's payment comparison understands (optimizer/costs.py). Free text such as
+# "international wire transfer" would make every option look ineligible, so only these are stored.
+PAYMENT_METHODS = ("wire", "card", "third_party", "ach")
+PaymentMethod = Literal["wire", "card", "third_party", "ach"]
+
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -34,7 +39,7 @@ class ObligationDraft(StrictModel):
     currency: Currency
     gross_amount: Decimal = Field(gt=0, max_digits=20, decimal_places=6)
     due_date: date
-    allowed_methods: list[str] = Field(default_factory=lambda: ["wire"], min_length=1)
+    allowed_methods: list[PaymentMethod] = Field(default_factory=lambda: ["wire"], min_length=1)
     reference_no: str | None = Field(default=None, max_length=120)
     recurrence: str | None = Field(default=None, max_length=80)
     recipient_details: dict[str, str] = Field(default_factory=dict)
@@ -133,7 +138,7 @@ class UpdateObligationRequest(StrictModel):
     payee: str | None = Field(default=None, max_length=200)
     gross_amount: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=6)
     due_date: date | None = None
-    allowed_methods: list[str] | None = Field(default=None, min_length=1)
+    allowed_methods: list[PaymentMethod] | None = Field(default=None, min_length=1)
     reference_no: str | None = Field(default=None, max_length=120)
     recipient_details: dict[str, Annotated[str, StringConstraints(max_length=200)]] | None = None
 

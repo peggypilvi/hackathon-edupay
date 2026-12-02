@@ -31,6 +31,7 @@ type EditForm = {
   payee: string
   gross_amount: string
   due_date: string
+  allowed_methods: string[]
   reference_no: string
   recipient_details: Record<string, string>
 }
@@ -44,12 +45,26 @@ const RECIPIENT_FIELDS: { key: string; label: string }[] = [
 
 const LOCKED: Status[] = ['sent', 'received']
 
+// Payment method codes the payment comparison (B) understands, in its order.
+const PAYMENT_METHODS: { code: string; label: string }[] = [
+  { code: 'wire', label: '國際電匯' },
+  { code: 'card', label: '信用卡' },
+  { code: 'third_party', label: '第三方支付' },
+  { code: 'ach', label: 'ACH／電子支票' },
+]
+const METHOD_CODES = PAYMENT_METHODS.map(({ code }) => code)
+
+function unknownMethods(item: Obligation): string[] {
+  return item.allowed_methods.filter((method) => !METHOD_CODES.includes(method))
+}
+
 function toForm(item: Obligation): EditForm {
   return {
     name: item.name,
     payee: item.payee ?? '',
     gross_amount: item.gross_amount,
     due_date: item.due_date,
+    allowed_methods: item.allowed_methods.filter((method) => METHOD_CODES.includes(method)),
     reference_no: item.reference_no ?? '',
     recipient_details: { ...item.recipient_details },
   }
@@ -123,6 +138,10 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
 
   async function saveEdit(item: Obligation) {
     if (!form) return
+    if (!form.allowed_methods.length) {
+      setError('請至少勾選一種收款方接受的付款方式。')
+      return
+    }
     setSaving(true)
     setError('')
     try {
@@ -135,6 +154,7 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
           payee: form.payee || null,
           gross_amount: form.gross_amount,
           due_date: form.due_date,
+          allowed_methods: form.allowed_methods,
           reference_no: form.reference_no || null,
           recipient_details: Object.fromEntries(
             Object.entries(form.recipient_details).filter(([, value]) => value.trim())),
@@ -191,6 +211,8 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
               <strong>{item.name}</strong>
               <span>{item.payee ?? '收款方未提供'} · 截止 {item.due_date}</span>
               <span>最晚匯出 {item.latest_send_date}</span>
+              {unknownMethods(item).length > 0 && <span className="a-error">
+                付款方式無法辨識（{unknownMethods(item).join('、')}），付款比較會判定為不可行，請按「編輯」重新勾選。</span>}
               {item.source_evidence.map((evidence, index) => <span className="a-evidence" key={index}>
                 來源 {evidence.document_id ?? '手動輸入'}{evidence.page_number ? ` · 第 ${evidence.page_number} 頁` : ''}
                 {evidence.quote ? ` · ${evidence.quote}` : ''}
@@ -222,6 +244,15 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
                   onChange={(event) => setForm({ ...form, gross_amount: event.target.value })} /></label>
                 <label>截止日<input type="date" value={form.due_date} onChange={(event) => setForm({ ...form, due_date: event.target.value })} /></label>
                 <label>參考編號<input value={form.reference_no} onChange={(event) => setForm({ ...form, reference_no: event.target.value })} /></label>
+                <fieldset>
+                  <legend>收款方接受的付款方式</legend>
+                  {PAYMENT_METHODS.map(({ code, label }) => <label className="a-check" key={code}>
+                    <input type="checkbox" checked={form.allowed_methods.includes(code)} onChange={(event) => setForm({
+                      ...form,
+                      allowed_methods: METHOD_CODES.filter((method) => method === code
+                        ? event.target.checked : form.allowed_methods.includes(method)),
+                    })} />{label}</label>)}
+                </fieldset>
                 {RECIPIENT_FIELDS.map(({ key, label }) => <label key={key}>{label}
                   <input value={form.recipient_details[key] ?? ''} onChange={(event) => setForm({
                     ...form, recipient_details: { ...form.recipient_details, [key]: event.target.value },

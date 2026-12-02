@@ -26,7 +26,7 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 | A | GET /obligations | — | obligations[] 含 net_amount/latest_send_date |
 | A | GET /incomes | — | incomes[] |
 | A | PATCH /obligations/{id}/status | status, expected_revision | obligation |
-| A | PATCH /obligations/{id} | expected_revision＋要改的欄位（name、payee、gross_amount、due_date、allowed_methods、reference_no、recipient_details；不可改 currency） | obligation（A 提案，待 B/C/D 審查，見 DECISIONS） |
+| A | PATCH /obligations/{id} | expected_revision＋要改的欄位（name、payee、gross_amount、due_date、allowed_methods、reference_no、recipient_details；不可改 currency；allowed_methods 只接受 wire／card／third_party／ach） | obligation（A 提案，待 B/C/D 審查，見 DECISIONS） |
 | B | GET /accounts | — | accounts[]（含 status：active/revoked/expired） |
 | B | POST /accounts | bank_code,type,currency,balance,available_amount（金額字串，拒絕 number） | account＋plan_update |
 | B | PATCH /accounts/{id} | editable fields（僅手動帳戶，連結帳戶 409） | account＋plan_update |

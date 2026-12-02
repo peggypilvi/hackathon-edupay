@@ -71,6 +71,15 @@ const RECIPIENT_FIELDS: { key: string; label: string }[] = [
   { key: 'account_number', label: '收款帳號' },
 ]
 
+// Payment method codes the payment comparison (B) understands, in its order.
+const PAYMENT_METHODS: { code: string; label: string }[] = [
+  { code: 'wire', label: '國際電匯' },
+  { code: 'card', label: '信用卡' },
+  { code: 'third_party', label: '第三方支付' },
+  { code: 'ach', label: 'ACH／電子支票' },
+]
+const METHOD_CODES = PAYMENT_METHODS.map(({ code }) => code)
+
 type Envelope<T> = { data: T; revision: number }
 
 async function request<T>(path: string, init: RequestInit): Promise<Envelope<T>> {
@@ -329,6 +338,15 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
           <label>金額<input inputMode="decimal" value={item.gross_amount} onChange={(event) => updateObligation(index, { gross_amount: event.target.value })} /></label>
           <label>截止日<input type="date" value={item.due_date} onChange={(event) => updateObligation(index, { due_date: event.target.value })} /></label>
           <label>參考編號<input value={item.reference_no ?? ''} onChange={(event) => updateObligation(index, { reference_no: event.target.value || null })} /></label>
+          <fieldset>
+            <legend>收款方接受的付款方式</legend>
+            {PAYMENT_METHODS.map(({ code, label }) => <label className="a-check" key={code}>
+              <input type="checkbox" checked={item.allowed_methods.includes(code)} onChange={(event) => updateObligation(index, {
+                allowed_methods: METHOD_CODES.filter((method) => method === code
+                  ? event.target.checked : item.allowed_methods.includes(method)),
+              })} />{label}</label>)}
+            {!item.allowed_methods.length && <p className="a-error">請至少勾選一種付款方式。</p>}
+          </fieldset>
           {RECIPIENT_FIELDS.map(({ key, label }) => <label key={key}>{label}
             <input value={item.recipient_details?.[key] ?? ''} onChange={(event) => updateRecipient(index, key, event.target.value)} /></label>)}
           {!RECIPIENT_FIELDS.every(({ key }) => item.recipient_details?.[key]) && <p className="a-muted">
@@ -382,7 +400,7 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
         })}
         <button disabled={busy || !(
           review.data.proposed_obligations.length || review.data.deductions.length || review.data.incomes.length
-        )} onClick={confirmImport}>
+        ) || review.data.proposed_obligations.some((item) => !item.allowed_methods.length)} onClick={confirmImport}>
           {busy ? '確認中…' : '確認並加入繳費清單'}
         </button>
       </div>}

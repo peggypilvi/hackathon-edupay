@@ -130,6 +130,52 @@ def test_clean_payload_treats_empty_allowed_methods_as_not_stated() -> None:
     assert parsed.proposed_obligations[0].allowed_methods == ["wire"]
 
 
+@pytest.mark.parametrize(
+    ("stated", "codes"),
+    [
+        (["international wire transfer", "credit card"], ["wire", "card"]),  # the real bad row
+        (["Wire transfer via CRU payment portal"], ["wire"]),
+        (["bank_transfer"], ["wire"]),
+        (["Credit or debit card via the housing portal"], ["card"]),
+        (["Visa, Mastercard, AMEX via portal"], ["card"]),
+        (["ACH / e-check"], ["ach"]),
+        (["third_party"], ["third_party"]),
+        (["Flywire"], ["third_party"]),
+        (["國際電匯", "信用卡"], ["wire", "card"]),
+        (["wire", "wire", "card"], ["wire", "card"]),
+        (["card", "wire"], ["wire", "card"]),
+    ],
+)
+def test_clean_payload_maps_method_wording_to_codes(stated, codes) -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    parsed = ImportDraft.model_validate(_clean_model_payload(
+        {"proposed_obligations": [_model_obligation(allowed_methods=stated)]}
+    ))
+    assert parsed.proposed_obligations[0].allowed_methods == codes
+
+
+@pytest.mark.parametrize("stated", [["Please check the portal"], ["cash"], ["U.S. bank accounts only"], [42]])
+def test_clean_payload_drops_unrecognised_methods(stated) -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    cleaned = _clean_model_payload({"proposed_obligations": [_model_obligation(allowed_methods=stated)]})
+    assert "allowed_methods" not in cleaned["proposed_obligations"][0]  # treated as not stated
+    assert ImportDraft.model_validate(cleaned).proposed_obligations[0].allowed_methods == ["wire"]
+
+
+def test_schema_rejects_method_wording_that_was_not_normalised() -> None:
+    from pydantic import ValidationError
+
+    from app.modules.documents.schemas import ImportDraft
+
+    with pytest.raises(ValidationError):
+        ImportDraft.model_validate({"proposed_obligations": [
+            _model_obligation(allowed_methods=["international wire transfer"])]})
+
+
 def test_clean_payload_keeps_stated_methods() -> None:
     from app.modules.documents.extractor import _clean_model_payload
 

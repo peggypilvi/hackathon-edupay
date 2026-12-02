@@ -304,7 +304,7 @@ B 只改了測試，D 的程式沒動：
 - **背景：**以 Haiku 4.5（us-west-2，經 D 的共用 Gateway）實測 A 的合成文件文字，發現模型輸出會直接影響正式匯入流程：用 ```` ```json ```` 程式碼框包住 JSON、`allowed_methods` 回傳空陣列導致整份草稿被 schema 拒絕、多份文件都沿用範例 UUID、把抵扣標成 confirmed、把補助建成收入。模型輸出視為不可信，所以規則寫在程式裡，不靠 prompt。
 - **規則（`backend/app/modules/documents/extractor.py`）：**
   1. 解析 JSON 時，依序嘗試原文、去掉 markdown 程式碼框、取最外層 `{ … }`；結果必須是 JSON 物件，且仍要通過 `ImportDraft` 驗證。
-  2. `allowed_methods` 為空陣列視為「文件未載明」，等同省略，套用 schema 預設。使用者手動輸入的 schema 驗證不變。
+  2. `allowed_methods` 為空陣列視為「文件未載明」，等同省略，套用 schema 預設。2026-12-02 補充：文字寫法先正規化為 B 的四個代碼，對不上的丟掉，見「A 修正：款項的付款方式只存 B 認得的代碼」。
   3. 不採用模型給的 `id`：款項、抵扣、收入都由伺服器發新 UUID，抵扣的 `obligation_id` 依對照表重新連結。多檔合併時不再撞 id。
   4. 模型輸出的抵扣與收入一律強制為 `pending_review`。只有使用者能確認。
   5. 找不到對應款項（連結指向文件內不存在的款項，或沒有連結）的抵扣，移到 `excluded`，附原因、金額、幣別、條件與原文證據，由使用者在確認頁連結。
@@ -345,6 +345,18 @@ B 只改了測試，D 的程式沒動：
 - **驗證：**`tests/integration/test_document_payment.py` 新增編輯成功與版本遞增、無變更不遞增、選定方案失效、11 種無效輸入、版本衝突、鎖定、404 與跨使用者隔離。後端全套 275 passed、6 skipped；前端 `tsc --noEmit` 通過；重建 Docker 後經前端代理實測編輯成功、過期版本 409、改幣別 422。未在 PostgreSQL 驗證鎖定行為，未在瀏覽器點擊操作。
 - **狀態：**A 已實作於 `Tina`，待 B、C、D 審查。`docs/API.md` 已加入此端點並標示待審查。
 
+## 2026-12-02｜A 修正：款項的付款方式只存 B 認得的代碼（A 實作，待 B 審查）
+- **問題（實際發生）：**一筆從文件抽出的款項（Enrollment Deposit，12/01 以 Gemini 抽取）存成 `allowed_methods = ["international wire transfer", "credit card"]`。B 的付款比較只認 `wire`、`card`、`third_party`、`ach`，字串對不上，結果所有方案都顯示「收款方不接受電匯／信用卡」。原因是 prompt 沒有規定代碼，schema 也只要求「至少一個字串」。
+- **代碼以 B 現有的四個為準：**`wire`（國際電匯、銀行轉帳）、`card`（信用卡、簽帳卡）、`third_party`（具名的第三方支付）、`ach`（ACH、電子支票）。來源是 B 的 `optimizer/costs.py`。B 新增方式時，A 的 `documents/schemas.py` 的 `PAYMENT_METHODS` 與前端勾選清單要一起改。
+- **變更：**
+  1. **schema（契約收緊）：**`ObligationDraft.allowed_methods` 與 `PATCH /obligations/{id}` 的 `allowed_methods` 只接受這四個代碼。確認或編輯時帶其他文字回 422（手動草稿為 `INVALID_MANUAL_DRAFT`，編輯為 `VALIDATION_ERROR`）。
+  2. **抽取層正規化：**模型或文件的寫法對應到代碼，例如「international wire transfer」「bank transfer」「國際電匯」→ `wire`，「credit card」「Visa, Mastercard」「信用卡」→ `card`，「ACH / e-check」→ `ach`，「Flywire」→ `third_party`。對不上的值丟掉，不推測；全部丟光時視為未載明（預設 `wire`，使用者在確認頁可改）。輸出依固定順序、去重。prompt 也寫明只能用這四個代碼。
+  3. **前端：**確認頁與繳費總覽的編輯表單都加了付款方式勾選，至少要選一個才能確認或儲存。繳費總覽遇到無法辨識的舊值，會顯示「付款方式無法辨識，付款比較會判定為不可行，請按編輯重新勾選」。
+- **既有資料：**不寫 migration。舊的自由文字值仍可讀出，使用者用編輯修正即可；只要不重新勾選，B 仍會判定不可行。
+- **影響範圍：**A 的 `documents/schemas.py`、`documents/extractor.py`、兩個前端頁面與測試。B 不需修改；B 的 `_allowed` 對空清單視為全部允許，A 不會存空清單。
+- **驗證：**單元測試涵蓋 11 種寫法的對應、4 種無法辨識的寫法被丟掉、未正規化的文字被 schema 拒絕；整合測試涵蓋手動草稿帶自由文字回 422、編輯修正付款方式、編輯帶自由文字回 422。後端全套 294 passed、6 skipped；前端 `tsc --noEmit` 通過。重建 Docker 後經前端代理實測：自由文字回 422；以 `["wire","card"]` 建立的款項，付款比較有 5 個可行的電匯方案，信用卡只因測試帳號「尚未登錄信用卡」而不可行。未在瀏覽器點擊操作。
+- **狀態：**A 已實作於 `Tina`，待 B 確認代碼清單。
+
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
 
@@ -358,6 +370,7 @@ B 只改了測試，D 的程式沒動：
 | C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | 待回覆，C 同意前 A 不實作 |
 | D、全隊 | 討論 demo 時是否放寬「只送 manifest 內合成文件」的上傳限制，三個選項見該節；選項三需問主辦方 | 「A 提案：demo 上傳限制是否放寬」 | 待討論 |
 | B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | 待回覆 |
+| B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 待回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 待回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |
 ### D H2 資料接線（唯讀）
