@@ -433,3 +433,7 @@ D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C
 ### D Demo 重置與驗收
 
 D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清理。重新執行會回到乾淨環境，無須刪除共用資料或新增 reset API。候選 0007 與 H2 router 只在隔離 Demo 掛載。CI 增加隔離 PostgreSQL 驗收與前端測試，無須 AWS 憑證。A/B/C 的 API、資料表與金融規則維持原規格。
+
+### D 候選遷移重新排序
+
+整合 B 的 `0007_reference_accounts`、`0008_card_fx_details` 後，H2 候選遷移更新為 `0009_huanan_mock_drafts`，直接接 `0008_card_fx_details`。仍只在隔離驗收載入，日常 Alembic 維持單一共用 head。B 的資金變動現在會刷新選定方案並觸發重規劃，D 以草稿內容差異拒絕舊草稿。

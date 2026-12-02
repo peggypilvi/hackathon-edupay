@@ -3,8 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0007_huanan_mock_drafts"
-down_revision = "0006_fx_agent"
+revision = "0009_huanan_mock_drafts"
+down_revision = "0008_card_fx_details"
 branch_labels = None
 depends_on = None
 

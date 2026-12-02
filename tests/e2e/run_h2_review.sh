@@ -46,6 +46,7 @@ done
 if [[ "$mode" == backend ]]; then
   docker run --rm --network "$name" -v "$PWD/backend:/workspace/backend:ro" \
     -v "$PWD/tests:/workspace/tests:ro" -v "$PWD/docs/API.md:/workspace/docs/API.md:ro" \
+    -v "$PWD/fixtures:/workspace/fixtures:ro" \
     -e "DATABASE_URL=$database_url" -e "EDUPAY_H2_TEST_DATABASE_URL=$database_url" \
     -e BEDROCK_MODE=mock -e C_AGENT_LLM=false "$api_image" \
     sh -c 'alembic upgrade head && alembic current && python -m pytest -p no:cacheprovider'
@@ -54,8 +55,9 @@ fi
 
 docker run -d --rm --name "$api" --network "$name" --network-alias api \
   -v "$PWD/backend:/workspace/backend:ro" -v "$PWD/tests/e2e:/workspace/e2e:ro" \
+  -v "$PWD/fixtures:/workspace/fixtures:ro" \
   -e "DATABASE_URL=$database_url" -e EDUPAY_H2_REVIEW=true -e BEDROCK_MODE=mock \
-  -e C_AGENT_LLM=false -e PYTHONPATH=/workspace/backend:/workspace/e2e "$api_image" sh -ec '
+  -e C_AGENT_LLM=false -e BANK_RATES_MODE=off -e PYTHONPATH=/workspace/backend:/workspace/e2e "$api_image" sh -ec '
     printf "%s\n" "[alembic]" "script_location = /workspace/backend/migrations" \
       "prepend_sys_path = /workspace/backend" "version_path_separator = os" \
       "version_locations = /workspace/backend/migrations/versions:/workspace/backend/app/modules/huanan/migration_proposals" \

@@ -57,16 +57,16 @@ def test_h2_migration_review_upgrade_and_downgrade(tmp_path):
         return result.stdout
 
     try:
-        assert "0006_fx_agent (head)" in migrate("heads", candidate=False)
-        assert "0007_huanan_mock_drafts" not in migrate("heads", candidate=False)
-        migrate("upgrade", "0006_fx_agent", candidate=False)
+        assert "0008_card_fx_details (head)" in migrate("heads", candidate=False)
+        assert "0009_huanan_mock_drafts" not in migrate("heads", candidate=False)
+        migrate("upgrade", "0008_card_fx_details", candidate=False)
         existing_tables = set(inspect(target).get_table_names())
         with sessions.begin() as session:
             user_id = uuid4()
             session.add(User(id=user_id, is_mock=True, customer_status="huanan_linked"))
 
         migrate("upgrade", "head")
-        assert "0007_huanan_mock_drafts (head)" in migrate("current")
+        assert "0009_huanan_mock_drafts (head)" in migrate("current")
         tables = inspect(target)
         assert set(tables.get_table_names()) - existing_tables == {
             "huanan_mock_drafts", "huanan_mock_confirmations",
@@ -93,8 +93,8 @@ def test_h2_migration_review_upgrade_and_downgrade(tmp_path):
         )
         assert confirmed.snapshot == snapshot
 
-        migrate("downgrade", "0006_fx_agent")
-        assert "0006_fx_agent" in migrate("current", candidate=False)
+        migrate("downgrade", "0008_card_fx_details")
+        assert "0008_card_fx_details" in migrate("current", candidate=False)
         assert set(inspect(target).get_table_names()) == existing_tables
         with sessions() as session:
             assert session.get(User, user_id).customer_status == "huanan_linked"

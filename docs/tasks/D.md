@@ -14,13 +14,13 @@ D 維護華南模擬服務、共用 App、Docker Compose、Alembic、CI 與 Bedr
 
 ## 共用環境啟用前
 
-- [ ] **跨組審查**。A 確認收款證據及確認期間的款項更新策略。B 的資金鎖已接上，仍需確認選定付款方案的更新策略。C 確認計畫更新的同步方式及計畫如何攜帶資金版本。相關 owner 審查候選 `0007`、回退範圍與同款項只能全額確認一次的規則，並確認實際 Alembic head。[決策紀錄](../DECISIONS.md)
+- [ ] **跨組審查**。A 確認收款證據及確認期間的款項更新策略。B 的資金鎖已接上，仍需確認選定付款方案的更新策略。C 確認計畫更新的同步方式及計畫如何攜帶資金版本。相關 owner 審查候選 `0009_huanan_mock_drafts`、回退範圍與同款項只能全額確認一次的規則，並確認實際 Alembic head。[決策紀錄](../DECISIONS.md)
 - [ ] **共用驗收**。審查後註冊 H2 路由、啟用前端、跑 GitHub Actions 並用合成資料複驗。與組員完成 60 秒人工彩排及離線備案。現行共用環境預設保留離線草稿示範。
 - [ ] **AWS 競賽確認**。Claude Haiku 4.5 的非金融文字推論曾在 Sandbox 通過。真實文件／策略工具流程仍需主辦方確認可用模型、額度與合成金融資料規則，再協調唯一的 AWS 時段。
 
 ## 驗收紀錄
 
-- `bash tests/e2e/run_h2_review.sh --backend`：既有 Alembic 遷移到 `0006_fx_agent`，隔離 PostgreSQL **142 項測試通過**。含候選遷移升級／回退、併發唯一性、鎖定、跨使用者與交易回滾。
+- `bash tests/e2e/run_h2_review.sh --backend`：既有 Alembic 遷移到 `0008_card_fx_details`，隔離 PostgreSQL **305 項測試通過**。含候選遷移升級／回退、併發唯一性、鎖定、跨使用者與交易回滾。
 - `bash tests/e2e/run_h2_review.sh --browser`：A–D Chrome 驗收通過。合成補助讓學費由 USD 16,330 降至 14,330、待換由 11,330 降至 9,330。驗證換匯計畫、華南報價、同鍵重試、資金異動回 409、同款項防重複與新工作階段。
 - 於 `frontend/` 執行 `node --experimental-strip-types --test tests/huanan*.test.mjs`。前端 build 與華南測試在本機驗證，GitHub Actions 尚待本次變更推送後執行。
 
