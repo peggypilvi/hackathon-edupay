@@ -25,6 +25,12 @@ class RemittanceSnapshot:
     payment_reference: str
     source_document_ids: tuple[str, ...]
     eligible: bool
+    obligation_revision: int | None = None
+    funding_revision: int | None = None
+    fx_plan_id: str | None = None
+    fx_plan_revision: int | None = None
+    selection_timestamp: str | None = None
+    recipient_account_digest: str | None = None
 
 
 @dataclass(frozen=True)

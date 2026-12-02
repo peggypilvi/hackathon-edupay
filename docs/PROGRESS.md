@@ -14,10 +14,13 @@
 | F7 重規劃與通知 | C | 可獨立驗證：「AI 通知」頁（舊值→新值、建議行動、Agent 工具紀錄）；文件補助與匯率變動兩情境 SQLite 端到端測試通過 | 預設 deterministic；D Gateway 的 tool-calling 迴圈以腳本 provider 測試通過，真實 AWS 循環待審查與主辦方確認（`C_AGENT_LLM` 預設關閉） | `/agent/replan`、`/agent/replan/pending`、`/agent/runs`、`/notifications` 可用；去重、STALE_REVISION、失敗重試 | Postgres migration `0006_fx_agent` 待 D 確認順序；B 帳戶變更時送 `funding_changed` |
 | F8 付款追蹤 | A | 開發中 | 合成款項 | 手動狀態 API 已實作、revision 檢查；D demo session 已接入 | 狀態整合驗收；匯出不代表收款 |
 | H1 華南報價 | D | 可獨立驗證 | USD 模擬優惠、資格與費用明細 | `/huanan/quotes/{obligation_id}` | 已用 B 成本引擎；H2 草稿與比較頁優惠串接待整合 |
-| H2 模擬換匯／匯款 | D | 開發中：草稿驗證、確認服務、離線確認畫面 | 合成案例及記憶體測試替身 | 契約 | 審查儲存提案、接 A/B/C 快照、資料庫併發與 API 及 UI 接線 |
+| H2 模擬換匯／匯款 | D | 開發中：已有 A/B/C 草稿快照、確認交易內使用 B 資金鎖、PostgreSQL 儲存原型與離線畫面 | 合成案例及記憶體測試替身 | A–D HTTP 與 Chrome 在隔離 PostgreSQL 通過；共用前端預設離線示範 | 候選遷移與同款項防重複通過，待審查；確認 A/C 及選定方案併發一致性、啟用共用路由與前端後複驗 |
 | H3 交易同步 | D | 待做（P1） | 待補 | 契約 | 對照 A 款項與 D 模擬交易 |
 | H4 資金專區 | D | 待做（P1） | 待補 | 待定 | 接 B 資金配置 |
 
 離線介面的案例與驗證方式見 [contracts/README.md](../contracts/README.md)。各業務路徑的規格見 [API.md](API.md)，都使用 `/api/v1` 前綴。
 
 AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證；舊的 `hackathon` profile 曾以非金融合成文字在 us-west-2 測試 Claude Haiku 4.5 成功（見 AWS_SETUP），不能代表 A 新 profile 已驗證。A 確認新 Sandbox Region 為 us-west-2，合成財務文件開發／測試已獲主辦方允許；A 的新 profile、模型可用性與可信 fixture 文件推論路徑仍待驗證／D 整合。A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。
+AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證。AWS adapter 已以非金融合成文字在 Sandbox 實測 1 次成功（us-west-2，Claude Haiku 4.5；見 AWS_SETUP），Region／主要模型與合成金融資料規則待確認；A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。
+
+D 可用 [Demo 操作](DEMO.md) 重建乾淨環境並自動驗收。隔離 PostgreSQL 142 項通過，Chrome 已驗證補助重算、匯款草稿及異常情境。CI 步驟已更新，遠端執行與共用 H2 啟用仍待團隊。

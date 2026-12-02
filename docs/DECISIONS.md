@@ -201,3 +201,34 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 | C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | 待回覆，C 同意前 A 不實作 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 待回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`peggy` 尚未合併進 `Tina` 或 `main`，何時合併請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |
+### D H2 資料接線（唯讀）
+
+D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C 當前同幣別換匯計畫的 ID 和 revision。草稿使用伺服器重新取得的 H1 報價、Decimal 應繳淨額及 B 的新增台幣需求。收款帳號只用來比對是否變更，快照保留雜湊而非帳號明文。仍需換匯時要求符合目前款項版本的 C 計畫；已分配足額外幣時可無計畫。使用既有 A/B/C 服務，未變更公開 API、共用 schema、既有 fixtures 或計價規則。持久化階段仍須審查與驗證 A/B/C 跨寫入一致性。
+
+### D H2 PostgreSQL 儲存原型（待審查）
+
+以 D 模組獨立 metadata 驗證草稿與確認紀錄，不接入共用 Alembic 或 API。確認交易使用使用者範圍的 PostgreSQL advisory lock，並以同草稿及同使用者冪等鍵的唯一約束作雙重保障。A/B/C 可在同一 session 的輸入接線會另行審查，其中 B 使用既有 `lock_funding_snapshot`。原型測試只在隔離 PostgreSQL 建表，涵蓋併發重送、鍵衝突、使用者隔離及保存後交易回滾。
+
+### D H2 交易內接線
+
+建立草稿時使用 B 的唯讀資金快照；確認時在 D 使用者鎖取得後呼叫 `lock_funding_snapshot`，於同一 PostgreSQL session 重算 A/B/C 快照、驗證並寫入模擬確認紀錄。沿用 B 已審查的資金鎖介面。A 的款項與收款資料、B 選定方案及 C 的計畫仍比對版本和內容；這些資料的跨寫入鎖定仍待 owner 確認。共用 migration 與 HTTP／前端接線仍待審查。
+
+### D H2 HTTP 接線（測試路由）
+
+實作 API.md 既有建立／確認路徑，只在測試 app 掛載。身分沿用 D 的 session，請求不接收使用者 ID 或自行輸入的金額。回應只提供檢視所需的草稿欄位，省略帳號與其雜湊；確認結果以草稿 ID 識別。測試路由一律要求額外核對，正式首筆／高額政策仍待確認。過期、版本變更與冪等衝突回 409，未連結回 403，未知草稿回 404。正式啟用待共用遷移及跨組一致性審查。
+
+### D H2 前端契約接線
+
+華南頁面的 H2 API 模式預設關閉。隔離整合環境可在 Vite 設定 `VITE_HUANAN_DRAFTS_ENABLED=true` 使用現有建立／確認端點。介面先取得 B 的最新選定方案與 revision，再讀取伺服器草稿。確認重試以草稿 ID 作為同一筆請求的冪等鍵，金額與收款欄位由伺服器提供。A/B/C 供應介面、公開契約及共用 schema 維持原規格，主 app 路由啟用仍待審查。
+
+### D H2 遷移審查稿
+
+候選 `0007_huanan_mock_drafts` 以 `0006_fx_agent` 為基準，僅新增 D 的模擬草稿與確認表，保留既有 A/B/C 表及使用者資料。草稿 FK 指向模擬使用者所在的 `users` 表；確認使用複合 FK 限定同一使用者與草稿。回退會移除這兩張表及其中的模擬紀錄。候選檔置於 D 的 `migration_proposals`，預設 Alembic 不會掃描；待 A/B/C 審查與確認最新 head 後再納入共用遷移。
+
+### D H2 同款項防重複（候選遷移待審查）
+
+發現同一款項可先建立多份草稿，原本只保證同草稿和同冪等鍵不重複。H2 模擬匯款為全額確認，因此 D 在使用者鎖內拒絕已確認款項的新草稿及確認；候選 0007 補上 `(user_id, obligation_id)` 唯一約束。原冪等鍵的重送仍優先回傳原結果。尚未套用候選表的既有環境無需回填。待 A/B/C 審查款項識別與日後分期付款的影響，維持共用 Alembic、正式 API 註冊、金融規則及他組服務原狀。
+
+### D Demo 重置與驗收
+
+D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清理。重新執行會回到乾淨環境，無須刪除共用資料或新增 reset API。候選 0007 與 H2 router 只在隔離 Demo 掛載。CI 增加隔離 PostgreSQL 驗收與前端測試，無須 AWS 憑證。A/B/C 的 API、資料表與金融規則維持原規格。
