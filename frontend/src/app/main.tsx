@@ -10,6 +10,12 @@ import { ComparisonPage } from '../features/optimizer/ComparisonPage'
 import { FxPage } from '../features/fx/FxPage'
 import { NotificationsPage } from '../features/agent/NotificationsPage'
 import { getDemo, type Demo } from '../shared/api'
+import paymentsIcon from '../assets/icons/payments.webp'
+import fundingIcon from '../assets/icons/funding.webp'
+import comparisonIcon from '../assets/icons/comparison.webp'
+import fxIcon from '../assets/icons/fx.webp'
+import notificationsIcon from '../assets/icons/notifications.webp'
+import huananIcon from '../assets/icons/huanan.webp'
 import './styles.css'
 
 type View = typeof views[number]
@@ -102,10 +108,18 @@ function PaymentsWorkspace() {
 }
 
 const features = [
-  { icon: '文', title: 'AI 文件整理', text: '上傳帳單與獎學金通知，自動整理金額、期限與抵扣，避免重複計算。' },
-  { icon: '資', title: '跨行資金整合', text: '連結或手動輸入多家銀行的台幣與外幣，先用既有外幣，少換一次匯。' },
-  { icon: '比', title: '付款方式比較', text: '電匯、信用卡、第三方支付的完整台幣成本與到帳時間，一次看清楚。' },
-  { icon: '匯', title: '智慧換匯與 AI 重規劃', text: '依付款期限與風險偏好分批換匯；新文件或匯率變動時主動更新計畫。' },
+  { icon: paymentsIcon, path: '/payments', title: 'AI 文件整理',
+    text: '上傳錄取通知、帳單與獎學金通知，AI 整理金額、期限與抵扣，避免重複計算。' },
+  { icon: fundingIcon, path: '/funding', title: '跨行資金整合',
+    text: '連結或手動輸入多家銀行的台幣與外幣，先用既有外幣，少換一次匯。' },
+  { icon: comparisonIcon, path: '/comparison', title: '付款方式比較',
+    text: '電匯、信用卡、第三方支付的完整台幣成本與到帳時間，一次看清楚。' },
+  { icon: fxIcon, path: '/fx', title: '期限導向智慧換匯',
+    text: '不只是到價通知：依付款期限、匯率波動與風險偏好安排分批換匯，在期限前穩穩備好外幣。' },
+  { icon: notificationsIcon, path: '/notifications', title: 'AI 主動重新規劃',
+    text: '新帳單、獎學金或匯率一有變動，AI Agent 主動更新計畫，告訴你哪裡變了、下一步做什麼。' },
+  { icon: huananIcon, path: '/huanan', title: '華南一站式服務',
+    text: '不是華南客戶也能先看專屬報價；連結帳戶後，換匯與匯款草稿一站完成（模擬）。' },
 ]
 
 function Landing() {
@@ -121,10 +135,10 @@ function Landing() {
       <Link className="button" to="/dashboard">開始規劃海外繳費</Link>
     </div></section>
     <section className="features" aria-label="主要功能">
-      {features.map((f) => <article className="feature" key={f.title}>
-        <span className="feature-icon" aria-hidden="true">{f.icon}</span>
+      {features.map((f) => <Link className="feature" key={f.title} to={f.path}>
+        <img className="feature-icon" src={f.icon} alt="" width={64} height={64} />
         <h2>{f.title}</h2><p>{f.text}</p>
-      </article>)}
+      </Link>)}
     </section>
     <footer className="site-footer"><div>EduPay AI 黑客松原型 · 銀行帳戶、匯率、優惠與交易皆為模擬資料，不代表真實金融服務。</div></footer>
   </div>
