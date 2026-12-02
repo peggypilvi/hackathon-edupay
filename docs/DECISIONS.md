@@ -433,3 +433,29 @@ D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C
 ### D Demo 重置與驗收
 
 D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清理。重新執行會回到乾淨環境，無須刪除共用資料或新增 reset API。候選 0007 與 H2 router 只在隔離 Demo 掛載。CI 增加隔離 PostgreSQL 驗收與前端測試，無須 AWS 憑證。A/B/C 的 API、資料表與金融規則維持原規格。
+
+## 2026-12-02｜B 提案：換匯分工（C 決定何時換，B 決定在哪家換）（B 已實作 B 端，待 C 確認並實作 C 端）
+- **背景：**C 的換匯計畫目前用單一示範匯率（USD 31.8／32.0）與合成歷史序列，不知道在哪家銀行換；B 的付款比較用六家官網牌告，但只看今天、不知道 C 的換匯日期。兩邊價格差約 1 元（32.0 對 33.0）。
+- **分工原則：**各行牌告 ≈ 市場中價 + 該行相對穩定的加碼，所以兩個問題可以分開回答：
+  - **C（何時換）：**用市場中價看趨勢與區間，決定換匯日期、每批金額、提前執行的參考價。
+  - **B（在哪家換）：**依各行加碼、手續費、使用者在哪家有台幣與外幣決定銀行。哪家最便宜幾乎不隨日期改變。
+- **一致性要求：**B 已改成「外幣不跨行轉帳，只從存放的銀行匯出」。所以 C 的每一批都要在 B 指定的同一家銀行買，存進該行外幣帳戶，最後從同一家匯出；否則外幣會卡在別家。
+- **B 已提供（`peggy`，只新增、不改既有介面）：**
+  - `optimizer.bank_rates.market_rate(session, currency, auto_refresh=True)`，API `GET /reference/market-rate?currency=USD`：各行官網即期牌告平均。格式相容 C 的 `get_rates`（currency、bid、ask、provider、source、as_of、is_mock），另附 `mid`、`best_ask`、`best_bid`、`banks[]`（各行 bid、ask、`markup_vs_mid`）。抓不到牌告時回 `None`。
+  - `funding.service.exchange_bank(session, user_id, obligation_id)`，API `GET /obligations/{id}/exchange-bank`：
+    - 使用者選了電匯且選擇有效 → 那家（`source="selected"`）。
+    - 選了信用卡或第三方支付 → `needs_fx=false`：刷卡以清算日匯率計價，**這筆不需要排換匯批次**。
+    - 沒選或選擇已過期 → 目前比較中最便宜、使用者有帳戶的電匯銀行（`source="cheapest"`；華南沒帳戶也會列入）。
+    - 附該行 `ask`、`bid`、`markup_vs_mid`、`market_mid`。每批成本可估為「該批日期的市場價 + `markup_vs_mid`」。
+  - 選定方案快照（`get_selection`）新增 `bank_id`，付款方案也有 `bank_id`。
+- **請 C（Rita）做：**
+  1. `fx.rates.get_rates` 的基準改用 `market_rate`（例如 ask 用該行 ask 或平均 ask），示範匯率事件再覆寫在上面；`market_rate` 回 `None` 時退回 fixture 並標示。這樣資金分配、現金流、換匯計畫都用真實基準。
+  2. 建計畫時對每筆款項呼叫 `exchange_bank`：
+     - `needs_fx=false` 的款項不排換匯批次。
+     - 其餘每一批標示「在 {name} 換」，價格用該行牌告（或市場價 + 加碼）。
+     - 使用者在付款比較頁改選銀行後，B 會送 `funding_changed` 嗎？目前**不會**（選方案不算資金變動）。請 C 決定是否要 B 在 `select_option` 成功後也呼叫 `replan`（B 可以加，type 建議沿用 `funding_changed`，或 C 新增 `selection_changed`）。
+  3. 歷史區間改用真實資料，例如美國聯準會 FRED 的 USD/TWD 每日序列（`DEXTAUS`）。請先確認不需帳號即可下載、比賽規則允許，並在畫面註明來源與日期；那是市場中價，和各行牌告差一個加碼。
+  4. 文案維持「趨勢與區間」，不稱為「預測」。
+- **B 沒做、限制：**B 的現金流仍以台幣總額計算，不分銀行；某行台幣不夠時，付款比較已加計跨行轉帳 NT$15 並提醒非約定轉帳上限。
+- **驗證：**`tests/unit/test_b_reference.py::test_market_rate_for_c_averages_bank_boards`、`tests/integration/test_funding_api.py::test_exchange_bank_for_c_follows_selection`。
+- **狀態：**B 端已實作於 `peggy`，待 C 確認第 1–4 點。

@@ -359,3 +359,22 @@ def test_hold_vs_spend_opportunity_cost():
 def test_hncb_maintenance_page_is_a_clear_failure():
     with pytest.raises(ValueError, match="maintenance"):
         bank_rates.parse_hncb("<html><body>公告 系統維護中，請您稍後再試</body></html>")
+
+
+def test_market_rate_for_c_averages_bank_boards(session, monkeypatch):
+    monkeypatch.setenv("BANK_RATES_MODE", "live")
+    bank_rates.refresh(session, fetch=fake_fetch, force=True)
+    market = bank_rates.market_rate(session, "USD", auto_refresh=False)
+    boards = [r for r in bank_rates.current_rates(session, auto_refresh=False) if r["currency"] == "USD"]
+    mids = [(Decimal(r["spot_buy"]) + Decimal(r["spot_sell"])) / 2 for r in boards]
+    assert market["mid"] == fmt_q(sum(mids) / len(mids)) and len(market["banks"]) == len(boards) == 6
+    assert market["best_ask"]["ask"] == min((b["ask"] for b in market["banks"]), key=Decimal)
+    assert {"currency", "bid", "ask", "provider", "source", "as_of", "is_mock"} <= set(market)  # 相容 C 的 get_rates
+    one = market["banks"][0]
+    assert Decimal(one["markup_vs_mid"]) == (Decimal(one["ask"]) - Decimal(market["mid"])).quantize(Decimal("0.0001"))
+    assert bank_rates.market_rate(session, "XYZ", auto_refresh=False) is None
+
+
+def fmt_q(value):
+    from app.modules.funding.money import fmt
+    return fmt(value.quantize(Decimal("0.0001")))

@@ -63,6 +63,7 @@ class PaymentOption:
     notes: list[str] = field(default_factory=list)
     rate_source: str | None = None
     needs_new_account: bool = False
+    bank_id: str | None = None  # 電匯從哪家銀行換匯、匯出（C 的換匯批次也在這家）
 
     @property
     def id(self) -> str:
@@ -86,7 +87,7 @@ class PaymentOption:
             "as_of": self.as_of, "revision": self.revision,
             "rank": self.rank, "delta_vs_best_twd": money(self.delta_vs_best_twd),
             "notes": list(self.notes), "rate_source": self.rate_source,
-            "needs_new_account": self.needs_new_account,
+            "needs_new_account": self.needs_new_account, "bank_id": self.bank_id,
         }
 
 
@@ -129,7 +130,7 @@ def _wire(obligation, amount, fx_used, rate, fees, today, *, provider, revision,
                            latest_send_date=send_by, offer_applied=offer,
                            is_mock=bool(rate.get("is_mock", True)) or fees.is_mock or offer,
                            as_of=rate.get("as_of"), revision=revision,
-                           rate_source=rate.get("source"))
+                           rate_source=rate.get("source"), bank_id=bank_id)
     if not _allowed(obligation, "wire"):
         option.eligible, option.reason = False, "收款方不接受電匯"
         return option

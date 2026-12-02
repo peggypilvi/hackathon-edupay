@@ -32,6 +32,8 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 | B | PATCH /accounts/{id} | editable fields（僅手動帳戶，連結帳戶 409） | account＋plan_update |
 | B | DELETE /accounts/{id} | —（僅手動帳戶） | id,removed,plan_update |
 | B | GET /accounts/{id}/transactions | — | transactions[]（華南模擬 API；手動帳戶為空）,is_mock,source |
+| B | GET /obligations/{id}/exchange-bank | — | needs_fx,method,bank_id,name,source(selected/cheapest),ask,bid,markup_vs_mid,market_mid,as_of（給 C：外幣在哪家換） |
+| B | GET /reference/market-rate?currency=USD | — | currency,bid,ask,mid,best_ask,best_bid,banks[](bank_id,name,bid,ask,markup_vs_mid,as_of),provider,source,as_of,is_mock；抓不到為 null |
 | B | GET /connections | — | connections[] |
 | B | POST /connections/mock | bank_code,consent | connection,accounts[],plan_update |
 | B | DELETE /connections/{id} | — | connection（revoked）＋plan_update |

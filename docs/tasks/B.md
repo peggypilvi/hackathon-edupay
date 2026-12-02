@@ -105,3 +105,6 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - 電匯只列使用者有帳戶的銀行（依 `bank_id`）；華南是合作銀行，沒有帳戶也列出並標「需先開戶」。都沒有帳戶時顯示不可行原因。
   - 不考慮外幣跨行轉帳：每家方案只用存在同一家銀行的外幣（扣掉已分給其他款項的），其他方案全額換匯、外幣保留不動。
   - 驗證：後端 299 passed、6 skipped；前端 build 通過；容器內實際資料只列華南、元大，華南用到華南的美元。
+- **2026-12-02 給 C 的換匯分工介面**
+  - 新增 `market_rate`（各行牌告平均、各行加碼）與 `exchange_bank`（這筆在哪家換；選刷卡則不需換匯），以及兩個唯讀 API；付款方案與選定快照新增 `bank_id`。
+  - DECISIONS 新增「B 提案：換匯分工」給 Rita。合併 `Tina` 最新文件更新。
