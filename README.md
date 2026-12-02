@@ -38,7 +38,7 @@ make up
 
 若連接埠已被使用，可執行 `EDUPAY_API_PORT=18181 EDUPAY_WEB_PORT=15174 make up`。前端代理會繼續透過 Docker 內部網路連線。
 
-共用畫面透過 Vite 代理讀取 `fixtures/demo.json`。示範 API 每次讀取相同初始資料，現階段沒有可重置的交易或使用者狀態。Compose 自帶本機設定。自行啟動時，後端可透過 `DATABASE_URL` 設定 PostgreSQL 連線，前端可透過 `API_PROXY_TARGET` 指向 API。一般示範使用模擬資料，無須 AWS 或銀行憑證；文件 AI 線上抽取的暫用 demo provider 是 Gemini Developer API，需另外設定 `GEMINI_API_KEY`。Bedrock Gateway 預設為 Mock，AWS 模式依競賽規則另行啟用。
+共用畫面透過 Vite 代理讀取 `fixtures/demo.json`。唯讀總覽每次讀取相同資料。排練 H2 或重置 Demo 時，使用獨立環境並重新啟動，見 [Demo 操作](docs/DEMO.md)。Compose 自帶本機設定。自行啟動時，後端可透過 `DATABASE_URL` 設定 PostgreSQL 連線，前端可透過 `API_PROXY_TARGET` 指向 API。一般示範使用模擬資料，無須 AWS 或銀行憑證；文件 AI 線上抽取的暫用 demo provider 是 Gemini Developer API，需另外設定 `GEMINI_API_KEY`。Bedrock Gateway 預設為 Mock，AWS 模式依競賽規則另行啟用。
 
 若只需個別啟動，在 `backend/` 的 Python 虛擬環境內執行 `pip install -e '.[test]'` 和 `uvicorn app.main:app --reload`。唯讀示範 API 不需資料庫。另在 `frontend/` 執行 `npm ci` 和 `npm run dev`。
 

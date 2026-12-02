@@ -2,6 +2,8 @@
 
 import argparse
 import json
+from decimal import Decimal
+from uuid import uuid4
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -22,23 +24,65 @@ def verify_browser(base_url, executable):
 
         assert ok(http.get("/api/v1/h2-review")) == {"isolated_h2_review": True}
         ok(http.get("/api/v1/session"))
-        imported = ok(http.post("/api/v1/documents/import", multipart={
-            "files": {"name": "synthetic.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.7 synthetic"},
-            "manual": json.dumps({"proposed_obligations": [{
-                "name": "Synthetic tuition", "currency": "USD", "gross_amount": "1000",
+        tuition_id = str(uuid4())
+
+        def confirm_document(filename, form):
+            imported = ok(http.post("/api/v1/documents/import", multipart={
+                "files": {"name": filename, "mimeType": "application/pdf",
+                          "buffer": b"%PDF-1.7 synthetic " + filename.encode()},
+                "manual": json.dumps(form),
+            }))
+            source = imported["data"]
+            for deduction in source["deductions"]:
+                deduction["effective_status"] = "confirmed"
+            return ok(http.post(f"/api/v1/documents/{source['extraction_id']}/confirm", data={
+                "expected_revision": imported["revision"],
+                **{name: source[name] for name in
+                   ("proposed_obligations", "deductions", "incomes", "excluded", "evidence")},
+            }))
+
+        confirmed = confirm_document("synthetic-invoice.pdf", {
+            "proposed_obligations": [{
+                "id": tuition_id, "name": "Synthetic tuition", "currency": "USD", "gross_amount": "16830",
                 "due_date": "2099-07-15", "allowed_methods": ["wire"], "reference_no": "DEMO-01",
                 "recipient_details": {"recipient_name": "Synthetic University",
                                       "recipient_bank_code": "DEMO", "account_number": "0000000000"},
-            }]}),
-        }))
-        source = imported["data"]
-        ok(http.post(f"/api/v1/documents/{source['extraction_id']}/confirm", data={
-            "expected_revision": imported["revision"],
-            **{name: source[name] for name in
-               ("proposed_obligations", "deductions", "incomes", "excluded", "evidence")},
-        }))
-        account = {"bank_code": "MOCK", "currency": "TWD", "balance": "100000"}
+            }, {
+                "name": "Synthetic housing", "currency": "USD", "gross_amount": "4000",
+                "due_date": "2099-08-15", "allowed_methods": ["wire"], "reference_no": "HOUSING-01",
+            }],
+            "deductions": [{"obligation_id": tuition_id, "amount": "500", "currency": "USD"}],
+        })
+        tuition_id = next(item["id"] for item in confirmed["data"]["obligations"]
+                          if item["name"] == "Synthetic tuition")
+        account = {"bank_code": "MOCK", "currency": "TWD", "balance": "500000"}
         ok(http.post("/api/v1/accounts", data=account))
+        ok(http.post("/api/v1/accounts", data={
+            "bank_code": "MOCK_FX", "type": "fx_deposit", "currency": "USD", "balance": "5000",
+        }))
+
+        def verify_amounts(net, gap, required_fx):
+            assert ok(http.post("/api/v1/agent/replan/pending"))["data"]
+            items = ok(http.get("/api/v1/obligations"))["data"]
+            tuition = next(item for item in items if item["id"] == tuition_id)
+            assert Decimal(tuition["net_amount"]) == Decimal(net)
+            allocation = ok(http.post("/api/v1/funding/allocate", data={}))["data"]
+            tuition_gap = next(item for item in allocation["gaps"] if item["obligation_id"] == tuition_id)
+            assert Decimal(tuition_gap["amount"]) == Decimal(gap)
+            assert sum(Decimal(item["amount"]) for item in allocation["allocations"]
+                       if item["currency"] == "USD") == Decimal("5000")
+            plans = ok(http.get("/api/v1/fx/plans"))["data"]
+            usd_plan = next(item for item in plans if item["currency"] == "USD")
+            assert Decimal(usd_plan["required_amount"]) == Decimal(required_fx)
+            quote = ok(http.get(f"/api/v1/huanan/quotes/{tuition_id}"))["data"]
+            assert quote["eligibility"] is False and quote["quote"]["is_mock"] is True
+            return Decimal(quote["quote"]["cost_twd"])
+
+        original_cost = verify_amounts("16330", "11330", "15330")
+        confirm_document("synthetic-award.pdf", {
+            "deductions": [{"obligation_id": tuition_id, "amount": "2000", "currency": "USD"}],
+        })
+        assert verify_amounts("14330", "9330", "13330") < original_cost
 
         page.goto("/huanan")
         expect(page.get_by_text("連結模擬華南帳戶後即可建立草稿。")).to_be_visible()
@@ -48,14 +92,12 @@ def verify_browser(base_url, executable):
         offer = page.get_by_role("article").filter(has_text="華南客戶專屬優惠")
         offer.get_by_role("button", name="選擇此方案").click()
         expect(offer.get_by_text("已選擇此方案", exact=False)).to_be_visible()
-        replanned = ok(http.post("/api/v1/agent/replan/pending"))
-        assert replanned["data"], "Expected the synthetic document event to be processed."
 
         page.goto("/huanan")
 
         def preview_and_review():
             page.get_by_role("button", name="建立模擬草稿").click()
-            expect(page.locator(".huanan-draft-details").get_by_text("USD 1,000")).to_be_visible()
+            expect(page.locator(".huanan-draft-details").get_by_text("USD 14,330")).to_be_visible()
             expect(page.get_by_text("Synthetic University", exact=True)).to_be_visible()
             button = page.get_by_role("button", name="確認模擬交易")
             expect(button).to_be_disabled()
@@ -106,6 +148,10 @@ def verify_browser(base_url, executable):
         page.get_by_role("button", name="建立模擬草稿").click()
         expect(page.get_by_role("alert").filter(has_text="這筆款項已有模擬確認紀錄")).to_be_visible()
         expect(page.get_by_role("button", name="確認模擬交易")).to_have_count(0)
+        clean_context = browser.new_context(base_url=base_url)
+        assert ok(clean_context.request.get("/api/v1/session"))["data"]["customer_status"] == "guest"
+        assert ok(clean_context.request.get("/api/v1/obligations"))["data"] == []
+        clean_context.close()
         browser.close()
 
 
@@ -115,4 +161,4 @@ if __name__ == "__main__":
     parser.add_argument("--chrome")
     args = parser.parse_args()
     verify_browser(args.base_url, args.chrome)
-    print("H2 browser flow passed: two reviews, same-key retry, stale funding rejection, duplicate obligation rejection.")
+    print("A–D demo passed: award recalculation, H2 review and retry, stale/duplicate rejection, fresh session.")

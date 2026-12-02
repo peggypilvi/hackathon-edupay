@@ -9,3 +9,21 @@
 | 52–60 | 預填匯款草稿並確認模擬送出；顯示雙方價值 | D |
 
 備用：預先匯入資料，若 LLM latency 高，用已確認的抽取 fixture 重放，明示非即時推論。仍需現場展示至少一個真實重算事件。不要把預估節省說成實際收益。Demo reset 應可回到固定 revision。此小型 fixture 非原規格 01–06 文件組；原檔待團隊補充。
+
+## 本機彩排與重置
+
+Demo 環境使用獨立的 Docker 網路和臨時 PostgreSQL。從 repo 根目錄啟動：
+
+```sh
+bash tests/e2e/run_h2_review.sh --serve
+```
+
+開啟命令輸出的網址。這個工作區以訪客起步，與平時 `make up` 的資料庫分開。按 **Ctrl-C** 結束，重新執行即取得乾淨工作區。候選 H2 遷移只在這套環境啟用。平時 Compose 資料庫保留原有資料。
+
+若本機已安裝 Python Playwright 與 Chromium，可自動重放 A–D 流程：
+
+```sh
+bash tests/e2e/run_h2_review.sh --browser
+```
+
+若採用本機 Chrome，以 `EDUPAY_CHROME` 指定執行檔。若 Playwright 裝在其他 Python 環境，以 `EDUPAY_BROWSER_PYTHON` 指定 Python。自動驗收使用 Mock，不需要 AWS 憑證，結束後清理臨時環境。
