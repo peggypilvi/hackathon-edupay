@@ -7,7 +7,7 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 4. CRUD/讀取 API、淨額、時間軸、手動狀態；付款方案選定後用 B 到帳日重算。
 5. 文件確認後發出 event_id/revision 給 C；準備虛構 demo 文件及測試。
 ## 交付
-`documents`、`payments` backend 與前端 features；documents/obligations/deductions/incomes tables；提供 C/B/D 所需只讀 service。驗收：fixture 學費 16830−500−2000=14330；新補助前 16330；保險若已包含不得再建；收入與抵扣不重複；無效 LLM output 顯示待修正。P1 水單；P2 Email。原先 01–06 文件與 22430 總額尚未提供，拿到後追加正式驗收，不捏造原文件。
+`documents`、`payments` backend 與前端 features；documents/obligations/deductions/incomes tables；提供 C/B/D 所需只讀 service。驗收：fixture 學費 16830−500−2000=14330；新補助前 16330；保險若已包含不得再建；收入與抵扣不重複；無效 LLM output 顯示待修正。P1 水單；P2 Email。01–06 文件與 22430 總額由 B 製作，位於 `origin/backup-before-replace`（commit `dc92d07`），已原樣複製到 `fixtures/documents/sample_set/`，不修改、不捏造；驗收見 `tests/integration/test_sample_set_acceptance.py`。
 
 ## 開發 Checklist
 
@@ -18,7 +18,7 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 - [x] F2 在款項總覽依 B 已選方案的到帳工作日計算最晚匯出日；未選、取消或款項／資金版本過期時回到原本計算，並有整合測試。
 - [x] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
 - [x] 建立確認事件 outbox，驗證確認重試與事件失敗後可重試。
-- [ ] 由 C 消費文件確認事件並執行重規劃，完成端到端整合。
+- [x] 由 C 消費文件確認事件並執行重規劃，完成端到端整合（API／後端層）。C 的 `process_pending_documents` 與 `/agent/replan/pending` 讀取 A 的 `get_pending_document_events`；`tests/integration/test_fx_agent_api.py` 涵蓋確認→重規劃（16330→14330）、事件去重、過期 revision 409、失敗後重試與使用者隔離。尚未做：確認後前端自動觸發重規劃（目前只能從智慧換匯頁手動觸發，需與 C 協調）。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `document_import`、`obligations`、`confirm_stale` 驗證介面。B 到帳日及 C 重規劃未完成時，在測試注入固定回應。逐項更新 [進度](../PROGRESS.md) 的 F1、F2、F8。
 
@@ -56,7 +56,7 @@ Gemini adapter 已接入，並以合成 PDF 完成 live smoke test：成功抽�
 真實財務、個資或機密文件。
 Gemini API key 經 `GEMINI_API_KEY` 環境變數傳入，不可提交到版本庫。
 
-`fixtures/documents/demo_import.json` 是合成抽取樣本，不代表原始 01–06 文件。
+`fixtures/documents/demo_import.json` 是合成抽取樣本，不是從 01–06 PDF 抽出的結果；01–06 見 `fixtures/documents/sample_set/`。
 Gemini adapter 初次整合時 Docker 後端 28 項測試通過（fake Bedrock/Gemini
 client），並另以合成 PDF 完成 live smoke test；合併 B/D 後的最新整體驗證見下方紀錄。
 先前前端 TypeScript check、Vite production build 與 SQLite migration upgrade 成功。
@@ -99,5 +99,16 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 移除 Gemini provider 與 `google-genai` runtime dependency；A extractor、Compose 與 `.env.example` 預設 Bedrock，開發環境仍為 Mock。
   - 主辦方已允許完全虛構的合成財務文件用於開發／測試；一般上傳仍不送 AWS，待 D 審查可信 fixture provenance 及 Gateway 支援。A 的 `hackathon` profile 與模型尚未驗證，未執行 AWS 呼叫。
   - 驗證：後端全測試 127 passed；Docker Compose 重建後 API `/health` 成功，web proxy `/api/v1/demo/status` 回 `is_mock=true`。`git diff --check` 通過。
+
+- 2026-12-01 確認 A→C 端到端整合
+  - 檢視 C 的 `process_pending_documents`、`/agent/replan/pending` 與 `test_fx_agent_api.py`，確認 A 的確認事件已由 C 消費並重規劃；未新增程式。
+  - 驗證：`python -m pytest tests/integration/test_fx_agent_api.py tests/integration/test_document_payment.py -q` 26 passed；先前全測試 127 passed。未手動操作前端，也未呼叫 AWS。
+  - 已完成：6 份虛構 PDF、預期 JSON 與 SHA-256 manifest（`fixtures/documents/`），提案記於 DECISIONS.md，等 D 審查 provenance 比對；`tests/unit/test_document_fixtures.py` 19 passed，全測試 146 passed，無 AWS 呼叫。
+  - 待辦：確認後前端自動觸發重規劃（已決定照 B 的做法，確認 commit 後同步呼叫 C 的 `replan`，見 DECISIONS.md「A→C 文件確認後重規劃」，待 C 確認後實作；確認前影響預覽暫不做）；請 B 以文字（PR 或 DECISIONS）確認 sample_set 可使用；模型實際抽取 01–06 的結果待 D 的 provenance 與受控推論後比對 `expected/sample_*.json`。
+- 2026-12-01 加入 B 的 01–06 文件（`sample_set`，與 A 的 6 份邊界案例並存）
+  - 來源：`origin/backup-before-replace` @ `dc92d07`，作者 B（LiPei），全為虛構並帶「SAMPLE」浮水印。PDF 位元組未修改，SHA-256 與原檔一致。B 口頭同意使用（由 A 轉述），尚未有 B 的書面紀錄。
+  - 新增 `expected/sample_*.json`（依 B 的 `answer_key.json` 與文件原文）與 manifest 的 `set`、`sets` 來源欄位。處理規則：03 學費單已扣訂金，所以款項是 16330，訂金抵扣放 `excluded`；06 補助在另一個檔案，放 `excluded` 由使用者連到學費。
+  - 驗收：01–05 確認後 5 筆款項、24430；06 補助連到學費後學費 16330 → 14330、總額 22430；保險不另立款項；獎學金是 TWD 收入而非抵扣。
+  - 驗證：`tests/unit/test_document_fixtures.py` 與 `tests/integration/test_sample_set_acceptance.py` 共 47 passed。未呼叫 AWS；預期 JSON 沒有證據原文，因為這些 PDF 是壓縮格式，測試無法讀取文字。
 
 AWS 與 Mock 接線見 [A_DOCUMENT_PAYMENT.md](A_DOCUMENT_PAYMENT.md)。真實 Bedrock 推論由 D 協調單一 Gateway；未完成受控合成文件路徑前，A 的 AWS 模式維持手動輸入。

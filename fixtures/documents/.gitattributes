@@ -1,0 +1,6 @@
+# 合成 PDF 的 SHA-256 記錄在 manifest.json，位元組不可被換行轉換改動
+# （Windows 的 core.autocrlf=true 會把 LF 改成 CRLF，造成 hash 不符）。
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary

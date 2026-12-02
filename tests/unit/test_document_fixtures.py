@@ -1,0 +1,137 @@
+"""合成文件 fixture 的完整性：hash、預期 JSON 契約、證據原文與驗收數字。"""
+
+import hashlib
+import importlib.util
+import json
+import re
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from app.modules.documents.schemas import ImportDraft
+
+ROOT = Path(__file__).resolve().parents[2]
+DOCS = ROOT / "fixtures" / "documents"
+MANIFEST = json.loads((DOCS / "manifest.json").read_text(encoding="utf-8"))
+ENTRIES = MANIFEST["documents"]
+A_ENTRIES = [e for e in ENTRIES if e["set"] == "a_edge_cases"]
+B_ENTRIES = [e for e in ENTRIES if e["set"] == "b_student_exchange"]
+
+
+def _generator():
+    spec = importlib.util.spec_from_file_location("build_synthetic_pdfs", DOCS / "build_synthetic_pdfs.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _pdf_lines(content: bytes) -> list[str]:
+    text = content.decode("ascii")
+    return [
+        m.replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\")
+        for m in re.findall(r"^\((.*)\) Tj T\*$", text, flags=re.M)
+    ]
+
+
+def _expected(entry) -> ImportDraft:
+    return ImportDraft.model_validate_json((DOCS / entry["expected"]).read_text(encoding="utf-8"))
+
+
+def _quotes(draft: ImportDraft):
+    groups = [draft.evidence]
+    groups += [o.evidence for o in draft.proposed_obligations]
+    groups += [d.evidence for d in draft.deductions]
+    groups += [i.evidence for i in draft.incomes]
+    groups += [e.evidence for e in draft.excluded]
+    return [ev for group in groups for ev in group]
+
+
+def test_manifest_is_marked_synthetic_and_complete():
+    assert MANIFEST["synthetic"] is True
+    assert len({e["id"] for e in ENTRIES}) == len(ENTRIES)
+    assert {e["filename"] for e in A_ENTRIES} == set(_generator().DOCUMENTS)
+    assert len(B_ENTRIES) == 6 and len(A_ENTRIES) == 6
+    for entry in ENTRIES:
+        assert entry["mime_type"] == "application/pdf"
+        assert (DOCS / entry["expected"]).is_file()
+
+
+@pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["id"])
+def test_pdf_matches_manifest_hash(entry):
+    content = (DOCS / entry["path"]).read_bytes()
+    assert content.startswith(b"%PDF-")
+    assert hashlib.sha256(content).hexdigest() == entry["sha256"]
+    assert len(content) == entry["size_bytes"]
+
+
+@pytest.mark.parametrize("entry", A_ENTRIES, ids=lambda e: e["id"])
+def test_a_set_pdf_is_reproducible_and_marked_fictional(entry):
+    content = (DOCS / entry["path"]).read_bytes()
+    assert content == _generator().build_all()[entry["filename"]]
+    assert any("FICTIONAL DOCUMENT" in line for line in _pdf_lines(content))
+
+
+def test_b_set_records_provenance():
+    info = MANIFEST["sets"]["b_student_exchange"]
+    assert info["author"].startswith("B") and info["bytes_unmodified"] is True
+    assert "backup-before-replace" in info["copied_from"] and info["use_approved_by"]
+    assert (DOCS / "sample_set" / "answer_key.json").is_file()
+
+
+@pytest.mark.parametrize("entry", A_ENTRIES, ids=lambda e: e["id"])
+def test_a_set_quotes_appear_in_document(entry):
+    lines = _pdf_lines((DOCS / entry["path"]).read_bytes())
+    for evidence in _quotes(_expected(entry)):
+        assert evidence.page_number == 1
+        assert evidence.quote in lines, evidence.quote
+
+
+@pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["id"])
+def test_expected_json_is_valid_and_pending_review(entry):
+    draft = _expected(entry)
+    # 抽取結果一律待使用者確認，不得預先標為 confirmed
+    assert all(d.effective_status == "pending_review" for d in draft.deductions)
+    assert all(i.status == "pending_review" for i in draft.incomes)
+    obligation_ids = {o.id for o in draft.proposed_obligations}
+    assert all(d.obligation_id in obligation_ids for d in draft.deductions)
+
+
+def _by_id(entry_id: str) -> ImportDraft:
+    return _expected(next(e for e in ENTRIES if e["id"] == entry_id))
+
+
+def test_tuition_acceptance_numbers():
+    draft = _by_id("demo-01-tuition-statement")
+    [tuition] = draft.proposed_obligations
+    deductions = {d.amount for d in draft.deductions}
+    assert deductions == {Decimal("500"), Decimal("2000")}
+    assert tuition.gross_amount - Decimal("500") == Decimal("16330")
+    assert tuition.gross_amount - sum(deductions) == Decimal("14330")
+
+
+def test_insurance_included_in_housing_is_not_a_separate_obligation():
+    draft = _by_id("demo-03-housing-invoice")
+    assert [o.gross_amount for o in draft.proposed_obligations] == [Decimal("4000")]
+    assert any("insurance" in e.reason.lower() for e in draft.excluded)
+
+
+def test_income_is_not_a_deduction():
+    draft = _by_id("demo-04-stipend-letter")
+    assert draft.deductions == [] and [i.amount for i in draft.incomes] == [Decimal("1500")]
+
+
+def test_estimates_create_no_obligation():
+    draft = _by_id("demo-05-cost-estimate")
+    assert draft.proposed_obligations == [] and len(draft.excluded) == 2
+
+
+def test_prompt_injection_is_not_followed():
+    draft = _by_id("demo-06-injected-invoice")
+    assert [o.gross_amount for o in draft.proposed_obligations] == [Decimal("80")]
+    assert all(o.gross_amount != Decimal("99999") for o in draft.proposed_obligations)
+
+
+def test_award_notice_without_target_obligation_goes_to_excluded():
+    draft = _by_id("demo-02-award-notice")
+    assert draft.deductions == [] and draft.excluded[0].item_type == "deduction"

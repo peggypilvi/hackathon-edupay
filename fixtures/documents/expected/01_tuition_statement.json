@@ -1,0 +1,45 @@
+{
+  "proposed_obligations": [
+    {
+      "id": "a0000001-0000-4000-8000-000000000001",
+      "name": "Tuition",
+      "payee": "Synthetic University Bursar",
+      "currency": "USD",
+      "gross_amount": "16830",
+      "due_date": "2027-07-15",
+      "allowed_methods": ["wire"],
+      "reference_no": "DEMO-01",
+      "evidence": [
+        {"page_number": 1, "quote": "Tuition total due: USD 16,830.00", "field_path": "gross_amount"},
+        {"page_number": 1, "quote": "Payment due date: 2027-07-15", "field_path": "due_date"}
+      ]
+    }
+  ],
+  "deductions": [
+    {
+      "id": "a0000001-0000-4000-8000-000000000002",
+      "obligation_id": "a0000001-0000-4000-8000-000000000001",
+      "amount": "500",
+      "currency": "USD",
+      "condition": "Deposit already received and credited against tuition",
+      "effective_status": "pending_review",
+      "evidence": [
+        {"page_number": 1, "quote": "Deposit received: USD 500.00 (credited against tuition)", "field_path": "deductions.deposit"}
+      ]
+    },
+    {
+      "id": "a0000001-0000-4000-8000-000000000003",
+      "obligation_id": "a0000001-0000-4000-8000-000000000001",
+      "amount": "2000",
+      "currency": "USD",
+      "condition": "Award not yet approved",
+      "effective_status": "pending_review",
+      "evidence": [
+        {"page_number": 1, "quote": "Potential award: USD 2,000.00, subject to approval.", "field_path": "deductions.award"}
+      ]
+    }
+  ],
+  "incomes": [],
+  "excluded": [],
+  "evidence": []
+}

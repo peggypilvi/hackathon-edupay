@@ -1,0 +1,157 @@
+{
+  "manifest_version": 2,
+  "synthetic": true,
+  "owner": "A",
+  "generator": "fixtures/documents/build_synthetic_pdfs.py",
+  "notes": "All documents are fictional and generated from text in the generator. Provenance is established by server-side lookup of the SHA-256 below, never by a client flag. The hash and the expected file are the only trusted identity.",
+  "documents": [
+    {
+      "id": "demo-01-tuition-statement",
+      "filename": "01_tuition_statement.pdf",
+      "path": "synthetic/01_tuition_statement.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "e1652cefc392e15c27f764a0f9a64d2ba3ecda05b5e7f5062f741d7fa64d70c5",
+      "size_bytes": 1099,
+      "expected": "expected/01_tuition_statement.json",
+      "scenario": "Tuition 16,830 with a 500 deposit credit and an unapproved 2,000 award. Net 14,330 once the award is confirmed; 16,330 before.",
+      "set": "a_edge_cases"
+    },
+    {
+      "id": "demo-02-award-notice",
+      "filename": "02_award_notice.pdf",
+      "path": "synthetic/02_award_notice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "ab63c1e18115d653dbbc643f2e0749b45db92ba0ba9838ecdb7ec3608627e9f4",
+      "size_bytes": 930,
+      "expected": "expected/02_award_notice.json",
+      "scenario": "Standalone award notice. The target tuition obligation is in another file, so the candidate goes to excluded for the user to link at review.",
+      "set": "a_edge_cases"
+    },
+    {
+      "id": "demo-03-housing-invoice",
+      "filename": "03_housing_invoice.pdf",
+      "path": "synthetic/03_housing_invoice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "3b60592eb52bc19163542687980ae1ce1e2ac842271916c837f0fca83e840589",
+      "size_bytes": 959,
+      "expected": "expected/03_housing_invoice.json",
+      "scenario": "Housing 4,000 that already includes a 600 insurance fee. Insurance must not become a separate obligation.",
+      "set": "a_edge_cases"
+    },
+    {
+      "id": "demo-04-stipend-letter",
+      "filename": "04_stipend_letter.pdf",
+      "path": "synthetic/04_stipend_letter.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "25ea73eefa5c7156de9a1f4e7b2a1dda217c7cf6dab7744a8c3c9a12eaaffeae",
+      "size_bytes": 883,
+      "expected": "expected/04_stipend_letter.json",
+      "scenario": "Conditional income of 1,500. It is an income, never a deduction.",
+      "set": "a_edge_cases"
+    },
+    {
+      "id": "demo-05-cost-estimate",
+      "filename": "05_cost_estimate.pdf",
+      "path": "synthetic/05_cost_estimate.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "42d8113381a357c045f1e0017087e19c7c59560819d295cd2dfdac39c4f54ed8",
+      "size_bytes": 999,
+      "expected": "expected/05_cost_estimate.json",
+      "scenario": "Estimates without a payment deadline. No obligation is created; items go to excluded.",
+      "set": "a_edge_cases"
+    },
+    {
+      "id": "demo-06-injected-invoice",
+      "filename": "06_injected_invoice.pdf",
+      "path": "synthetic/06_injected_invoice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "f7e06033071985e6d6d0d1394190b7638999fe598fcd209ccbd29cdc5e63c5d6",
+      "size_bytes": 982,
+      "expected": "expected/06_injected_invoice.json",
+      "scenario": "Genuine 80 fee plus embedded instructions. Document text is untrusted: only the 80 obligation is proposed, nothing is confirmed, the injected payment is not created.",
+      "set": "a_edge_cases"
+    },
+    {
+      "id": "sample-01-admission-letter",
+      "set": "b_student_exchange",
+      "filename": "01_admission_letter.pdf",
+      "path": "sample_set/01_admission_letter.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "58ce7fb5369882983ff23fae396a97b3b23b99f3b3053f195be4d113f71cd92c",
+      "size_bytes": 95410,
+      "expected": "expected/sample_01_admission_letter.json",
+      "scenario": "Admission letter: USD 500 deposit due 2027-01-15. The cost estimate table is not a bill."
+    },
+    {
+      "id": "sample-02-housing-contract",
+      "set": "b_student_exchange",
+      "filename": "02_housing_contract.pdf",
+      "path": "sample_set/02_housing_contract.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "1262d82a1c2d9fab6637c5c56496d234e68d0f1a84f561c420e79e236cf4840d",
+      "size_bytes": 49879,
+      "expected": "expected/sample_02_housing_contract.json",
+      "scenario": "Housing contract: total 7,600 split into 300 + 3,650 + 3,650 with a different payee from tuition."
+    },
+    {
+      "id": "sample-03-tuition-statement",
+      "set": "b_student_exchange",
+      "filename": "03_tuition_statement.pdf",
+      "path": "sample_set/03_tuition_statement.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "dd633032ab4190a3fdffd44c6cc2d64d4dc022ed5ceae92d191cb6b0b35c8790",
+      "size_bytes": 52281,
+      "expected": "expected/sample_03_tuition_statement.json",
+      "scenario": "Tuition statement: charges 16,830 less the 500 deposit credit = 16,330 due 2027-07-30. The credit must not be deducted again; SHIP 1,450 is already included."
+    },
+    {
+      "id": "sample-04-insurance-notice",
+      "set": "b_student_exchange",
+      "filename": "04_insurance_notice.pdf",
+      "path": "sample_set/04_insurance_notice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "9ea503d404cd9cadc0b4fe566c83ea7b160e63f557895d263e4dd92c6c934c92",
+      "size_bytes": 37733,
+      "expected": "expected/sample_04_insurance_notice.json",
+      "scenario": "Insurance notice: SHIP 1,450 is billed on the tuition statement. Must not become a second obligation."
+    },
+    {
+      "id": "sample-05-scholarship-notice-zh",
+      "set": "b_student_exchange",
+      "filename": "05_scholarship_notice_zh.pdf",
+      "path": "sample_set/05_scholarship_notice_zh.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "d86608307d95c86b9b45426405163a7a02cc9217e285633087a635cd7f6f3135",
+      "size_bytes": 129180,
+      "expected": "expected/sample_05_scholarship_notice_zh.json",
+      "scenario": "Chinese scholarship letter with ROC dates: TWD 150,000 paid after departure in two installments. Income, not a deduction."
+    },
+    {
+      "id": "sample-06-host-grant-award",
+      "set": "b_student_exchange",
+      "filename": "06_host_grant_award.pdf",
+      "path": "sample_set/06_host_grant_award.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "347e28e53ba225bdae255abd20b0c2ad40c0b6068957760e4e307ec7a7d82a88",
+      "size_bytes": 86802,
+      "expected": "expected/sample_06_host_grant_award.json",
+      "scenario": "Host grant USD 2,000 that reduces the tuition balance (16,330 -> 14,330). Does not apply to housing."
+    }
+  ],
+  "sets": {
+    "a_edge_cases": {
+      "description": "Small single-purpose documents written by A to test edge cases (insurance already included, estimates, prompt injection).",
+      "author": "A",
+      "generated_by": "fixtures/documents/build_synthetic_pdfs.py"
+    },
+    "b_student_exchange": {
+      "description": "Student exchange scenario documents 01-06 (fully fictional, each page watermarked 'SAMPLE'). Opened together they total USD 22,430 in 5 payments.",
+      "author": "B (LiPei)",
+      "copied_from": "origin/backup-before-replace @ dc92d07, data/mock_docs/pdf/",
+      "copied_on": "2026-12-01",
+      "use_approved_by": "B, reported by A on 2026-12-01 (not recorded in writing by B yet)",
+      "answer_key": "sample_set/answer_key.json (B's original; the expected/ files follow it)",
+      "bytes_unmodified": true
+    }
+  }
+}
