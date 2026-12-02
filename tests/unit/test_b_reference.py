@@ -287,3 +287,58 @@ def test_locked_fx_deposit_early_break_estimate():
     # 存了 183 天：應計利息 5,000×4%×183/365≈100.27；中途解約打八折 → 少拿約 20.05 美元
     assert locked["elapsed_days"] == 183 and locked["penalty_fx"] == "20.05"
     assert locked["penalty_twd"] == "662" and locked["maturity_date"] == "2027-06-02"
+
+
+BANK_WIRES = [{"currency": "USD", "bid": "32.90", "ask": "33.00", "provider": "華南", "bank_id": "hncb",
+               "source": "bank_board", "is_mock": False},
+              {"currency": "USD", "bid": "32.85", "ask": "33.05", "provider": "玉山", "bank_id": "esun",
+               "source": "bank_board", "is_mock": False},
+              {"currency": "USD", "bid": "32.85", "ask": "33.05", "provider": "永豐", "bank_id": "sinopac",
+               "source": "bank_board", "is_mock": False}]
+
+
+def test_wire_checks_where_the_twd_is():
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "10000", "due_date": "2027-07-15",
+               "allowed_methods": ["wire"]}
+    hn = _acct("h", "TWD", "100000", bank_id="hncb")
+    es = _acct("e", "TWD", "500000", bank_id="esun")
+    usd = _acct("u", "USD", "0", type="fx_deposit", bank_id="hncb")
+    result = compare_options(tuition, [hn, es, usd], BANK_WIRES, today="2026-12-02")
+    by = {o.provider: o for o in result.eligible_options}
+    assert by["華南"].fee_breakdown["transfer_in_twd"] == Decimal("15")  # 華南台幣不夠，要跨行轉入
+    assert any("約定轉帳" in n for n in by["華南"].notes)                 # 超過非約定轉帳 5 萬上限
+    assert "transfer_in_twd" not in by["玉山"].fee_breakdown and any("直接從該帳戶扣款" in n for n in by["玉山"].notes)
+    assert by["永豐"].needs_new_account and not by["玉山"].needs_new_account
+
+
+def test_card_float_interest_until_due_date():
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "1000", "due_date": "2027-07-15",
+               "allowed_methods": ["card"]}
+    twd = _acct("d", "TWD", "1000000", interest_rate="0.006")
+    card = _acct("c", "TWD", "0", type="credit_card", available_amount="100000", card_fee_rate="0.015",
+                 statement_day=5, payment_due_day=20, foreign_txn_enabled=True)
+    result = compare_options(tuition, [twd, card], WIRES, today="2026-12-02",
+                             card_rate={"mid": "32.975", "source": "牌告中價", "is_mock": False})
+    option = result.eligible_options[0]
+    # 12/02 刷卡、12/04 入帳、12/05 結帳、12/20 扣款：18 天 × 0.6%，33,469.6 × 0.006 × 18/365 ≈ 9.9
+    assert option.fee_breakdown["float_interest_twd"] == Decimal("-10")
+    assert option.cost_twd == Decimal("33460") and any("2026-12-20" in n for n in option.notes)
+
+
+def test_hold_vs_spend_opportunity_cost():
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "10000", "due_date": "2027-07-15",
+               "allowed_methods": ["wire"]}
+    usd = _acct("u", "USD", "3000", type="fx_deposit", interest_rate="0.015")
+    twd = _acct("d", "TWD", "1000000", interest_rate="0.006")
+    ctx = market_context([tuition], [usd, twd], {"t": Decimal("10000")}, "USD", WIRES, BOARD)
+    assert ctx["existing_fx"]["spread"] == "0.1"  # 最低賣出 33.00 − 最高買入 32.90
+    hold = compare_options(tuition, [usd, twd], WIRES, today="2026-12-02",
+                           existing_fx=ctx["existing_fx"]).existing_fx["hold_vs_spend"]
+    # 每年多領 3,000 × 33 × (1.5% − 0.6%) = 891；價差 3,000 × 0.1 = 300 → 約 4 個月回本
+    assert hold["annual_extra_interest_twd"] == "891" and hold["spread_cost_twd"] == "300"
+    assert hold["breakeven_months"] == "4"
+
+
+def test_hncb_maintenance_page_is_a_clear_failure():
+    with pytest.raises(ValueError, match="maintenance"):
+        bank_rates.parse_hncb("<html><body>公告 系統維護中，請您稍後再試</body></html>")

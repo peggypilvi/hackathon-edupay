@@ -16,7 +16,7 @@ There are two sets that coexist: `a_edge_cases` (A's small documents) and `b_stu
 
 - **Author:** B (LiPei). The six PDFs are fully fictional and every page carries a "SAMPLE" watermark.
 - **Copied from:** branch `origin/backup-before-replace`, commit `dc92d07`, `data/mock_docs/pdf/01..06`, on 2026-12-01. Bytes are unmodified; the SHA-256 in the manifest matches the originals.
-- **Permission:** B told A the files can be used here. That is a verbal confirmation relayed by A and is not yet recorded in writing by B. Ask B to confirm in the PR or in `DECISIONS.md`.
+- **Permission:** B confirmed in writing in `DECISIONS.md` (2026-12-02) that the files may be used in this project, including tests and the demo.
 - **Expected files:** written by A from B's `answer_key.json` and the document text. They carry no evidence quotes, because the PDFs are compressed and the test cannot read their text.
 - **Whole-set acceptance:** all six documents total USD 22,430 in five payments (2027-01-15 deposit 500, 2027-02-26 housing deposit 300, 2027-07-30 tuition 14,330, 2027-08-13 housing 3,650, 2027-10-15 housing 3,650). Tuition is 16,330 before the 2,000 grant in document 06.
 - **Modeling rule:** document 03 already subtracts the 500 deposit, so its obligation is 16,330 and the deposit credit goes to `excluded`. The 2,000 grant sits in another file, so it also goes to `excluded` and the user links it at review.

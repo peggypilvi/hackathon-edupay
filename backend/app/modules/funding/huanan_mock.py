@@ -32,9 +32,11 @@ def average_cost(purchases: list[dict]) -> Decimal:
 
 ACCOUNTS: list[dict] = [
     {"external_id": "HN-TWD-01", "type": "deposit", "currency": "TWD", "balance": "280000",
-     "nickname": "華南 活期儲蓄", "reserved_amount": "30000"},
+     "nickname": "華南 活期儲蓄", "reserved_amount": "30000",
+     "interest_rate": "0.0060"},
     {"external_id": "HN-USD-01", "type": "fx_deposit", "currency": "USD", "balance": "2500",
-     "nickname": "華南 外幣活存（美元）", "avg_cost_rate": str(average_cost(USD_PURCHASES))},
+     "nickname": "華南 外幣活存（美元）", "avg_cost_rate": str(average_cost(USD_PURCHASES)),
+     "interest_rate": "0.0150"},
     {"external_id": "HN-USDTD-01", "type": "savings", "currency": "USD", "balance": "5000",
      "nickname": "華南 美元一年期定存", "start_date": "2026-06-15", "maturity_date": "2027-06-15",
      "interest_rate": "0.04", "auto_renew": False, "avg_cost_rate": "32.10"},
@@ -76,10 +78,10 @@ TRANSACTIONS: dict[str, list[dict]] = {
 def profile() -> dict:
     """連結後回給前端的「這次從華南拿到什麼」說明。"""
     return {"provider": PROVIDER, "scopes": SCOPES, "is_mock": True,
-            "items": ["台幣活存（含設定的保留金額）", "美元活存與換匯紀錄（平均成本）",
+            "items": ["台幣活存（含保留金額、活存利率）", "美元活存與換匯紀錄（平均成本、活存利率）",
                       "美元定存（起存日、到期日、利率）", "台幣定存", "信用卡（額度、結帳日、繳款日、國外交易設定）",
                       "各帳戶近期交易明細"],
-            "note": "華南的即期牌告是官網公開資料，由系統每 15 分鐘自動更新；帳戶與交易明細為模擬資料。"}
+            "note": "華南的即期牌告是官網公開資料，由系統每 15 分鐘自動更新；帳戶、利率與交易明細為模擬資料。"}
 
 
 def transactions(external_id: str | None) -> list[dict]:

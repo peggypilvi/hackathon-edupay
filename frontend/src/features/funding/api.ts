@@ -215,6 +215,7 @@ export type PaymentOption = {
   delta_vs_best_twd: string | null
   notes?: string[]
   rate_source?: string | null
+  needs_new_account?: boolean
 }
 
 export type ExistingFx = {
@@ -226,6 +227,8 @@ export type ExistingFx = {
   basis_source: string | null
   avg_cost_rate: string | null
   gain_vs_cost_twd: string | null
+  hold_vs_spend?: { fx_interest_rate: string; twd_interest_rate: string; annual_extra_interest_twd: string
+    spread_cost_twd: string; breakeven_months: string | null; verdict: string } | null
 }
 
 export type LockedFx = {

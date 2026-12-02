@@ -270,6 +270,7 @@ B 只改了測試，D 的程式沒動：
 - **Gateway 現況（給 D）：**`AwsBedrockProvider.invoke` 只允許 `{"text": ...}` 區塊，PDF／圖片位元組會被「uploads are disabled」拒絕。要讓 A 的文件抽取走 AWS，需要 D 加入窄範圍的例外：只有當 server-side 以 manifest 的 SHA-256 認出檔案時才放行 `document`／`image` 區塊，並確認 `read_timeout=10` 秒對含文件的請求是否足夠。不要用 client 可設定的 `synthetic` 旗標當依據。在這之前，A 用 `fixtures/documents/check_extraction.py` 只送 A 組合成文件的**文字**，驗證 prompt 與 JSON 輸出，預設乾跑，不會呼叫模型。
 - **注意（換行）：**PDF 的 SHA-256 會被 Windows `core.autocrlf=true` 的換行轉換破壞，已加 `fixtures/documents/.gitattributes` 標成二進位；D 若在 CI 或新環境驗證 hash 失敗，先檢查這點。
 - **待 D：**審查 manifest 比對方式、Gateway multimodal 與單一程序排程；之後由 D 協調一次受控推論，再用 `expected/` 驗證。
+- **B 書面確認（2026-12-02）：**`fixtures/documents/sample_set/` 的 01–06 是 B 製作的完全虛構文件，同意 A 與全隊在本專案使用（含測試與 demo），不需再轉述。
 
 ## 2026-12-01｜A→C 文件確認後重規劃（A 採 B 的做法，待 C 確認，尚未實作）
 - **背景：**A 確認文件會寫入款項並建立 outbox 事件（`event_id`，狀態 pending）。C 的 `process_pending_documents`／`POST /agent/replan/pending` 可消費該事件，後端整合已由 `tests/integration/test_fx_agent_api.py` 驗證。目前只有 C 的智慧換匯頁（`FxPage.tsx`）開啟時才會處理 pending 事件；使用者確認文件後若不進該頁，AI 通知不會更新。
@@ -344,6 +345,7 @@ B 只改了測試，D 的程式沒動：
 - **不在這次範圍：**刪除款項；編輯抵扣與收入；記錄「已手動修改」的旗標（需要 migration）。
 - **驗證：**`tests/integration/test_document_payment.py` 新增編輯成功與版本遞增、無變更不遞增、選定方案失效、11 種無效輸入、版本衝突、鎖定、404 與跨使用者隔離。後端全套 275 passed、6 skipped；前端 `tsc --noEmit` 通過；重建 Docker 後經前端代理實測編輯成功、過期版本 409、改幣別 422。未在 PostgreSQL 驗證鎖定行為，未在瀏覽器點擊操作。
 - **狀態：**A 已實作於 `Tina`，待 B、C、D 審查。`docs/API.md` 已加入此端點並標示待審查。
+- **B 審查（2026-12-02）：同意，B 不自動重驗。**款項改了金額或截止日，原方案的成本與可行性就是依舊資料算的，應讓使用者在付款比較頁看新結果再選；`refresh_selections` 本來就只在款項版本沒變時保留選擇，所以編輯後選擇失效是正確行為，B 不改程式。
 
 ## 2026-12-02｜A 修正：款項的付款方式只存 B 認得的代碼（A 實作，待 B 審查）
 - **問題（實際發生）：**一筆從文件抽出的款項（Enrollment Deposit，12/01 以 Gemini 抽取）存成 `allowed_methods = ["international wire transfer", "credit card"]`。B 的付款比較只認 `wire`、`card`、`third_party`、`ach`，字串對不上，結果所有方案都顯示「收款方不接受電匯／信用卡」。原因是 prompt 沒有規定代碼，schema 也只要求「至少一個字串」。
@@ -356,6 +358,7 @@ B 只改了測試，D 的程式沒動：
 - **影響範圍：**A 的 `documents/schemas.py`、`documents/extractor.py`、兩個前端頁面與測試。B 不需修改；B 的 `_allowed` 對空清單視為全部允許，A 不會存空清單。
 - **驗證：**單元測試涵蓋 11 種寫法的對應、4 種無法辨識的寫法被丟掉、未正規化的文字被 schema 拒絕；整合測試涵蓋手動草稿帶自由文字回 422、編輯修正付款方式、編輯帶自由文字回 422。後端全套 294 passed、6 skipped；前端 `tsc --noEmit` 通過。重建 Docker 後經前端代理實測：自由文字回 422；以 `["wire","card"]` 建立的款項，付款比較有 5 個可行的電匯方案，信用卡只因測試帳號「尚未登錄信用卡」而不可行。未在瀏覽器點擊操作。
 - **狀態：**A 已實作於 `Tina`，待 B 確認代碼清單。
+- **B 審查（2026-12-02）：同意。**代碼清單就是 `wire`、`card`、`third_party`、`ach` 四個；B 之後新增方式會先在這裡通知 A。
 
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
@@ -369,9 +372,9 @@ B 只改了測試，D 的程式沒動：
 | D | 排一個 Bedrock 時段，用 PDF 做受控推論，比對 `fixtures/documents/expected/` | 「A 合成文件 fixture 與 provenance 清單」 | 待 PDF 路徑完成 |
 | C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | 待回覆，C 同意前 A 不實作 |
 | D、全隊 | 討論 demo 時是否放寬「只送 manifest 內合成文件」的上傳限制，三個選項見該節；選項三需問主辦方 | 「A 提案：demo 上傳限制是否放寬」 | 待討論 |
-| B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | 待回覆 |
-| B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 待回覆 |
-| B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 待回覆 |
+| B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | B 已回覆（不自動重驗）；C、D 待回覆 |
+| B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
+| B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |
 ### D H2 資料接線（唯讀）
 

@@ -117,7 +117,8 @@ export function AccountForm({ banks, cards, account, onSaved, onCancel }: Props)
             statement_day: day(form.statementDay), payment_due_day: day(form.dueDay),
             foreign_txn_enabled: form.foreignTxn === '' ? null : form.foreignTxn === 'yes' }
         : { balance: amount, reserved_amount: form.reserved || null,
-            avg_cost_rate: isForeign && form.avgCost ? form.avgCost : null }),
+            avg_cost_rate: isForeign && form.avgCost ? form.avgCost : null,
+            ...(form.type !== 'savings' ? { interest_rate: rates.interest_rate } : {}) }),
       ...(form.type === 'savings'
         ? { start_date: form.startDate || null, maturity_date: form.maturityDate || null,
             interest_rate: rates.interest_rate, auto_renew: form.autoRenew }
@@ -214,6 +215,10 @@ export function AccountForm({ banks, cards, account, onSaved, onCancel }: Props)
     {isForeign && <label className="b-form">平均買入匯率（選填，台幣／每 1 {form.currency}）<input inputMode="decimal"
       value={form.avgCost} onChange={(e) => set({ avgCost: e.target.value.trim() })} placeholder="例如 32.1" />
       <small className="b-muted">只用來顯示這筆外幣相對當初買入的匯差；比較付款方式時用現在的價值計算，不受當初成本影響。</small></label>}
+
+    {(form.type === 'deposit' || form.type === 'fx_deposit') && <label className="b-form">活存年利率（%，選填）<input inputMode="decimal"
+      value={form.ratePct} onChange={(e) => set({ ratePct: e.target.value.trim() })} placeholder="例如 0.6" />
+      <small className="b-muted">用來估機會成本：錢晚一點付出去（例如刷卡到繳款日才扣款）能多領的利息，以及留著外幣不用多領的利息。</small></label>}
 
     {form.type !== 'credit_card' && <label className="b-form">保留不動用的金額（選填）<input inputMode="decimal"
       value={form.reserved} onChange={(e) => set({ reserved: e.target.value.trim() })}

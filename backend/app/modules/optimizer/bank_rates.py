@@ -155,6 +155,8 @@ def parse_hncb(page: str) -> tuple[list[dict], str | None]:
     spot: dict[str, dict] = {}
     cash: dict[str, dict] = {}
     board_time = None
+    if "系統維護中" in page[:40000] and not page.lstrip().startswith("["):
+        raise ValueError("bank site under maintenance")  # 華南網銀定期維護時回維護公告頁，沿用上次牌告
     for item in json.loads(page):
         if item.get("TYPE") == "forward":
             continue
@@ -267,7 +269,8 @@ def refresh(session: Session, *, fetch: Fetcher | None = None, force: bool = Fal
             try:
                 rows, board_time = parser(_fetch_source(fetch, source))
             except Exception as error:  # noqa: BLE001 網路／版面變動：記錄後沿用上一筆
-                logger.warning("bank rate fetch failed bank=%s error=%s", item["id"], type(error).__name__)
+                logger.warning("bank rate fetch failed bank=%s error=%s %s", item["id"], type(error).__name__,
+                               str(error)[:80] if isinstance(error, ValueError) and "maintenance" in str(error) else "")
                 results[item["id"]] = f"failed:{type(error).__name__}"
                 continue
             rows = [r for r in rows if r["spot_sell"] and r["spot_buy"]]

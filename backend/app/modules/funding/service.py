@@ -187,6 +187,8 @@ def _apply_reference(values: dict, account_type: str) -> dict:
             values[key] = None
     if account_type != "savings":
         for key in DEPOSIT_FIELDS:
+            if key == "interest_rate" and account_type in {"deposit", "fx_deposit"}:
+                continue  # 活存也有利率（估機會成本用）
             values[key] = None
     if account_type in {"credit_card", "deposit"} or values.get("currency") == "TWD":
         values["avg_cost_rate"] = None  # 只有外幣帳戶／外幣定存有平均成本
@@ -555,12 +557,13 @@ def market_context(obligations: list[dict], accounts: list[dict], net_amounts: d
                    for a in accounts if a.get("currency") == currency and a.get("type") == "fx_deposit"
                    and a.get("status") in (None, "active")), Decimal("0"))
     existing = None
+    spread = fmt(min(asks) - max(bids)) if asks and bids else None
     if asks and bids:
         if need > holding:
-            existing = {"rate": fmt(min(asks)), "basis": "replacement",
+            existing = {"rate": fmt(min(asks)), "basis": "replacement", "spread": spread,
                         "source": "之後還要再買這個幣別，所以用「重新買回」的成本估：各銀行最低賣出價"}
         else:
-            existing = {"rate": fmt(max(bids)), "basis": "sell_back",
+            existing = {"rate": fmt(max(bids)), "basis": "sell_back", "spread": spread,
                         "source": "外幣用不完，所以用「賣回台幣」能拿到的錢估：各銀行最高買入價"}
     card_rate = None
     mids = [(dec(r["spot_buy"]) + dec(r["spot_sell"])) / 2 for r in boards if r.get("spot_buy") and r.get("spot_sell")]

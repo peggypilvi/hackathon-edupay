@@ -9,6 +9,10 @@
 - 信用卡以國際組織清算日匯率計價；比較時用各銀行牌告中價估算（card_rate），並檢查卡片是否開啟國外交易、
   回饋是否適用線上／海外、活動是否到期。
 - 尚未到期的外幣定存不算可用；另外列出「提前解約」的估計利息損失供參考（locked_fx）。
+- 錢放在哪：電匯要從該行帳戶扣台幣。該行台幣不夠就加計跨行轉入手續費，並提醒非約定轉帳上限、
+  沒有該行帳戶要先開戶；既有外幣在別家時提醒要先轉過去。
+- 機會成本：信用卡到繳款日才扣款，這段期間台幣留在活存的利息算進成本（負值）；電匯提醒最晚匯出日；
+  既有外幣另算「留著外幣多領的利息」對比「多付的買賣價差」（只供參考）。
 
 - 不可行的方式保留原因，但不排名（DATA.md）。
 - 一律依台幣總成本排名；華南優惠用 offers 參數帶入，和其他方案一起排，不置頂。
@@ -20,7 +24,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Mapping, Sequence
 
@@ -31,6 +35,9 @@ from app.modules.funding.money import (
 from app.modules.optimizer.fees import DEFAULT_FEES, FeeSchedule
 
 ZERO = Decimal("0")
+INTERBANK_TRANSFER_FEE = Decimal("15")   # 網銀跨行轉帳一般手續費（不少數位帳戶有免費次數）
+NON_DESIGNATED_LIMIT = Decimal("50000")  # 非約定轉帳每筆上限（每日 10 萬、每月 20 萬）
+CARD_POSTING_DAYS = 2                    # 刷卡到入帳（清算）通常 1–3 天
 
 
 @dataclass
@@ -53,6 +60,7 @@ class PaymentOption:
     delta_vs_best_twd: Decimal | None = None
     notes: list[str] = field(default_factory=list)
     rate_source: str | None = None
+    needs_new_account: bool = False
 
     @property
     def id(self) -> str:
@@ -76,6 +84,7 @@ class PaymentOption:
             "as_of": self.as_of, "revision": self.revision,
             "rank": self.rank, "delta_vs_best_twd": money(self.delta_vs_best_twd),
             "notes": list(self.notes), "rate_source": self.rate_source,
+            "needs_new_account": self.needs_new_account,
         }
 
 
@@ -108,7 +117,8 @@ def _deadline_reason(send_by: date, today: date | None) -> str | None:
 
 
 def _wire(obligation, amount, fx_used, rate, fees, today, *, provider, revision,
-          fx_discount=ZERO, fee_discount=ZERO, offer=False, existing_rate=None) -> PaymentOption:
+          fx_discount=ZERO, fee_discount=ZERO, offer=False, existing_rate=None,
+          profile=None, bank_id=None, bank_name=None) -> PaymentOption:
     ask = dec(rate["ask"]) - fx_discount
     currency = obligation["currency"]
     send_by = latest_send_date(obligation["due_date"], fees.wire_business_days)
@@ -141,9 +151,109 @@ def _wire(obligation, amount, fx_used, rate, fees, today, *, provider, revision,
         "intermediary_fee_twd": round_twd(intermediary),
     }
     fees_twd = fee + cable + intermediary
+    if profile is not None and bank_id:
+        fees_twd += _wire_funding(option, profile, bank_id, bank_name or provider,
+                                  new_fx + fees_twd, fx_used, currency, send_by, today)
     option.cost_twd = round_twd(fx_value + fees_twd)
     option.new_cash_twd = round_twd(new_fx + fees_twd)
     return option
+
+
+def _funding_profile(accounts: Sequence[Mapping[str, Any]], currency: str) -> dict:
+    """錢放在哪家銀行、活存利率（加權平均；沒填利率的帳戶不列入平均）。"""
+    twd_by_bank: dict[str, Decimal] = {}
+    fx_by_bank: dict[str, Decimal] = {}
+    banks: set[str] = set()
+    rates = {"TWD": [ZERO, ZERO], currency: [ZERO, ZERO]}
+    for a in accounts:
+        if a.get("status") not in (None, "active"):
+            continue
+        bank = a.get("bank_id")
+        if bank:
+            banks.add(bank)
+        free = dec(a.get("available_amount") or a.get("balance")) - dec(a.get("reserved_amount") or 0)
+        if a.get("type") == "deposit" and a.get("currency") == "TWD":
+            if bank:
+                twd_by_bank[bank] = twd_by_bank.get(bank, ZERO) + max(free, ZERO)
+        elif a.get("type") == "fx_deposit" and a.get("currency") == currency:
+            if bank:
+                fx_by_bank[bank] = fx_by_bank.get(bank, ZERO) + max(free, ZERO)
+        else:
+            continue
+        if a.get("interest_rate") not in (None, ""):
+            bucket = rates[a["currency"]]
+            bucket[0] += max(free, ZERO) * dec(a["interest_rate"])
+            bucket[1] += max(free, ZERO)
+
+    def avg(key):
+        total, weight = rates[key]
+        return (total / weight) if weight > 0 else None
+    return {"twd_by_bank": twd_by_bank, "fx_by_bank": fx_by_bank, "banks": banks,
+            "twd_total": sum(twd_by_bank.values(), ZERO),
+            "twd_rate": avg("TWD"), "fx_rate": avg(currency)}
+
+
+def _bank_name(bank_id: str) -> str:
+    from app.modules.optimizer import bank_rates
+    info = bank_rates.bank(bank_id) or {}
+    return info.get("short_name") or bank_id
+
+
+def _wire_funding(option, profile, bank_id, bank_name, need_twd, fx_used, currency, send_by, today) -> Decimal:
+    """電匯要從該行帳戶扣款：台幣夠不夠、要不要先轉帳或開戶；回傳要加計的費用。"""
+    extra = ZERO
+    here = profile["twd_by_bank"].get(bank_id, ZERO)
+    if bank_id not in profile["banks"]:
+        option.needs_new_account = True
+        option.notes.append(f"你還沒有{bank_name}的帳戶：要先開立台幣與外幣帳戶（多數可線上開戶），"
+                            "開戶與設定約定轉帳都要預留幾個工作日。")
+    if need_twd > 0 and here >= need_twd:
+        option.notes.append(f"你在{bank_name}的台幣足夠，直接從該帳戶扣款，不用先轉帳。")
+    elif need_twd > 0:
+        shortfall = need_twd - here
+        if profile["twd_total"] - here > 0:
+            extra = INTERBANK_TRANSFER_FEE
+            option.fee_breakdown["transfer_in_twd"] = extra
+        text = (f"你在{bank_name}的台幣{'只有 TWD ' + fmt(round_twd(here)) if here > 0 else '不夠'}，"
+                f"要先從其他銀行轉入約 TWD {fmt(round_twd(shortfall))}（網銀跨行轉帳一般 NT$15，不少數位帳戶有免費次數）。")
+        if shortfall > NON_DESIGNATED_LIMIT:
+            text += "非約定轉帳每筆上限 5 萬、每日 10 萬，這筆要先設定約定轉帳帳戶或臨櫃辦理。"
+        option.notes.append(text)
+    if fx_used > 0:
+        elsewhere = [b for b, amt in profile["fx_by_bank"].items() if amt > 0 and b != bank_id]
+        if elsewhere:
+            names = "、".join(_bank_name(b) for b in elsewhere)
+            option.notes.append(f"你的既有 {currency} 在{names}：從{bank_name}匯出要先把外幣轉過去"
+                                f"（外幣跨行匯款另有手續費，這裡未計入），或改從{names}匯出。")
+    if today is not None and send_by > today and profile.get("twd_rate"):
+        days = (send_by - today).days
+        interest = need_twd * profile["twd_rate"] * days / 365
+        if interest >= 1:
+            option.notes.append(f"最晚 {send_by.isoformat()} 匯出即可；晚 {days} 天再換匯付款，台幣在活存約可多領 "
+                                f"TWD {fmt(round_twd(interest))} 利息，但匯率可能變動（換匯時機見智慧換匯）。")
+    return extra
+
+
+def _card_debit_date(card: Mapping[str, Any], today: date) -> date | None:
+    """今天刷卡，實際從帳戶扣款（繳款截止）的日期；沒填結帳日／繳款日回 None。"""
+    statement_day, due_day = card.get("statement_day"), card.get("payment_due_day")
+    if not statement_day or not due_day:
+        return None
+
+    def on_day(year, month, day):
+        import calendar
+        return date(year, month, min(int(day), calendar.monthrange(year, month)[1]))
+
+    posted = today + timedelta(days=CARD_POSTING_DAYS)
+    statement = on_day(posted.year, posted.month, statement_day)
+    if statement < posted:
+        y, m = (posted.year + 1, 1) if posted.month == 12 else (posted.year, posted.month + 1)
+        statement = on_day(y, m, statement_day)
+    due = on_day(statement.year, statement.month, due_day)
+    if due <= statement:
+        y, m = (statement.year + 1, 1) if statement.month == 12 else (statement.year, statement.month + 1)
+        due = on_day(y, m, due_day)
+    return due
 
 
 def card_label(card: Mapping[str, Any]) -> str:
@@ -163,7 +273,7 @@ CARD_RATE_NOTE = ("刷外幣時，銀行以國際組織（Visa／Mastercard）�
 
 
 def _card(obligation, amount, rate, fees, today, accounts, connections, merchant_rate,
-          *, revision, card_products=None) -> PaymentOption:
+          *, revision, card_products=None, profile=None) -> PaymentOption:
     send_by = latest_send_date(obligation["due_date"], fees.card_business_days)
     base = PaymentOption(obligation["id"], "card", "信用卡", False,
                          arrival_business_days=fees.card_business_days,
@@ -213,14 +323,25 @@ def _card(obligation, amount, rate, fees, today, accounts, connections, merchant
         if dec(card.get("available_amount")) < total:
             short_of_limit = True
             continue
-        cost = round_twd(total - reward)
+        breakdown = {"fx_value_twd": round_twd(fx_value),
+                     "merchant_fee_twd": round_twd(merchant_fee),
+                     "card_overseas_fee_twd": round_twd(overseas_fee),
+                     "card_reward_twd": -round_twd(reward)}
+        float_interest = ZERO
+        debit = _card_debit_date(card, today) if today is not None else None
+        if debit is not None and profile and profile.get("twd_rate"):
+            days = (debit - today).days
+            float_interest = total * profile["twd_rate"] * days / 365
+            breakdown["float_interest_twd"] = -round_twd(float_interest)
+            notes.append(f"刷卡後到 {debit.isoformat()} 繳款日才扣款，這 {days} 天台幣留在活存約多領 "
+                         f"TWD {fmt(round_twd(float_interest))}（活存年利率 {fmt((profile['twd_rate'] * 100).quantize(Decimal('0.01')))}%），已算進成本。")
+        elif debit is not None:
+            notes.append(f"刷卡後到 {debit.isoformat()} 繳款日才扣款；填寫活存利率就能算這段期間多領的利息。")
+        cost = round_twd(total - reward - float_interest)
         candidate = PaymentOption(
             obligation["id"], "card", card_label(card), True,
             cost_twd=cost, new_cash_twd=round_twd(total),
-            fee_breakdown={"fx_value_twd": round_twd(fx_value),
-                           "merchant_fee_twd": round_twd(merchant_fee),
-                           "card_overseas_fee_twd": round_twd(overseas_fee),
-                           "card_reward_twd": -round_twd(reward)},
+            fee_breakdown=breakdown,
             arrival_business_days=fees.card_business_days, latest_send_date=send_by,
             as_of=rate.get("as_of"), revision=revision, is_mock=bool(rate.get("is_mock", True)),
             notes=notes, rate_source=rate.get("source"))
@@ -302,6 +423,7 @@ def compare_options(
         allocation = allocate_funds([obligation], accounts, deductions=deductions,
                                     connections=connections, revision=revision)
     fx_used = min(amount, allocation.allocated_for(str(obligation["id"])))
+    profile = _funding_profile(accounts, currency)
     existing_rate = dec(existing_fx["rate"]) if existing_fx and existing_fx.get("rate") else None
     merchant_rate = dec(obligation.get("card_merchant_fee_rate",
                                        rules.get("card_merchant_fee_rate", "0")))
@@ -319,7 +441,8 @@ def compare_options(
         if bank_fees is not None:
             bank_fees = replace(bank_fees, wire_business_days=fees.wire_business_days)
         options.append(_wire(obligation, amount, fx_used, rate, bank_fees or fees, today,
-                             provider=provider, revision=revision, existing_rate=existing_rate))
+                             provider=provider, revision=revision, existing_rate=existing_rate,
+                             profile=profile, bank_id=rate.get("bank_id")))
     if fx_rates:
         primary = fx_rates[0]
         if card_rate and card_rate.get("mid"):
@@ -327,7 +450,8 @@ def compare_options(
                        "as_of": card_rate.get("as_of"), "source": card_rate.get("source"),
                        "is_mock": card_rate.get("is_mock", False)}
         options.append(_card(obligation, amount, primary, fees, today, accounts, connections,
-                             merchant_rate, revision=revision, card_products=card_products))
+                             merchant_rate, revision=revision, card_products=card_products,
+                             profile=profile))
         options.append(_third_party(obligation, amount, primary, fees, today, revision=revision))
         for offer in offers or ():
             if today is not None and offer.get("valid_until") and to_date(offer["valid_until"]) < today:
@@ -338,7 +462,8 @@ def compare_options(
                                  provider=str(offer.get("provider", "offer")), revision=revision,
                                  fx_discount=dec(offer.get("fx_discount") or 0),
                                  fee_discount=dec(offer.get("fee_discount") or 0), offer=True,
-                                 existing_rate=existing_rate))
+                                 existing_rate=existing_rate, profile=profile,
+                                 bank_id=base.get("bank_id"), bank_name=base.get("provider")))
     if ach := _ach(obligation, rules, revision=revision):
         options.append(ach)
 
@@ -354,11 +479,12 @@ def compare_options(
             o.rank, o.delta_vs_best_twd = i, o.cost_twd - best_cost
     return OptionsResult(eligible, ineligible,
                          existing_fx=_existing_fx_summary(obligation, fx_used, allocation, accounts,
-                                                          existing_fx, existing_rate),
+                                                          existing_fx, existing_rate, profile),
                          locked_fx=_locked_fx(obligation, accounts, today, existing_rate))
 
 
-def _existing_fx_summary(obligation, fx_used, allocation, accounts, existing_fx, rate) -> dict | None:
+def _existing_fx_summary(obligation, fx_used, allocation, accounts, existing_fx, rate,
+                         profile=None) -> dict | None:
     """這筆款項會動用哪些既有外幣、怎麼估值，以及相對平均成本的匯差（只供參考，不影響排名）。"""
     if fx_used <= 0:
         return None
@@ -384,7 +510,36 @@ def _existing_fx_summary(obligation, fx_used, allocation, accounts, existing_fx,
         summary["avg_cost_rate"] = fmt(avg_rate.quantize(Decimal("0.0001")))
         if rate is not None:
             summary["gain_vs_cost_twd"] = fmt(round_twd((rate - avg_rate) * cost_known))
+    summary["hold_vs_spend"] = _hold_vs_spend(fx_used, existing_fx, profile)
     return summary
+
+
+def _hold_vs_spend(fx_used, existing_fx, profile) -> dict | None:
+    """機會成本：改用台幣付、把外幣留著生息，每年多領多少利息，對比多付的買賣價差（只供參考）。
+
+    改用台幣付要用賣出價多買一次外幣；留下的外幣將來用不到時只能以買入價賣回，差價就是換的成本。
+    """
+    if not profile or not existing_fx or not existing_fx.get("spread"):
+        return None
+    fx_rate, twd_rate = profile.get("fx_rate"), profile.get("twd_rate")
+    if fx_rate is None or twd_rate is None:
+        return None
+    value = dec(existing_fx["rate"])
+    annual = fx_used * value * (fx_rate - twd_rate)
+    spread = fx_used * dec(existing_fx["spread"])
+    out = {"fx_interest_rate": fmt(fx_rate.quantize(Decimal("0.0001"))),
+           "twd_interest_rate": fmt(twd_rate.quantize(Decimal("0.0001"))),
+           "annual_extra_interest_twd": fmt(round_twd(annual)),
+           "spread_cost_twd": fmt(round_twd(spread)), "breakeven_months": None}
+    if annual > 0:
+        months = (spread / (annual / 12)).quantize(Decimal("0.1"))
+        out["breakeven_months"] = fmt(months)
+        out["verdict"] = (f"外幣利率較高：改用台幣付、留著外幣，每年約多領 TWD {fmt(round_twd(annual))}，"
+                          f"但要多付買賣價差約 TWD {fmt(round_twd(spread))}，約 {fmt(months)} 個月後才划算；"
+                          "外幣近期還要用就直接用掉。")
+    else:
+        out["verdict"] = "外幣利率沒有比台幣高，先用掉既有外幣較划算。"
+    return out
 
 
 def _locked_fx(obligation, accounts, today, rate) -> list[dict]:

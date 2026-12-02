@@ -20,6 +20,8 @@ const feeNames: Record<string, string> = {
   card_overseas_fee_twd: '海外交易手續費',
   card_reward_twd: '信用卡回饋',
   platform_fee_twd: '平台手續費',
+  transfer_in_twd: '跨行轉入台幣手續費',
+  float_interest_twd: '延後扣款多領的活存利息',
 }
 
 function errorText(caught: unknown) {
@@ -41,7 +43,8 @@ function OptionCard({ option, currency, selected, busy, onSelect }: CardProps) {
     <div className="b-option-head">
       <div><strong>#{option.rank} {methodNames[option.method] ?? option.method}</strong>
         <small>{providerName(option.provider)}{option.is_mock && ' · 模擬費率'}</small>
-        {partner && <span className="b-tag b-tag-partner">華南客戶專屬優惠</span>}</div>
+        {partner && <span className="b-tag b-tag-partner">華南客戶專屬優惠</span>}
+        {option.needs_new_account && <span className="b-tag b-tag-warn">需先開戶</span>}</div>
       <div className="b-row-side">
         <span className="b-cost">TWD {money(option.cost_twd)}</span>
         <span>{best ? '總成本最低' : `比最低多 TWD ${money(option.delta_vs_best_twd)}`}</span>
@@ -81,6 +84,8 @@ function ExistingFxPanel({ fx, locked, currency }: { fx?: ExistingFx | null; loc
       {fx.avg_cost_rate && <p className="b-muted">你當初的平均買入匯率是 {fx.avg_cost_rate}，
         以現在的價值計算{Number(fx.gain_vs_cost_twd) >= 0 ? '多賺' : '少了'}約 TWD {money(String(Math.abs(Number(fx.gain_vs_cost_twd))))}。
         當初的成本已經付出（沉沒成本），不影響哪個方式比較划算。</p>}
+      {fx.hold_vs_spend && <p className="b-muted">機會成本：{currency} 活存年利率 {(Number(fx.hold_vs_spend.fx_interest_rate) * 100).toFixed(2)}%、
+        台幣活存 {(Number(fx.hold_vs_spend.twd_interest_rate) * 100).toFixed(2)}%。{fx.hold_vs_spend.verdict}</p>}
     </>}
     {locked && locked.length > 0 && <>
       <h4>尚未到期的外幣定存（目前不算可用）</h4>
