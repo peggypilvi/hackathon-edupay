@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { ensureSession } from '../shared/api'
-import logo from '../assets/paypilot-logo.webp'
+import hncbLogo from '../assets/hncb-logo.png'
 
 export const views = [
   { path: 'dashboard', title: '總覽', summary: '查看付款時程、已準備的資金和參考匯率。' },
@@ -15,13 +15,10 @@ export const views = [
 
 type SessionState = 'loading' | 'ready' | 'error'
 
-/** 品牌：PayPilot AI 標誌＋華南銀行字樣（純文字，不使用華南商標圖檔）。 */
+/** 品牌：華南銀行標誌（組員提供的圖檔，黑客松提案原型使用）。 */
 export function Brand() {
-  return <NavLink to="/" className="brand" aria-label="PayPilot AI 首頁">
-    <img className="brand-logo" src={logo} alt="" width={44} height={44} />
-    <span className="brand-name">PayPilot AI</span>
-    <span className="brand-divider" aria-hidden="true" />
-    <span className="brand-partner"><strong>華南銀行</strong><small>HUA NAN BANK</small></span>
+  return <NavLink to="/" className="brand" aria-label="華南銀行 PayPilot AI 首頁">
+    <img className="brand-hncb" src={hncbLogo} alt="華南銀行" width={300} height={76} />
   </NavLink>
 }
 

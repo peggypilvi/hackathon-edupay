@@ -1,4 +1,6 @@
-/* 共用主題（D 維護）。視覺參考華南銀行官網的配色與元件風格；只用 PayPilot AI 自有標誌，不使用華南商標或圖片。
+@font-face { font-family: "Orbitron"; src: url("../assets/fonts/orbitron-latin.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+
+/* 共用主題（D 維護）。視覺參考華南銀行官網的配色與元件風格；導覽列使用組員提供的華南銀行標誌（黑客松提案原型）。
    各模組 CSS 透過下列 token 取得一致外觀：--accent、--line、--muted 等。 */
 :root {
   font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
@@ -29,12 +31,7 @@ a { color: inherit; }
 .site-header { position: sticky; top: 0; z-index: 10; background: #eceef1; box-shadow: 0 2px 8px rgba(0, 0, 0, .06); }
 .site-header-inner { max-width: 80rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem); height: 92px; display: flex; align-items: center; gap: 2rem; }
 .brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.15rem; text-decoration: none; color: var(--ink); white-space: nowrap; }
-.brand-divider { width: 1px; height: 2.2rem; margin: 0 .2rem; background: #c9ced4; }
-.brand-partner { display: grid; line-height: 1.1; color: var(--accent); }
-.brand-partner strong { font-size: 1.3rem; font-weight: 800; letter-spacing: .32em; }
-.brand .brand-partner small { display: block; margin: .15rem 0 0; color: var(--accent); font-size: .62rem; font-weight: 800; letter-spacing: .12em; }
-.brand-logo { display: block; width: 2.6rem; height: 2.6rem; object-fit: contain; border-radius: .5rem; background: #fff; }
-.brand small { display: inline; margin: 0 0 0 .1rem; font-size: .78rem; font-weight: 500; color: var(--muted); }
+.brand-hncb { display: block; height: 2.7rem; width: auto; }
 .main-nav { display: flex; align-items: stretch; gap: 1.7rem; height: 100%; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .main-nav::-webkit-scrollbar { display: none; }
 .main-nav a { position: relative; display: flex; align-items: center; font-weight: 700; font-size: 1.02rem; letter-spacing: .04em; color: var(--ink); text-decoration: none; white-space: nowrap; }
@@ -86,12 +83,30 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
 .landing-top div { max-width: 80rem; margin: 0 auto; height: 92px; padding: 0 clamp(1rem, 4vw, 2.5rem); display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .hero { color: #fff; background: radial-gradient(circle at 85% 20%, rgba(255, 255, 255, .14), transparent 40%), linear-gradient(120deg, #8c000b 0%, var(--accent) 55%, var(--accent-hover) 100%); }
 .hero-inner { max-width: 80rem; margin: 0 auto; padding: clamp(3rem, 9vw, 6rem) clamp(1rem, 4vw, 2.5rem); }
-.hero .eyebrow { display: inline-block; padding: .3rem .8rem; border-radius: 20rem; background: rgba(255, 255, 255, .16); font-size: .85rem; font-weight: 600; }
 .hero h1 { margin: 1.1rem 0 1rem; font-size: clamp(2rem, 5vw, 3.2rem); color: #fff; line-height: 1.25; }
 .hero h1::before { display: none; }
-.hero-title { display: flex; align-items: center; gap: clamp(.9rem, 2.5vw, 1.4rem); }
-.hero-logo { display: grid; place-items: center; flex: none; width: clamp(4.5rem, 9vw, 6.5rem); height: clamp(4.5rem, 9vw, 6.5rem); border-radius: 1.4rem; background: #fff; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
-.hero-logo img { width: 86%; height: 86%; object-fit: contain; }
+.hero-title { display: flex; align-items: center; flex-wrap: wrap; gap: clamp(.75rem, 2vw, 1.5rem); margin-top: 0 !important; }
+/* 標題字體：Orbitron（SIL Open Font License 1.1，字檔放在 assets/fonts） */
+.hero-wordmark {
+  font-family: "Orbitron", "PingFang TC", sans-serif; font-weight: 900; letter-spacing: .04em; line-height: 1.1;
+  font-size: clamp(2.6rem, 7vw, 5rem);
+  background: linear-gradient(100deg, #fff 0%, #fff 40%, #ffd6da 50%, #fff 60%, #fff 100%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 3px 10px rgba(0, 0, 0, .22));
+  animation: wordmark-shine 5s ease-in-out infinite;
+}
+.hero-icon {
+  width: clamp(5rem, 11vw, 8.5rem); height: auto; flex: none;
+  filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 14px rgba(255, 255, 255, .55));
+  animation: icon-float 3.6s ease-in-out infinite;
+  transform-origin: 50% 60%;
+}
+@keyframes wordmark-shine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+@keyframes icon-float {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-10px) rotate(5deg); }
+}
+@media (prefers-reduced-motion: reduce) { .hero-wordmark, .hero-icon { animation: none; } }
 .hero p { max-width: 40rem; margin: 0 0 2rem; font-size: 1.08rem; line-height: 1.8; color: rgba(255, 255, 255, .92); }
 .hero .button { color: var(--accent); background: #fff; border-color: #fff; font-size: 1.05rem; padding: .8rem 1.6rem; }
 .hero .button:hover { color: var(--accent-hover); background: #fff; }
@@ -112,5 +127,4 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
   .main-nav a.active::after { bottom: 4px; }
   .main-nav > a:first-child { margin-left: 0; }
   .site-header-inner .login-button { margin-left: auto; padding: .55rem 1rem; font-size: .95rem; }
-  .brand-name { display: none; }
 }

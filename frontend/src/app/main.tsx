@@ -17,7 +17,7 @@ import comparisonIcon from '../assets/icons/comparison.webp'
 import fxIcon from '../assets/icons/fx.webp'
 import notificationsIcon from '../assets/icons/notifications.webp'
 import huananIcon from '../assets/icons/huanan.webp'
-import logo from '../assets/paypilot-logo.webp'
+import paypilotIcon from '../assets/paypilot-icon.webp'
 import './styles.css'
 
 type View = typeof views[number]
@@ -127,8 +127,8 @@ function Landing() {
       <LoginButton />
     </div></header>
     <section className="hero"><div className="hero-inner">
-      <span className="eyebrow">AI Banking Agent × Open Finance</span>
-      <h1 className="hero-title"><span className="hero-logo"><img src={logo} alt="" width={96} height={96} /></span>PayPilot AI</h1>
+      <h1 className="hero-title"><span className="hero-wordmark">PayPilot AI</span>
+        <img className="hero-icon" src={paypilotIcon} alt="" width={160} height={160} /></h1>
       <p>要付多少、何時付、怎麼付、用哪個帳戶付，一個工作區整理繳費文件、比較付款方式並規劃換匯。不需華南帳戶即可使用示範。</p>
       <Link className="button" to="/dashboard">開始規劃海外繳費</Link>
     </div></section>
