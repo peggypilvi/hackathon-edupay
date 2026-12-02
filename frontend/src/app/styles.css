@@ -26,17 +26,26 @@ a { color: inherit; }
 
 /* ---------------------------------------------------------------- 頂部導覽列 */
 .app-shell { min-height: 100vh; display: flex; flex-direction: column; }
-.site-header { position: sticky; top: 0; z-index: 10; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .06); }
-.site-header-inner { max-width: 80rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem); height: 84px; display: flex; align-items: center; gap: 2rem; }
-.brand { display: flex; align-items: center; gap: .65rem; font-weight: 700; font-size: 1.2rem; text-decoration: none; color: var(--ink); white-space: nowrap; }
-.brand-logo { display: block; width: 2.4rem; height: 2.4rem; object-fit: contain; }
+.site-header { position: sticky; top: 0; z-index: 10; background: #eceef1; box-shadow: 0 2px 8px rgba(0, 0, 0, .06); }
+.site-header-inner { max-width: 80rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem); height: 92px; display: flex; align-items: center; gap: 2rem; }
+.brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.15rem; text-decoration: none; color: var(--ink); white-space: nowrap; }
+.brand-divider { width: 1px; height: 2.2rem; margin: 0 .2rem; background: #c9ced4; }
+.brand-partner { display: grid; line-height: 1.1; color: var(--accent); }
+.brand-partner strong { font-size: 1.3rem; font-weight: 800; letter-spacing: .32em; }
+.brand .brand-partner small { display: block; margin: .15rem 0 0; color: var(--accent); font-size: .62rem; font-weight: 800; letter-spacing: .12em; }
+.brand-logo { display: block; width: 2.6rem; height: 2.6rem; object-fit: contain; border-radius: .5rem; background: #fff; }
 .brand small { display: inline; margin: 0 0 0 .1rem; font-size: .78rem; font-weight: 500; color: var(--muted); }
-.main-nav { display: flex; align-items: stretch; gap: 1.6rem; height: 100%; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.main-nav { display: flex; align-items: stretch; gap: 1.7rem; height: 100%; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .main-nav::-webkit-scrollbar { display: none; }
-.main-nav a { position: relative; display: flex; align-items: center; font-weight: 600; font-size: .98rem; color: var(--ink); text-decoration: none; white-space: nowrap; }
+.main-nav a { position: relative; display: flex; align-items: center; font-weight: 700; font-size: 1.02rem; letter-spacing: .04em; color: var(--ink); text-decoration: none; white-space: nowrap; }
 .main-nav a:hover { color: var(--accent); }
 .main-nav a.active { color: var(--accent); }
-.main-nav a.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 20px; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent); }
+.main-nav a.active::after { content: ""; position: absolute; left: -.2rem; right: -.2rem; bottom: 18px; height: 4px; border-radius: 4px; background: var(--accent); }
+/* 用 margin-left:auto 靠右；選單太長時 auto 會變 0，仍可從第一項開始捲動 */
+.main-nav > a:first-child { margin-left: auto; }
+@media (max-width: 1500px) { .site-header-inner { gap: 1.25rem; } .main-nav { gap: 1.15rem; } .main-nav a { letter-spacing: 0; font-size: .98rem; } }
+.login-button { display: inline-flex; align-items: center; gap: .55rem; flex: none; padding: .75rem 1.3rem; border-radius: 20rem; background: #a8161c; color: #fff; font-weight: 800; font-size: 1.05rem; letter-spacing: .06em; text-decoration: none; white-space: nowrap; box-shadow: 0 2px 6px rgba(168, 22, 28, .3); transition: background-color .2s, box-shadow .2s; }
+.login-button:hover, .login-button.active { background: var(--accent-hover); box-shadow: var(--shadow-hover); }
 
 /* ---------------------------------------------------------------- 內容區 */
 .page-band { background: linear-gradient(180deg, #fff 0%, var(--surface) 100%); border-bottom: 1px solid var(--line); }
@@ -73,8 +82,8 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- 首頁 */
 .landing-page { min-height: 100vh; display: flex; flex-direction: column; background: var(--surface); }
-.landing-top { background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .06); }
-.landing-top div { max-width: 80rem; margin: 0 auto; height: 84px; padding: 0 clamp(1rem, 4vw, 2.5rem); display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.landing-top { background: #eceef1; box-shadow: 0 2px 8px rgba(0, 0, 0, .06); }
+.landing-top div { max-width: 80rem; margin: 0 auto; height: 92px; padding: 0 clamp(1rem, 4vw, 2.5rem); display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .hero { color: #fff; background: radial-gradient(circle at 85% 20%, rgba(255, 255, 255, .14), transparent 40%), linear-gradient(120deg, #8c000b 0%, var(--accent) 55%, var(--accent-hover) 100%); }
 .hero-inner { max-width: 80rem; margin: 0 auto; padding: clamp(3rem, 9vw, 6rem) clamp(1rem, 4vw, 2.5rem); }
 .hero .eyebrow { display: inline-block; padding: .3rem .8rem; border-radius: 20rem; background: rgba(255, 255, 255, .16); font-size: .85rem; font-weight: 600; }
@@ -101,4 +110,7 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
   .site-header-inner { height: auto; flex-wrap: wrap; gap: .25rem 1rem; padding-top: .75rem; }
   .main-nav { order: 3; flex-basis: 100%; height: 48px; gap: 1.25rem; }
   .main-nav a.active::after { bottom: 4px; }
+  .main-nav > a:first-child { margin-left: 0; }
+  .site-header-inner .login-button { margin-left: auto; padding: .55rem 1rem; font-size: .95rem; }
+  .brand-name { display: none; }
 }
