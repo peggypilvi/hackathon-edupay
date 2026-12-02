@@ -141,4 +141,5 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 - **品牌更名（2026-12-02）**：前端顯示名稱改為 **PayPilot AI**（導覽列、首頁主標、頁尾、瀏覽器分頁標題與 favicon），使用自製指南針＋信用卡標誌 `frontend/src/assets/paypilot-logo.webp`。移除頁首「模擬模式」標籤；模擬標示改由頁尾及各頁的「模擬資料」標籤呈現。B 的 `FundingPage.tsx` 同意文字與 docs 內的 EduPay 名稱尚未更改，需 owner 決定。
 - **導覽列（2026-12-02）**：仿華南官網導覽列：淺灰底、選單靠右、選中項目紅字＋圓角紅底線、右側深紅膠囊「網銀登入」按鈕。品牌區只放組員提供的華南銀行標誌圖檔（`frontend/src/assets/hncb-logo.png`）；使用真實商標僅限黑客松提案原型，正式公開或部署前須取得華南授權。「網銀登入」只連到 D 的華南金融服務頁，使用既有的同意式模擬連結，**不建立登入表單、不要求網銀帳號或密碼**。
 - **首頁主視覺（2026-12-02）**：移除「AI Banking Agent × Open Finance」標籤；主標「PayPilot AI」使用 Orbitron 字體（SIL OFL 1.1，字檔內嵌於 `frontend/src/assets/fonts/`，離線也能顯示）並有緩慢光澤動畫；去背後的指南針圖示放在標題右側並輕微浮動（`prefers-reduced-motion` 時停止動畫）。
+- **首頁嵌入華南官網情境（2026-12-02）**：新增 `frontend/src/layouts/HncbSiteNav.tsx`，只用在首頁：仿官網兩層選單（主選單「個人金融」選中、子選單「各類服務」選中）與麵包屑，「各類服務」下拉沿用官網分類並在「其他服務」加入 **PayPilot AI 海外繳費規劃（NEW）**，示意產品在官網的位置。官網選單項目僅為示意、不連到真實華南網站；只有 PayPilot 與網銀登入（D 的同意式模擬連結）可點。工作區各頁維持原導覽列。
 - **驗證**：`npm run build` 通過；以 headless Chrome 截圖檢查首頁、智慧換匯、付款方案（1400px）與 500px 窄螢幕版面，無水平溢出。A/B/D 有資料時的頁面請 owner 在 PR 中確認。

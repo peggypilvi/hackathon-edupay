@@ -128,3 +128,39 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
   .main-nav > a:first-child { margin-left: 0; }
   .site-header-inner .login-button { margin-left: auto; padding: .55rem 1rem; font-size: .95rem; }
 }
+
+/* ---------------------------------------------------------------- 首頁：華南官網選單（示意） */
+.hncb-site { position: relative; z-index: 20; background: #e6e9ec; padding: 0 clamp(1rem, 4vw, 2.5rem); }
+.hncb-top { max-width: 80rem; margin: 0 auto; height: 92px; display: flex; align-items: center; gap: 1.5rem; }
+.hncb-main { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: clamp(1rem, 2vw, 2rem); overflow-x: auto; scrollbar-width: none; }
+.hncb-main::-webkit-scrollbar { display: none; }
+.hncb-main span { position: relative; padding: .5rem 0; font-weight: 700; font-size: 1.02rem; letter-spacing: .04em; white-space: nowrap; cursor: default; color: var(--ink); }
+.hncb-main span.active { color: var(--accent); }
+.hncb-main span.active::after { content: ""; position: absolute; left: -.25rem; right: -.25rem; bottom: -.35rem; height: 4px; border-radius: 4px; background: var(--accent); }
+.hncb-main .hncb-dots, .hncb-main .hncb-en { color: var(--accent); }
+.hncb-sub-wrap { position: relative; z-index: 5; max-width: 80rem; margin: .4rem auto 0; }
+.hncb-sub { position: relative; z-index: 1; display: flex; justify-content: space-around; align-items: center; gap: .5rem; height: 4.2rem; padding: 0 1.5rem; background: #fff; border-radius: 1.6rem 1.6rem 1.6rem 1.6rem; box-shadow: 0 6px 20px rgba(0, 0, 0, .08); overflow-x: auto; scrollbar-width: none; }
+.hncb-sub::-webkit-scrollbar { display: none; }
+.hncb-sub > span, .hncb-sub > button { display: inline-flex; align-items: center; gap: .3rem; font-size: 1.15rem; font-weight: 800; letter-spacing: .06em; white-space: nowrap; color: var(--ink); cursor: default; }
+.hncb-chevron { color: #9aa1a9; }
+.hncb-sub > .hncb-sub-active { background: none; border: 0; box-shadow: none; padding: .4rem .2rem; border-radius: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 1.15rem; font-weight: 800; letter-spacing: .06em; }
+.hncb-sub-active .hncb-chevron { color: var(--accent); }
+.hncb-panel { position: absolute; top: calc(100% - 1.2rem); left: 0; right: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; padding: 2.4rem 3rem 2.4rem; background: #f4f4f4; border-radius: 0 0 1.6rem 1.6rem; box-shadow: 0 18px 36px rgba(0, 0, 0, .18); z-index: 0; }
+.hncb-panel h3 { display: inline-block; margin: 0 0 1rem; padding: 0 1rem .55rem; color: var(--accent); font-size: 1.05rem; border-bottom: 3px solid var(--accent); }
+.hncb-panel section { border-top: 0; }
+.hncb-panel section h3 + ul { border-top: 1px solid var(--line); margin-top: -1rem; padding-top: 1rem; }
+.hncb-panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.hncb-panel li > span { display: block; padding: .5rem 1rem; color: var(--ink); cursor: default; }
+.hncb-panel-new { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem 1rem; border-radius: 20rem; background: #fff; color: var(--accent); font-weight: 800; text-decoration: none; box-shadow: 0 2px 8px rgba(179, 0, 14, .15); }
+.hncb-panel-new::before { content: "›"; font-size: 1.3rem; line-height: 1; margin-right: .2rem; }
+.hncb-panel-new span { margin-left: auto; padding: .1rem .5rem; border-radius: 20rem; background: var(--accent); color: #fff; font-size: .7rem; letter-spacing: .08em; }
+.hncb-panel-new:hover { background: var(--accent-soft); }
+.hncb-crumb { max-width: 80rem; margin: 0 auto; padding: 1rem 0 1.1rem; display: flex; flex-wrap: wrap; gap: .5rem; color: var(--muted); font-size: .88rem; }
+.hncb-crumb strong { color: var(--accent); }
+@media (max-width: 1100px) {
+  .hncb-top { height: auto; flex-wrap: wrap; padding-top: .8rem; gap: .5rem 1rem; }
+  .hncb-top .login-button { margin-left: auto; }
+  .hncb-main { order: 3; flex-basis: 100%; justify-content: flex-start; height: 3rem; }
+  .hncb-sub { justify-content: flex-start; gap: 1.6rem; }
+  .hncb-panel { grid-template-columns: 1fr; gap: 1rem; padding: 2rem 1.5rem 1.5rem; }
+}

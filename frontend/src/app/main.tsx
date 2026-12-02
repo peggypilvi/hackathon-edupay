@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
-import { AppShell, Brand, LoginButton, views } from '../layouts/AppShell'
+import { AppShell, views } from '../layouts/AppShell'
+import { HncbSiteNav } from '../layouts/HncbSiteNav'
 import { DocumentImport } from '../features/documents/DocumentImport'
 import { PaymentsPage } from '../features/payments/PaymentsPage'
 import { FundingPage } from '../features/funding/FundingPage'
@@ -122,10 +123,7 @@ const featureCopy: Record<View['path'], { icon: string; text: string }> = {
 
 function Landing() {
   return <div className="landing-page">
-    <header className="landing-top"><div>
-      <Brand />
-      <LoginButton />
-    </div></header>
+    <HncbSiteNav />
     <section className="hero"><div className="hero-inner">
       <h1 className="hero-title"><span className="hero-wordmark">PayPilot AI</span>
         <img className="hero-icon" src={paypilotIcon} alt="" width={160} height={160} /></h1>
