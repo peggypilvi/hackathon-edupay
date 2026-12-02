@@ -22,7 +22,8 @@ huanan 模組、users/bank_offers/transactions；共用 UI/DB/registry、部署�
 - [x] H2 PostgreSQL 儲存原型驗證同時重送、唯一性、隔離與交易回滾。
 - [x] H2 建立與確認服務接 PostgreSQL 原型；確認在同一交易內鎖住 B 的資金快照再寫入。
 - [x] H2 建立／確認 HTTP 路由在隔離 app 通過契約測試，涵蓋 session、錯誤碼、Decimal 字串及敏感欄位排除。
-- [ ] H2 審查並接入共用 migration，驗證 A/B/C 併發一致性後註冊 API 並串接前端。
+- [x] H2 前端完成選定方案、草稿預覽、核對及同鍵重試的 API 接線，預設維持離線示範。
+- [ ] H2 審查共用 migration、驗證跨組併發一致性，註冊路由並啟用前端做端到端驗收。
 - [ ] 跑 A–D 整合 Demo 與 GitHub Actions，記錄測試結果及待整合項目。
 - [ ] P0 通過後再評估 H3 交易同步與 H4 虛擬資金專區。
 
@@ -53,3 +54,5 @@ H2 儲存原型驗證：隔離 PostgreSQL 16 以 `alembic upgrade head` 遷移�
 H2 交易接線驗證：隔離 PostgreSQL 16 跑完整後端測試，131 項通過。整合案例用第二個連線驗證 B 資金列在確認交易期間確實被鎖住，也驗證確認前變更餘額會拒絕舊草稿。
 
 H2 HTTP 驗證：隔離 PostgreSQL 16 跑完整後端測試，139 項通過，其中 8 項驗證 H2 HTTP 契約與主 app 仍未掛載路由。HTTP 測試以服務替身驗證回應；PostgreSQL 測試另外驗證實際草稿與確認服務。
+
+H2 前端接線驗證：於 frontend 執行 `node --experimental-strip-types --test tests/huanan*.test.mjs`，7 項通過。前端預設與 `VITE_HUANAN_DRAFTS_ENABLED=true` 兩種 build 均通過；瀏覽器至已遷移後端的整合尚未驗收。
