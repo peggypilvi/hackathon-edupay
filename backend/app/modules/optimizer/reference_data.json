@@ -11,10 +11,16 @@
       "id": "yuanta",
       "name": "元大商業銀行",
       "short_name": "元大",
-      "rate_source": {"url": "https://www.yuantabank.com.tw/bank/exchangeRate/hostccy.do", "parser": "yuanta"},
+      "rate_source": {
+        "url": "https://www.yuantabank.com.tw/bank/exchangeRate/hostccy.do",
+        "parser": "yuanta"
+      },
       "wire": {
         "channel": "臨櫃／一般電匯",
-        "fee_rate": "0.0005", "fee_min_twd": "200", "fee_max_twd": "800", "cable_fee_twd": "400",
+        "fee_rate": "0.0005",
+        "fee_min_twd": "200",
+        "fee_max_twd": "800",
+        "cable_fee_twd": "400",
         "full_amount_extra_twd": "800",
         "verification": "official",
         "source_url": "https://www.yuantabank.com.tw/bankwebIMG/dwn/DWN_5a0e233ae70000002c79919ec1358e3f.pdf",
@@ -25,10 +31,16 @@
       "id": "esun",
       "name": "玉山商業銀行",
       "short_name": "玉山",
-      "rate_source": {"url": "https://www.esunbank.com/zh-tw/personal/deposit/rate/forex/foreign-exchange-rates", "parser": "esun"},
+      "rate_source": {
+        "url": "https://www.esunbank.com/zh-tw/personal/deposit/rate/forex/foreign-exchange-rates",
+        "parser": "esun"
+      },
       "wire": {
         "channel": "網路銀行（費用外收）",
-        "fee_rate": "0", "fee_min_twd": "100", "fee_max_twd": "100", "cable_fee_twd": "300",
+        "fee_rate": "0",
+        "fee_min_twd": "100",
+        "fee_max_twd": "100",
+        "cable_fee_twd": "300",
         "full_amount_extra_twd": "600",
         "verification": "secondary",
         "source_url": "https://uptogo.com.tw/國際/玉山-國際匯款-手續費？/",
@@ -40,11 +52,14 @@
       "name": "國泰世華商業銀行",
       "short_name": "國泰世華",
       "rate_source": null,
-      "rate_unavailable_reason": "官網匯率頁會拒絕程式化讀取，未自動抓取；請到官網查看。",
+      "rate_unavailable_reason": "官網會拒絕非瀏覽器的程式讀取（回 HTTP 400），也沒有找到官方開放資料或 API；不偽裝瀏覽器抓取，請到官網查看。",
       "rate_page_url": "https://www.cathaybk.com.tw/cathaybk/personal/product/deposit/currency-billboard/",
       "wire": {
         "channel": "網路銀行",
-        "fee_rate": "0", "fee_min_twd": "0", "fee_max_twd": "0", "cable_fee_twd": "300",
+        "fee_rate": "0",
+        "fee_min_twd": "0",
+        "fee_max_twd": "0",
+        "cable_fee_twd": "300",
         "full_amount_extra_twd": "500",
         "verification": "secondary",
         "source_url": "https://cathaybk.com.tw/cathaybk/-/media/e403a02433ac4568b94fe429386b4bc5",
@@ -65,18 +80,51 @@
       "name": "臺灣銀行",
       "short_name": "台銀",
       "rate_source": null,
-      "rate_unavailable_reason": "官網匯率下載有機器人驗證，不自動抓取。",
+      "rate_unavailable_reason": "官網牌告頁與 CSV 下載都有機器人驗證，不繞過；臺銀開放資料 API 的「年度即期收盤匯率」查不到近年資料。請到官網查看。",
       "rate_page_url": "https://rate.bot.com.tw/xrt",
-      "wire": null
+      "wire": {
+        "channel": "一般電匯",
+        "fee_rate": "0.0005",
+        "fee_min_twd": "150",
+        "fee_max_twd": "800",
+        "cable_fee_twd": "300",
+        "full_amount_extra_twd": null,
+        "verification": "official",
+        "source_url": "https://govdata.bot.com.tw/24936/1",
+        "note": "臺灣銀行政府開放資料 API（資料集 24936 一般外匯收費標準，實施日 2026-05-22）：電匯 0.05%（最低 150、最高 800），郵電費每通 300；全額入帳另收國外費用（USD 至少 35）。"
+      }
     },
     {
       "id": "post",
       "name": "中華郵政",
       "short_name": "郵局",
-      "rate_source": null,
-      "rate_unavailable_reason": "未找到可程式化讀取的公開外幣牌告。",
-      "rate_page_url": null,
-      "wire": null
+      "rate_source": {
+        "url": "https://freeipost.post.gov.tw/pstacce/EsoafDispatcher",
+        "parser": "post",
+        "page_url": "https://freeipost.post.gov.tw/pstacce/query2.html",
+        "post_json": {
+          "header": {
+            "InputVOClass": "com.systex.jbranch.app.server.post.vo.EB060300InputVO",
+            "TxnCode": "EB060300",
+            "BizCode": "query",
+            "StampTime": true,
+            "SupvPwd": "",
+            "TXN_DATA": {},
+            "SupvID": "",
+            "CustID": "",
+            "REQUEST_ID": "",
+            "ClientTransaction": true,
+            "DevMode": false,
+            "SectionID": "esoaf"
+          },
+          "body": {
+            "pageCount": 10
+          }
+        }
+      },
+      "rate_page_url": "https://freeipost.post.gov.tw/pstacce/query2.html",
+      "wire": null,
+      "wire_unavailable_reason": "尚未整理郵局外幣匯出收費，不列入付款比較，只顯示牌告。"
     }
   ],
   "cards": [
@@ -106,5 +154,29 @@
         "https://udn.com/news/story/7239/9658856"
       ]
     }
-  ]
+  ],
+  "source_evidence": {
+    "https://govdata.bot.com.tw/24936/1": [
+      "0.05%計收，MIN.TWD150，MAX.TWD800",
+      "電匯每通電文TWD300"
+    ],
+    "https://udn.com/news/story/7239/9654250": [
+      "一般消費（不含保費）回饋1.2%",
+      "海外實體消費回饋2.5%"
+    ],
+    "https://udn.com/news/story/7239/9658856": [
+      "最高1.5%玉山e point回饋",
+      "最高4.5%玉山e point回饋"
+    ],
+    "https://uptogo.com.tw/國際/玉山-國際匯款-手續費？/": [
+      "最低新台幣 100 元、最高新台幣 800 元",
+      "每筆新台幣 300 元"
+    ],
+    "https://uptogo.com.tw/財經/cube卡國外手續費多少？/": [
+      "手續費1.5%"
+    ],
+    "https://www.money101.com.tw/blog/玉山unicard全解析": [
+      "最高4.5%"
+    ]
+  }
 }

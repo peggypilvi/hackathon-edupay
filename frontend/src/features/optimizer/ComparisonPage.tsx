@@ -176,7 +176,7 @@ function BankReferencePanel({ currency }: { currency: string }) {
             <th scope="row">{bank.name}</th>
             <td>{rate ? `${rate.spot_buy} ／ ${rate.spot_sell}` : <small>{bank.rate_unavailable_reason ?? '無此幣別'}</small>}</td>
             <td>{rate?.board_time ?? '—'}</td>
-            <td>{bank.wire ? <>{wireText(bank.wire)}<small>{bank.wire.note}</small></> : <small>尚未整理（試算用模擬值）</small>}</td>
+            <td>{bank.wire ? <>{wireText(bank.wire)}<small>{bank.wire.note}</small></> : <small>{bank.wire_unavailable_reason ?? '尚未整理收費，不列入付款比較。'}</small>}</td>
             <td>{bank.wire && <span className={`b-tag ${bank.wire.verification === 'official' ? 'b-tag-selected' : 'b-tag-warn'}`}>
               {verificationNames[bank.wire.verification]}</span>}
               {bank.wire?.source_check?.status === 'changed' && <span className="b-tag b-tag-warn">來源頁已變動，待重新核對</span>}

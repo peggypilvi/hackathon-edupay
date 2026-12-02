@@ -555,7 +555,8 @@ def test_reference_banks_endpoint_lists_sources(api):
     by = {b["id"]: b for b in data["banks"]}
     assert by["yuanta"]["rate_auto_update"] and by["yuanta"]["wire"]["verification"] == "official"
     assert not by["cathay"]["rate_auto_update"] and by["cathay"]["rate_unavailable_reason"]
-    assert by["bot"]["wire"] is None and data["rates_mode"] == "off"
+    assert by["bot"]["wire"]["verification"] == "official" and data["rates_mode"] == "off"
+    assert by["post"]["rate_auto_update"] and by["post"]["wire"] is None and by["post"]["wire_unavailable_reason"]
 
 
 def test_options_include_bank_board_rates(planned):
@@ -568,7 +569,7 @@ def test_options_include_bank_board_rates(planned):
     }
     client, obligation_id, _, _ = planned
     gen, session = _session_for(planned)
-    bank_rates.refresh(session, fetch=pages.__getitem__, force=True)
+    bank_rates.refresh(session, fetch=lambda url, body=None: pages.get(url, "[]"), force=True)
     gen.close()
     data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
     providers = {o["provider"] for o in data["eligible_options"] if o["method"] == "wire"}

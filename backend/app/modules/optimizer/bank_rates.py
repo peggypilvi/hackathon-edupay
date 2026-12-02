@@ -123,21 +123,56 @@ def parse_esun(page: str) -> tuple[list[dict], str | None]:
     return rows, board_time
 
 
+POST_CODES = {"US": "USD", "HK": "HKD", "FR": "EUR", "CN": "CNY"}
+
+
+def parse_post(page: str) -> tuple[list[dict], str | None]:
+    """中華郵政：網路郵局「外匯匯率查詢」頁面自己呼叫的公開查詢（JSON）。
+
+    ISSUE_RATE_* 為郵局賣出、PAY_RATE_* 為郵局買入，CASH 為現鈔；FR 欄位是歐元。日圓只有現鈔，不收。
+    """
+    host = next((item["body"]["host_rs"] for item in json.loads(page)
+                 if isinstance(item.get("body"), dict) and item["body"].get("host_rs")), None)
+    if not host:
+        return [], None
+    rows = []
+    for code, currency in POST_CODES.items():
+        rows.append({"currency": currency,
+                     "spot_buy": _num(host.get(f"PAY_RATE_{code}", "")),
+                     "spot_sell": _num(host.get(f"ISSUE_RATE_{code}", "")),
+                     "cash_buy": _num(host.get(f"PAY_RATE_CASH_{code}", "")),
+                     "cash_sell": _num(host.get(f"ISSUE_RATE_CASH_{code}", ""))})
+    day = str(host.get("DATE", ""))
+    board_time = f"{day[:4]}-{day[4:6]}-{day[6:8]}" if re.fullmatch(r"\d{8}", day) else None
+    return rows, board_time
+
+
 PARSERS: dict[str, Callable[[str], tuple[list[dict], str | None]]] = {
     "yuanta": parse_yuanta,
     "esun": parse_esun,
+    "post": parse_post,
 }
 
 
-def _http_get(url: str, timeout: float = 10.0) -> str:
+def _http_get(url: str, body: dict | None = None, timeout: float = 10.0) -> str:
+    """GET 公開頁面；有 body 時以 JSON POST（只用於該頁面本身就會送出的公開查詢）。"""
     from urllib.parse import quote
     url = quote(url, safe=":/?&=%#+,;@")  # 中文路徑要先編碼
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-TW"})
+    headers = {"User-Agent": USER_AGENT, "Accept-Language": "zh-TW"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json;charset=utf-8"
+    request = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 固定 https 來源
         return response.read().decode("utf-8", errors="replace")
 
 
-Fetcher = Callable[[str], str]
+Fetcher = Callable[..., str]
+
+
+def _fetch_source(fetch: Fetcher, source: dict) -> str:
+    return fetch(source["url"], source["post_json"]) if source.get("post_json") else fetch(source["url"])
 
 
 # ------------------------------------------------------------------ 抓取與儲存
@@ -169,7 +204,7 @@ def refresh(session: Session, *, fetch: Fetcher | None = None, force: bool = Fal
                 continue
             parser = PARSERS.get(source["parser"])
             try:
-                rows, board_time = parser(fetch(source["url"]))
+                rows, board_time = parser(_fetch_source(fetch, source))
             except Exception as error:  # noqa: BLE001 網路／版面變動：記錄後沿用上一筆
                 logger.warning("bank rate fetch failed bank=%s error=%s", item["id"], type(error).__name__)
                 results[item["id"]] = f"failed:{type(error).__name__}"
@@ -219,12 +254,15 @@ def current_rates(session: Session, *, auto_refresh: bool = True) -> list[dict]:
 
 
 def rates_for_comparison(session: Session, currency: str) -> list[dict]:
-    """轉成 compare_options 的 rate 格式：每家銀行一筆，provider 為銀行簡稱。"""
+    """轉成 compare_options 的 rate 格式：每家銀行一筆，provider 為銀行簡稱。
+
+    只收有電匯收費資料的銀行，避免真實匯率配上模擬手續費（例如郵局只有牌告、沒有匯出收費資料）。
+    """
     out = []
     for row in current_rates(session):
-        if row["currency"] != currency:
-            continue
         info = bank(row["bank_id"]) or {}
+        if row["currency"] != currency or not info.get("wire"):
+            continue
         out.append({"currency": currency, "bid": row["spot_buy"], "ask": row["spot_sell"],
                     "provider": info.get("short_name", row["bank_id"]), "bank_id": row["bank_id"],
                     "source": "bank_board", "as_of": row["board_time"] or row["fetched_at"],
@@ -253,17 +291,35 @@ def source_urls() -> list[str]:
     return sorted(set(urls))
 
 
+def _fingerprint(url: str, page: str) -> str:
+    """來源頁的比對值。有設定佐證文字（`source_evidence`）時只看那些文字是否還在頁面上，
+    新聞／部落格頁的廣告與相關文章每次都不同，整頁 hash 會一直誤報；缺任何一句就視為內容變動。"""
+    text = _text(page)
+    evidence = reference_data().get("source_evidence", {}).get(url)
+    if evidence:
+        missing = [phrase for phrase in evidence if phrase not in text]
+        return "evidence-ok" if not missing else "missing:" + hashlib.sha256("|".join(missing).encode()).hexdigest()
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def check_sources(session: Session, *, fetch: Fetcher | None = None, now: datetime | None = None) -> dict:
-    """讀取收費表／卡片來源頁，內容 hash 有變就標 changed（需人工重新核對 reference_data.json）。"""
+    """讀取收費表／卡片來源頁，內容有變就標 changed（需人工重新核對 reference_data.json，不自動改數字）。"""
     fetch = fetch or _http_get
     now = now or datetime.now(timezone.utc)
     summary: dict[str, str] = {}
     for url in source_urls():
         row = session.get(ReferenceSourceCheck, url)
         try:
-            digest = hashlib.sha256(fetch(url).encode("utf-8")).hexdigest()
+            digest = _fingerprint(url, fetch(url))
         except Exception:  # noqa: BLE001
             digest = None
+        if digest is not None and digest.startswith("missing:"):  # 佐證文字不見了：直接標示待核對
+            if row is None:
+                row = ReferenceSourceCheck(source_url=url, checked_at=now)
+                session.add(row)
+            row.status, row.content_hash, row.checked_at, row.changed_at = "changed", digest, now, now
+            summary[url] = row.status
+            continue
         if row is None:
             row = ReferenceSourceCheck(source_url=url, content_hash=digest,
                                        status="first_seen" if digest else "unreachable", checked_at=now)
@@ -303,10 +359,11 @@ def catalog(session: Session) -> dict:
         bank_items.append({
             "id": item["id"], "name": item["name"], "short_name": item["short_name"],
             "rates": [r for r in rates if r["bank_id"] == item["id"]],
-            "rate_source_url": (item.get("rate_source") or {}).get("url") or item.get("rate_page_url"),
+            "rate_source_url": item.get("rate_page_url") or (item.get("rate_source") or {}).get("url"),
             "rate_auto_update": bool(item.get("rate_source")),
             "rate_unavailable_reason": item.get("rate_unavailable_reason"),
             "wire": wire,
+            "wire_unavailable_reason": item.get("wire_unavailable_reason"),
         })
     card_items = [{**c, "source_checks": {u: checks.get(u) for u in c.get("source_urls", [])}}
                   for c in data["cards"]]

@@ -24,8 +24,25 @@ ESUN_PAGE = """<p>資料日期： 2026年12月02日 00:01:20</p><table>
 <td>32.66</td><td>33.21</td></tr>
 <tr><td>歐元 EUR</td><td>銀行買入</td><td>銀行賣出</td><td>35.65</td><td>36.05</td><td>-</td><td>-</td>
 <td>35.36</td><td>36.36</td></tr></table>"""
+# 郵局「外匯匯率查詢」頁面自己送出的公開查詢回應（欄位名稱同實際回應，數字為測試值）
+POST_JSON = """[{"header":{"OutputType":"Screen"},"body":{"host_rs":{"DATE":"20261202",
+"ISSUE_RATE_US":"33.0100","PAY_RATE_US":"32.9100","ISSUE_RATE_CASH_US":"33.2450","PAY_RATE_CASH_US":"32.4900",
+"ISSUE_RATE_FR":"36.0100","PAY_RATE_FR":"35.6100","ISSUE_RATE_HK":"4.2360","PAY_RATE_HK":"4.1760",
+"ISSUE_RATE_CN":"4.9720","PAY_RATE_CN":"4.9220","ISSUE_RATE_CASH_JP":"0.2091","PAY_RATE_CASH_JP":"0.1954"}}},
+{"header":{"OutputType":"EndBracket"},"body":{"result":"success"}}]"""
 PAGES = {"https://www.yuantabank.com.tw/bank/exchangeRate/hostccy.do": YUANTA_PAGE,
          "https://www.esunbank.com/zh-tw/personal/deposit/rate/forex/foreign-exchange-rates": ESUN_PAGE}
+POST_URL = "https://freeipost.post.gov.tw/pstacce/EsoafDispatcher"
+SENT: list = []
+
+
+def fake_fetch(url, body=None):
+    """GET 回固定頁面；郵局來源必須以 JSON POST 送出頁面本身的查詢。"""
+    if url == POST_URL:
+        assert body and body["header"]["TxnCode"] == "EB060300"
+        SENT.append(body)
+        return POST_JSON
+    return PAGES[url]
 
 
 @pytest.fixture
@@ -49,13 +66,24 @@ def test_parse_yuanta_and_esun():
     assert {r["currency"]: str(r["spot_sell"]) for r in rows} == {"USD": "33.01", "EUR": "36.05"}
 
 
+def test_parse_post_office_query():
+    rows, board = bank_rates.parse_post(POST_JSON)
+    assert board == "2026-12-02"
+    by = {r["currency"]: r for r in rows}
+    assert set(by) == {"USD", "EUR", "HKD", "CNY"}  # 日圓只有現鈔，不收
+    assert (by["USD"]["spot_buy"], by["USD"]["spot_sell"]) == (Decimal("32.9100"), Decimal("33.0100"))
+    assert by["EUR"]["spot_sell"] == Decimal("36.0100")
+    assert bank_rates.parse_post("[]") == ([], None)
+
+
 def test_refresh_ttl_and_failure_keeps_last(session, monkeypatch):
     monkeypatch.setenv("BANK_RATES_MODE", "live")
     now = datetime(2026, 12, 2, 1, 0, tzinfo=timezone.utc)
-    result = bank_rates.refresh(session, fetch=PAGES.__getitem__, now=now)
-    assert result["banks"] == {"yuanta": "ok:2", "esun": "ok:2"}
+    result = bank_rates.refresh(session, fetch=fake_fetch, now=now)
+    assert result["banks"] == {"yuanta": "ok:2", "esun": "ok:2", "post": "ok:4"}
+    assert SENT
     # TTL 內不重抓
-    assert bank_rates.refresh(session, fetch=PAGES.__getitem__, now=now + timedelta(minutes=5))["status"] == "fresh"
+    assert bank_rates.refresh(session, fetch=fake_fetch, now=now + timedelta(minutes=5))["status"] == "fresh"
 
     def broken(url):
         raise OSError("down")
@@ -76,14 +104,14 @@ def test_off_mode_never_fetches(session, monkeypatch):
 
 def test_each_bank_wire_fees_used_in_comparison(session, monkeypatch):
     monkeypatch.setenv("BANK_RATES_MODE", "live")
-    bank_rates.refresh(session, fetch=PAGES.__getitem__, force=True)
+    bank_rates.refresh(session, fetch=fake_fetch, force=True)
     rates = bank_rates.rates_for_comparison(session, "USD")
     fees = {r["provider"]: bank_rates.wire_fee_schedule(r["bank_id"]) for r in rates}
     obligation = {"id": "t", "currency": "USD", "gross_amount": "10000", "due_date": "2027-07-15",
                   "allowed_methods": ["wire"]}
     result = compare_options(obligation, [], rates, wire_fees=fees, today="2026-12-02")
     by = {o.provider: o for o in result.eligible_options}
-    assert set(by) == {"元大", "玉山"}
+    assert set(by) == {"元大", "玉山"}  # 郵局有牌告但沒有電匯收費資料，不列入比較
     # 元大：0.05%（330,110 × 0.0005 = 165 → 最低 200）＋郵電 400；玉山網銀：固定 100＋郵電 300
     assert by["元大"].fee_breakdown["wire_fee_twd"] == Decimal("200")
     assert by["元大"].fee_breakdown["cable_fee_twd"] == Decimal("400")
@@ -93,14 +121,34 @@ def test_each_bank_wire_fees_used_in_comparison(session, monkeypatch):
     assert len({o.id for o in result.eligible_options}) == 2  # 中文名稱的方案 id 不會撞號
 
 
+def test_bank_of_taiwan_fee_from_open_data():
+    fees = bank_rates.wire_fee_schedule("bot")
+    assert (fees.wire_fee_rate, fees.wire_fee_min_twd, fees.wire_fee_max_twd, fees.wire_cable_fee_twd) == \
+        (Decimal("0.0005"), Decimal("150"), Decimal("800"), Decimal("300"))
+    assert bank_rates.bank("bot")["wire"]["verification"] == "official"
+    assert bank_rates.bank("bot")["rate_source"] is None and bank_rates.wire_fee_schedule("post") is None
+
+
 def test_source_check_flags_changed_pages(session):
-    content = {u: "v1" for u in bank_rates.source_urls()}
+    evidence = bank_rates.reference_data()["source_evidence"]
+    content = {u: " ".join(evidence.get(u, ["v1"])) for u in bank_rates.source_urls()}
     first = bank_rates.check_sources(session, fetch=content.__getitem__)
     assert set(first.values()) == {"first_seen"}
-    url = bank_rates.source_urls()[0]
+    url = next(u for u in bank_rates.source_urls() if u not in evidence)  # 沒設佐證文字：整頁比對
     content[url] = "v2"
     second = bank_rates.check_sources(session, fetch=content.__getitem__)
     assert second[url] == "changed" and list(second.values()).count("changed") == 1
+
+
+def test_source_check_uses_evidence_phrases(session):
+    url = "https://udn.com/news/story/7239/9654250"
+    content = {u: "v1" for u in bank_rates.source_urls()}
+    content[url] = "<p>廣告 A</p>享一般消費（不含保費）回饋1.2%、海外實體消費回饋2.5%。"
+    assert bank_rates.check_sources(session, fetch=content.__getitem__)[url] == "first_seen"
+    content[url] = "<p>廣告 B 相關文章</p>享一般消費（不含保費）回饋1.2%、海外實體消費回饋2.5%。"
+    assert bank_rates.check_sources(session, fetch=content.__getitem__)[url] == "unchanged"  # 廣告變動不誤報
+    content[url] = "<p>新方案</p>一般消費回饋1%"
+    assert bank_rates.check_sources(session, fetch=content.__getitem__)[url] == "changed"
 
 
 def test_card_payment_date_follows_statement_cycle():

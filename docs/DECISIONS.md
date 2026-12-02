@@ -102,9 +102,12 @@
   - 付款比較改成每家有牌告的銀行各一個電匯方案，用該行的真實牌告與收費。
   - `MOCK_BANKS` 新增 `HNCB`（華南模擬帳戶 API）。
 - **資料來源與限制：**
-  - 只自動讀取元大、玉山的公開牌告頁：低頻（TTL 15 分鐘），User-Agent 可辨識，失敗就沿用上一筆。
-  - 國泰世華拒絕程式化讀取、臺灣銀行有機器人驗證，都不繞過。華南的頁面用網頁程式載入，郵局找不到可讀取的公開牌告。
-  - 收費與信用卡由人工整理，附來源、核對等級與日期；元大收費為官網公告，其他多為第三方整理、待核對。
+  - 自動讀取元大、玉山的公開牌告頁，以及郵局「外匯匯率查詢」頁本身送出的公開查詢（JSON，無需登入）：低頻（TTL 15 分鐘），User-Agent 可辨識，失敗就沿用上一筆。
+  - 國泰世華拒絕非瀏覽器讀取（HTTP 400）、臺灣銀行牌告頁與 CSV 都有機器人驗證，都不偽裝也不繞過。華南的頁面用網頁程式載入，尚未接。
+  - 臺灣銀行的電匯收費改用政府開放資料 API（`govdata.bot.com.tw/24936/1`），列為官方資料；臺銀開放資料的「年度即期收盤匯率」查不到近年資料，所以仍沒有臺銀牌告。
+  - 郵局有牌告但沒有整理匯出收費，只顯示在參考表，不列入付款比較（避免真實匯率配模擬手續費）。
+  - 收費與信用卡由人工整理，附來源、核對等級與日期；元大、臺銀收費為官方資料，其他多為第三方整理、待核對。
+  - 來源頁檢查：有設定佐證文字（`source_evidence`）的頁面只檢查那幾句還在不在，新聞頁的廣告與相關文章變動不會誤報；缺任何一句就標示「來源頁已變動，待重新核對」。
   - 不符合 AWS 規範所說的「大量網路爬取」。
 - **給 C（Rita）：**
   - 目前 C 的 `get_rates` 仍以 fixture 為基準（USD 32.0），比真實牌告低，所以「示範匯率」方案常排第一。建議 C 的基準匯率改用 B 的 `bank_rates.current_rates`（例如各行即期賣出的中位數），示範匯率事件再在上面覆寫；資金分配、現金流、換匯計畫也就都用真實基準。
@@ -193,12 +196,26 @@ D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C
 
 實作 API.md 既有建立／確認路徑，只在測試 app 掛載。身分沿用 D 的 session，請求不接收使用者 ID 或自行輸入的金額。回應只提供檢視所需的草稿欄位，省略帳號與其雜湊；確認結果以草稿 ID 識別。測試路由一律要求額外核對，正式首筆／高額政策仍待確認。過期、版本變更與冪等衝突回 409，未連結回 403，未知草稿回 404。正式啟用待共用遷移及跨組一致性審查。
 
+### B 合併 D H2 後調整的測試（2026-12-02，請 D 確認）
+
+B 把 `origin/Annie` 合進 `peggy` 後，`tests/integration/test_huanan_draft_inputs.py` 有一項失敗，原因是 B 已有的兩個行為：
+
+- B 新增／修改帳戶後會呼叫 C 重規劃（funding_changed），所以 fixture 建帳戶時就會存一份換匯計畫。
+- B 會在資金變動後重新驗證已選方案（`refresh_selections`）。同一方案仍可用時，會更新快照的 funding_revision，所以新增帳戶後選擇不會過期。
+
+B 只改了測試，D 的程式沒動：
+
+- fixture 建完帳戶後刪掉計畫，讓測試從「沒有換匯計畫」開始。
+- `STALE_SELECTION` 改成在「資金版本變了但選擇快照還沒更新」時觸發（直接 `_bump`），另外加一段驗證新增帳戶後選擇仍有效、只缺計畫。
+
+如果 D 希望資金一變就要求重選，請在這裡提出。
+
 ## 2026-12-01｜A 合成文件 fixture 與 provenance 清單（待 D 審查）
 - **提案：**新增 `fixtures/documents/manifest.json`、`synthetic/*.pdf`（6 份虛構 PDF）與 `expected/*.json`（預期抽取結果）。D 在 server-side 以收到檔案的 SHA-256 比對 manifest（自 repo 載入，非來自 request），相符才可經共用 Gateway 送 AWS；不相符維持手動輸入。不信任 client 傳入的任何 synthetic 旗標。
 - **影響範圍：**只新增 `fixtures/documents/` 與 `tests/unit/test_document_fixtures.py`。不改 API、schema、migration 或金融公式。D 需新增 hash 比對與 Gateway multimodal 路徑；C 不受影響。
 - **驗收案例：**學費 16830−500−2000=14330（獎學金前 16330）；含於住宿費的保險不得另立款項；收入不當抵扣；只有估算且無期限者不建立款項；文件內的注入指令不得執行；跨檔的補助通知進 `excluded` 供使用者確認時連結。比對規則見 `fixtures/documents/README.md`。
 - **驗證：**`python -m pytest tests/unit/test_document_fixtures.py` 19 passed（hash、可重現、schema、證據原文與驗收數字）。未呼叫 AWS。
-- **補充（2026-12-01）：兩組 fixture 並存。**`a_edge_cases` 是 A 的 6 份邊界案例；`b_student_exchange` 是 B 製作的 01–06（`sample_set/`，從 `origin/backup-before-replace` @ `dc92d07` 原樣複製，位元組未修改）。B 口頭同意使用（由 A 轉述），**請 B 在此補一行書面確認**。兩組都列在同一份 manifest，D 只需比對 SHA-256，不必區分來源。01–06 全部確認後總額 USD 22,430、5 筆（學費 16,330 加補助 2,000 後為 14,330），離線驗收見 `tests/integration/test_sample_set_acceptance.py`。
+- **補充（2026-12-01）：兩組 fixture 並存。**`a_edge_cases` 是 A 的 6 份邊界案例；`b_student_exchange` 是 B 製作的 01–06（`sample_set/`，從 `origin/backup-before-replace` @ `dc92d07` 原樣複製，位元組未修改）。B 口頭同意使用（由 A 轉述），**請 B 在此補一行書面確認**。**B 書面確認（2026-12-02）：同意 `sample_set/` 01–06 列入 manifest 供 A、D 使用。**兩組都列在同一份 manifest，D 只需比對 SHA-256，不必區分來源。01–06 全部確認後總額 USD 22,430、5 筆（學費 16,330 加補助 2,000 後為 14,330），離線驗收見 `tests/integration/test_sample_set_acceptance.py`。
 - **注意（換行）：**PDF 的 SHA-256 會被 Windows `core.autocrlf=true` 的換行轉換破壞，已加 `fixtures/documents/.gitattributes` 標成二進位；D 若在 CI 或新環境驗證 hash 失敗，先檢查這點。
 - **待 D：**審查 manifest 比對方式、Gateway multimodal 與單一程序排程；之後由 D 協調一次受控推論，再用 `expected/` 驗證。
 

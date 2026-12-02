@@ -74,13 +74,14 @@ export type BankRef = {
   rate_source_url: string | null
   rate_auto_update: boolean
   rate_unavailable_reason: string | null
+  wire_unavailable_reason?: string | null
   wire: null | {
     channel: string
     fee_rate: string
     fee_min_twd: string
     fee_max_twd: string
     cable_fee_twd: string
-    full_amount_extra_twd?: string
+    full_amount_extra_twd?: string | null
     verification: Verification
     source_url: string
     note: string
