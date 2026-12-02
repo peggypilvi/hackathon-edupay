@@ -24,7 +24,8 @@ huanan 模組、users/bank_offers/transactions；共用 UI/DB/registry、部署�
 - [x] H2 建立／確認 HTTP 路由在隔離 app 通過契約測試，涵蓋 session、錯誤碼、Decimal 字串及敏感欄位排除。
 - [x] H2 前端完成選定方案、草稿預覽、核對及同鍵重試的 API 接線，預設維持離線示範。
 - [x] H2 以隔離 PostgreSQL 完成 A–D HTTP 整合，驗證合成文件、方案、換匯計畫、草稿、確認及重送。
-- [ ] H2 審查共用 migration、驗證跨組併發一致性，註冊路由並啟用前端做端到端驗收。
+- [x] H2 候選 migration 已放在 D 模組，隔離 PostgreSQL 升級、儲存與回退通過。
+- [ ] H2 審查候選 migration、確認跨組併發一致性，註冊路由並啟用前端做端到端驗收。
 - [ ] 跑 A–D 整合 Demo 與 GitHub Actions，記錄測試結果及待整合項目。
 - [ ] P0 通過後再評估 H3 交易同步與 H4 虛擬資金專區。
 
@@ -59,3 +60,5 @@ H2 HTTP 驗證：隔離 PostgreSQL 16 跑完整後端測試，139 項通過，�
 H2 前端接線驗證：於 frontend 執行 `node --experimental-strip-types --test tests/huanan*.test.mjs`，7 項通過。前端預設與 `VITE_HUANAN_DRAFTS_ENABLED=true` 兩種 build 均通過；瀏覽器至已遷移後端的整合尚未驗收。
 
 H2 HTTP 到 PostgreSQL 驗證：隔離容器執行完整後端測試，140 項通過。新案例未替換 A/B/C/D 服務，僅注入隔離資料庫與固定報價時鐘，並以 Mock 模式執行。涵蓋訪客限制、跨使用者拒絕、缺少計畫、額外核對、再次提交回同一結果及資金異動後回 409。共用路由及瀏覽器尚未啟用驗收。
+
+H2 migration 審查稿驗證：隔離 PostgreSQL 16 的後端測試共 141 項通過。測試以臨時 Alembic 設定升級 `0006_fx_agent → 0007_huanan_mock_drafts`、寫入模擬草稿與確認、回退至 `0006_fx_agent` 並確認既有使用者及資料表仍在。平常啟動的 Alembic 不掃描候選目錄。
