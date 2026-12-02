@@ -20,13 +20,14 @@ huanan 模組、users/bank_offers/transactions；共用 UI/DB/registry、部署�
 - [x] H2 草稿持久化、唯一約束及併發驗收提案記入 DECISIONS.md，待 A/B/C 審查。
 - [x] H2 讀取 A 的收款欄位、B 的選定方案與資金版本、C 的計畫 ID／revision，組成可測試的唯讀草稿快照。
 - [x] H2 PostgreSQL 儲存原型驗證同時重送、唯一性、隔離與交易回滾。
+- [x] H2 建立與確認服務接 PostgreSQL 原型；確認在同一交易內鎖住 B 的資金快照再寫入。
 - [ ] H2 審查並接入共用 migration，驗證 A/B/C 併發一致性後接確認端點及前端。
 - [ ] 跑 A–D 整合 Demo 與 GitHub Actions，記錄測試結果及待整合項目。
 - [ ] P0 通過後再評估 H3 交易同步與 H4 虛擬資金專區。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、B `options`、C `replan` 注入相依資料，以 D `session`、`quote`、`draft`、`confirm_stale` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的共用骨架及 H1–H4。
 
-目前個人工作分支為 `Annie`。華南頁面已串接 session 與 H1 報價。H2 已讀取 B 的資金版本與 C 的換匯計畫；確認時的鎖定與持久化還待接入。C 的已儲存計畫目前沒有獨立的資金版本可核對。
+目前個人工作分支為 `Annie`。華南頁面已串接 session 與 H1 報價。H2 已讀取 B 的資金版本與 C 的換匯計畫；確認服務已使用 B 的資金鎖，A/C 和選定方案的寫入一致性及共用遷移仍待確認。C 的已儲存計畫目前沒有獨立的資金版本可核對。
 
 H1 驗證：Docker 內掛載目前原始碼執行 `python -m pytest -p no:cacheprovider`，69 項通過；前端 `npm --prefix frontend run build` 通過。本機 Compose 已遷移至 `0003_funding`，透過前端代理以合成款項驗證訪客報價、模擬連結和跨使用者隔離。
 
@@ -47,3 +48,5 @@ H2 資料接線驗證：Docker Mock 模式下 `python -m pytest -p no:cacheprovi
 `alembic heads` 為單一 `0006_fx_agent`，`alembic upgrade head --sql` 通過；未在 PostgreSQL 執行遷移或寫入草稿。
 
 H2 儲存原型驗證：隔離 PostgreSQL 16 以 `alembic upgrade head` 遷移至 `0006_fx_agent`，使用 `EDUPAY_H2_TEST_DATABASE_URL` 開啟 opt-in 測試，後端 130 項通過。原型表單獨建立於測試 schema，未加入共用 Alembic。
+
+H2 交易接線驗證：隔離 PostgreSQL 16 跑完整後端測試，131 項通過。整合案例用第二個連線驗證 B 資金列在確認交易期間確實被鎖住，也驗證確認前變更餘額會拒絕舊草稿。

@@ -137,3 +137,7 @@ D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C
 ### D H2 PostgreSQL 儲存原型（待審查）
 
 以 D 模組獨立 metadata 驗證草稿與確認紀錄，不接入共用 Alembic 或 API。確認交易使用使用者範圍的 PostgreSQL advisory lock，並以同草稿及同使用者冪等鍵的唯一約束作雙重保障。A/B/C 可在同一 session 的輸入接線會另行審查，其中 B 使用既有 `lock_funding_snapshot`。原型測試只在隔離 PostgreSQL 建表，涵蓋併發重送、鍵衝突、使用者隔離及保存後交易回滾。
+
+### D H2 交易內接線
+
+建立草稿時使用 B 的唯讀資金快照；確認時在 D 使用者鎖取得後呼叫 `lock_funding_snapshot`，於同一 PostgreSQL session 重算 A/B/C 快照、驗證並寫入模擬確認紀錄。沿用 B 已審查的資金鎖介面。A 的款項與收款資料、B 選定方案及 C 的計畫仍比對版本和內容；這些資料的跨寫入鎖定仍待 owner 確認。共用 migration 與 HTTP／前端接線仍待審查。

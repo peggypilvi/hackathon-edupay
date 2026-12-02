@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.modules.funding.service import funding_snapshot, get_selection, options
+from app.modules.funding.service import funding_snapshot, get_selection, lock_funding_snapshot, options
 from app.modules.fx.service import latest_plan_rows
 from app.modules.payments.service import get_obligations
 from app.shared.models import User
@@ -18,12 +18,13 @@ from .quotes import OFFER_END, mock_offers, quote_summary
 
 
 def load_draft_inputs(
-    session: Session, user: User, obligation_id: UUID, option_id: str, *, now: datetime,
+    session: Session, user: User, obligation_id: UUID, option_id: str, *, now: datetime, lock_funding: bool = False,
 ) -> ConfirmationInputs:
-    """Assemble current inputs for one authenticated demo user without writing data."""
+    """Assemble inputs; confirmation may hold the funding lock until its caller commits."""
     if not user.is_mock or user.customer_status != "huanan_linked":
         raise DraftRejected("HUANAN_NOT_LINKED")
 
+    locked_funds = lock_funding_snapshot(session, user.id) if lock_funding else None
     obligation = next(
         (item for item in get_obligations(user.id, session) if item["id"] == str(obligation_id)),
         None,
@@ -44,7 +45,7 @@ def load_draft_inputs(
     if quote is None or not quote["eligible"] or quote["id"] != option_id:
         raise DraftRejected("OPTION_UNAVAILABLE")
 
-    funds = funding_snapshot(session, user.id)
+    funds = locked_funds if locked_funds is not None else funding_snapshot(session, user.id)
     if (selection["plan_revision"] != comparison["revision"]
             or selection["funding_revision"] != comparison["funding_revision"]
             or funds["funding_revision"] != comparison["funding_revision"]
