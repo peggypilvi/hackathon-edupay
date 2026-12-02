@@ -117,6 +117,55 @@ class ConfirmExtractionRequest(ImportDraft):
     expected_revision: int = Field(ge=1)
 
 
+# Keys the H2 remittance draft reads (huanan/draft_inputs.py). Edits accept only these.
+RECIPIENT_DETAIL_KEYS = ("recipient_name", "recipient_bank_code", "account_number")
+
+
+class UpdateObligationRequest(StrictModel):
+    """Partial edit of a confirmed obligation. Omitted fields stay unchanged.
+
+    `currency` is deliberately not editable (extra fields are rejected): changing it would
+    invalidate deductions, FX plans and payment options. Delete and recreate instead.
+    """
+
+    expected_revision: int = Field(ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    payee: str | None = Field(default=None, max_length=200)
+    gross_amount: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=6)
+    due_date: date | None = None
+    allowed_methods: list[str] | None = Field(default=None, min_length=1)
+    reference_no: str | None = Field(default=None, max_length=120)
+    recipient_details: dict[str, Annotated[str, StringConstraints(max_length=200)]] | None = None
+
+    @field_validator("gross_amount", mode="before")
+    @classmethod
+    def amount_must_be_a_string(cls, value: object) -> object:
+        if value is not None and not isinstance(value, str):
+            raise ValueError("Amount must be a decimal string.")
+        return value
+
+    @field_validator("recipient_details")
+    @classmethod
+    def only_known_recipient_keys(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        if value is None:
+            return None
+        unknown = set(value) - set(RECIPIENT_DETAIL_KEYS)
+        if unknown:
+            raise ValueError("Unknown recipient detail keys.")
+        return {key: text.strip() for key, text in value.items() if text.strip()}
+
+    @model_validator(mode="after")
+    def at_least_one_field(self) -> "UpdateObligationRequest":
+        if not self.model_fields_set - {"expected_revision"}:
+            raise ValueError("Provide at least one field to change.")
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("Name cannot be empty.")
+        for field in ("gross_amount", "due_date", "allowed_methods"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
+
+
 class UpdateObligationStatusRequest(StrictModel):
     status: Literal[
         "funding_pending",

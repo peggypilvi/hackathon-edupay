@@ -16,6 +16,8 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 - [x] F1 停用 Gemini provider，改以 Bedrock adapter 為預設；本機預設 Mock，未接可信合成來源前 AWS 模式維持手動輸入。
 - [x] F2 串接款項與收入 API，驗證學費 16330 → 14330。
 - [x] F2 在款項總覽依 B 已選方案的到帳工作日計算最晚匯出日；未選、取消或款項／資金版本過期時回到原本計算，並有整合測試。
+- [x] F2 新增編輯已確認款項（`PATCH /obligations/{id}`，不可改幣別、已匯出／已收款鎖定、版本衝突 409），前端繳費總覽可編輯；待 B、C、D 審查，見 DECISIONS。
+- [ ] F2 刪除款項、編輯抵扣與收入（下一步，尚未設計）。
 - [x] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
 - [x] 建立確認事件 outbox，驗證確認重試與事件失敗後可重試。
 - [x] 由 C 消費文件確認事件並執行重規劃，完成端到端整合（API／後端層）。C 的 `process_pending_documents` 與 `/agent/replan/pending` 讀取 A 的 `get_pending_document_events`；`tests/integration/test_fx_agent_api.py` 涵蓋確認→重規劃（16330→14330）、事件去重、過期 revision 409、失敗後重試與使用者隔離。尚未做：確認後前端自動觸發重規劃（目前只能從智慧換匯頁手動觸發，需與 C 協調）。
@@ -105,6 +107,11 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 驗證：`python -m pytest tests/integration/test_fx_agent_api.py tests/integration/test_document_payment.py -q` 26 passed；先前全測試 127 passed。未手動操作前端，也未呼叫 AWS。
   - 已完成：6 份虛構 PDF、預期 JSON 與 SHA-256 manifest（`fixtures/documents/`），提案記於 DECISIONS.md，等 D 審查 provenance 比對；`tests/unit/test_document_fixtures.py` 19 passed，全測試 146 passed，無 AWS 呼叫。
   - 待辦：確認後前端自動觸發重規劃（已決定照 B 的做法，確認 commit 後同步呼叫 C 的 `replan`，見 DECISIONS.md「A→C 文件確認後重規劃」，待 C 確認後實作；確認前影響預覽暫不做）；請 B 以文字（PR 或 DECISIONS）確認 sample_set 可使用；模型實際抽取 01–06 的結果待 D 的 provenance 與受控推論後比對 `expected/sample_*.json`。
+- 2026-12-02 新增編輯已確認款項
+  - 後端 `PATCH /obligations/{id}`：部分更新；可改名稱、收款方、金額、截止日、付款方式、參考編號、收款資料（只接受 H2 讀的三個鍵）；不可改幣別與狀態；`sent`／`received` 回 409 `OBLIGATION_LOCKED`；有變更才遞增款項與使用者 revision，並鎖住同一列。不動 `source_key`、來源 id 與原文。
+  - 連動：B 的選定方案因版本過期而失效（預期行為）；A 不建立重規劃事件，待 C 決定事件類型；D 的舊草稿會被版本檢查擋下。
+  - 前端：繳費總覽每筆款項加「編輯」與內嵌表單。
+  - 驗證：後端全套 275 passed、6 skipped；前端 `tsc --noEmit` 通過；重建 Docker 後經前端代理實測編輯成功、過期版本 409、改幣別 422。未在瀏覽器點擊、未在 PostgreSQL 驗證鎖定。
 - 2026-12-02 合併 Annie、Peggy 後配合 D 的 H2
   - 合併檢查：無衝突標記；後端 243 passed、6 skipped（D 的 PostgreSQL 測試需 `EDUPAY_H2_TEST_DATABASE_URL`）；Alembic 單一 head `0008_card_fx_details`；A 模組未被他人修改。
   - 缺口：D 的 `huanan/draft_inputs.py` 要求 `recipient_details` 的 `recipient_name`、`recipient_bank_code`、`account_number`，以及 `reference_no`、`source_document_ids` 都要有值，否則回 `RECIPIENT_UNVERIFIED`。A 原本的確認頁和抽取都產不出收款欄位。

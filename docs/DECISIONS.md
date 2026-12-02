@@ -328,6 +328,23 @@ B 只改了測試，D 的程式沒動：
 - **影響範圍：**選項一不需改程式。選項二、三會影響 D 的 Gateway provenance 檢查、`AWS_CONSTRAINTS.md`、`AWS_SETUP.md` 與 A 的 `documents/extractor.py`。
 - **狀態：**待 D 與全隊討論；選項三需要有人詢問主辦方。決定前不改程式。
 
+## 2026-12-02｜A 新增：編輯已確認的款項（A 實作，待 B、C、D 審查）
+- **原因：**確認後若發現打錯（金額、截止日、收款資料），原本只能改狀態；同一份文件重傳又會被去重，使用者無法修正。`docs/tasks/A.md` 的 P0 第 4 項本來就要求款項 CRUD。
+- **新增端點（只新增，不改既有端點）：**`PATCH /api/v1/obligations/{id}`，body 為 `expected_revision` 加上要改的欄位（部分更新，省略的欄位不變），成功回 `{data: obligation, revision}`，格式與 `GET /obligations` 單筆相同。
+  - 可改：`name`、`payee`、`gross_amount`（十進位字串、大於 0）、`due_date`、`allowed_methods`（至少一個）、`reference_no`、`recipient_details`（只接受 `recipient_name`、`recipient_bank_code`、`account_number`，空字串視為移除）。
+  - 不可改：`currency`（會讓抵扣、換匯計畫與付款方案全部失準；打錯請重新匯入），以及 `status`（用既有的 `/status` 端點）。帶這些欄位回 422。
+  - 錯誤：版本不符 409 `STALE_REVISION`；狀態為 `sent` 或 `received` 時 409 `OBLIGATION_LOCKED`；不存在或屬於別人 404；格式錯誤 422 `VALIDATION_ERROR`。
+  - 沒有實際變更時不遞增版本，回傳目前資料。
+- **版本與連動（給 B、C、D）：**有變更時，款項的 `revision` 與使用者的 `UserRevision` 都 +1，在同一個交易內以 `SELECT … FOR UPDATE` 鎖住款項列與使用者版本列。
+  - **B：**選定付款方案的 `plan_revision` 會和目前版本不同，A 的最晚匯出日回到預設（電匯 5 個工作日），使用者需重新選方案。這是預期行為，因為原方案是依舊金額計算。B 是否要在款項編輯後自動重驗方案（類似 `refresh_selections`），請 B 決定。
+  - **C：**換匯計畫的版本會過期，但 **A 目前不建立重規劃事件**。原因：C 的 `process_pending_documents` 會把所有待處理事件都當作 `document_confirmed`，通知文字是「新文件已確認」，用在手動修正上不正確。請 C 決定要新增事件類型（例如 `obligation_edited`），或併入「A→C 文件確認後重規劃」一節的同步呼叫做法；決定前，使用者需在智慧換匯頁手動重新規劃。
+  - **D：**H2 草稿記錄的 `obligation_revision` 會不同，D 現有的版本檢查會拒絕舊草稿；`lock_obligation` 與編輯使用同一把列鎖。
+- **刻意不動的部分：**`source_key`（去重用）、`source_document_ids`、`source_evidence` 都不變，所以重傳同一份文件仍不會多出一筆。**注意：**重傳同一份文件並再次按確認時，確認流程會用該次確認頁上的值覆蓋款項，包括先前的手動修正。這是使用者自己確認的動作，A 不另外阻擋。
+- **前端：**繳費總覽每筆款項有「編輯」按鈕，已匯出或已收款時停用；表單提示幣別不能改，以及改金額或截止日後付款方案與換匯計畫需重新確認、文件原文僅供參考。
+- **不在這次範圍：**刪除款項；編輯抵扣與收入；記錄「已手動修改」的旗標（需要 migration）。
+- **驗證：**`tests/integration/test_document_payment.py` 新增編輯成功與版本遞增、無變更不遞增、選定方案失效、11 種無效輸入、版本衝突、鎖定、404 與跨使用者隔離。後端全套 275 passed、6 skipped；前端 `tsc --noEmit` 通過；重建 Docker 後經前端代理實測編輯成功、過期版本 409、改幣別 422。未在 PostgreSQL 驗證鎖定行為，未在瀏覽器點擊操作。
+- **狀態：**A 已實作於 `Tina`，待 B、C、D 審查。`docs/API.md` 已加入此端點並標示待審查。
+
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
 
@@ -340,6 +357,7 @@ B 只改了測試，D 的程式沒動：
 | D | 排一個 Bedrock 時段，用 PDF 做受控推論，比對 `fixtures/documents/expected/` | 「A 合成文件 fixture 與 provenance 清單」 | 待 PDF 路徑完成 |
 | C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | 待回覆，C 同意前 A 不實作 |
 | D、全隊 | 討論 demo 時是否放寬「只送 manifest 內合成文件」的上傳限制，三個選項見該節；選項三需問主辦方 | 「A 提案：demo 上傳限制是否放寬」 | 待討論 |
+| B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | 待回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 待回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |
 ### D H2 資料接線（唯讀）

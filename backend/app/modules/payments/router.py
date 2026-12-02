@@ -5,11 +5,12 @@ from sqlalchemy.orm import Session
 
 from app.core.database import database_session
 from app.modules.documents.auth import require_user_id
-from app.modules.documents.schemas import UpdateObligationStatusRequest
+from app.modules.documents.schemas import UpdateObligationRequest, UpdateObligationStatusRequest
 from app.modules.payments.service import (
     current_user_revision,
     get_incomes,
     get_obligations,
+    update_obligation,
     update_obligation_status,
 )
 from app.shared.contracts import Envelope
@@ -37,6 +38,24 @@ def list_incomes(
         data=get_incomes(user_id, session),
         revision=current_user_revision(session, user_id),
     )
+
+
+@router.patch("/obligations/{obligation_id}")
+def edit_obligation(
+    obligation_id: UUID,
+    payload: UpdateObligationRequest,
+    user_id: UUID = Depends(require_user_id),
+    session: Session = Depends(database_session),
+) -> Envelope[dict]:
+    changes = payload.model_dump(exclude={"expected_revision"}, exclude_unset=True)
+    obligation = update_obligation(
+        session,
+        user_id=user_id,
+        obligation_id=obligation_id,
+        changes=changes,
+        expected_revision=payload.expected_revision,
+    )
+    return Envelope(data=obligation, revision=obligation["revision"])
 
 
 @router.patch("/obligations/{obligation_id}/status")

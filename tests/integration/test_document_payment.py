@@ -275,6 +275,126 @@ def test_obligations_ignore_selections_with_stale_revisions(api, stale_scope):
     assert obligations[0]["latest_send_date"] == "2027-07-08"
 
 
+def _first_obligation(client) -> dict:
+    return client.get("/api/v1/obligations").json()["data"][0]
+
+
+def test_edit_obligation_updates_fields_and_bumps_revisions(api):
+    client, engine, user_id = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    before = _first_obligation(client)
+    user_revision = client.get("/api/v1/obligations").json()["revision"]
+
+    edited = client.patch(f"/api/v1/obligations/{before['id']}", json={
+        "expected_revision": before["revision"],
+        "gross_amount": "16800",
+        "due_date": "2027-07-20",
+        "reference_no": "SA-FIXED",
+        "recipient_details": {"recipient_name": " Synthetic University ", "account_number": ""},
+    })
+    assert edited.status_code == 200, edited.text
+    after = edited.json()["data"]
+    assert after["gross_amount"] == "16800" and after["net_amount"] == "16300"  # 500 deposit still applies
+    assert after["due_date"] == "2027-07-20" and after["reference_no"] == "SA-FIXED"
+    assert after["recipient_details"] == {"recipient_name": "Synthetic University"}
+    assert after["revision"] == before["revision"] + 1
+    assert after["name"] == before["name"] and after["currency"] == "USD"  # untouched
+    assert after["source_evidence"] == before["source_evidence"]
+    assert client.get("/api/v1/obligations").json()["revision"] == user_revision + 1
+
+    with Session(engine) as session:
+        assert session.scalar(
+            select(func.count()).select_from(PaymentObligation).where(PaymentObligation.user_id == user_id)
+        ) == 1
+
+
+def test_edit_obligation_without_changes_keeps_revision(api):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    before = _first_obligation(client)
+    same = client.patch(f"/api/v1/obligations/{before['id']}", json={
+        "expected_revision": before["revision"], "name": before["name"],
+    })
+    assert same.status_code == 200 and same.json()["data"]["revision"] == before["revision"]
+
+
+def test_edit_obligation_invalidates_selected_payment_option(api):
+    client, engine, user_id = api
+    imported = _manual_import(client, allowed_methods=["wire", "card"])
+    assert _confirm(client, imported).status_code == 200
+    item = _first_obligation(client)
+    _save_payment_selection(engine, user_id, UUID(item["id"]))
+    assert _first_obligation(client)["latest_send_date"] == "2027-07-14"
+
+    edited = client.patch(f"/api/v1/obligations/{item['id']}", json={
+        "expected_revision": item["revision"], "gross_amount": "16000",
+    })
+    assert edited.status_code == 200
+    # The selection was priced for the old amount, so it no longer applies; back to wire 5 days.
+    assert edited.json()["data"]["latest_send_date"] == "2027-07-08"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"currency": "EUR"},                                   # currency is not editable
+        {"gross_amount": 16800},                               # amounts are decimal strings
+        {"gross_amount": "0"},
+        {"gross_amount": "-1"},
+        {"name": ""},
+        {"name": None},
+        {"due_date": None},
+        {"allowed_methods": []},
+        {"recipient_details": {"swift": "X"}},                 # only the keys H2 reads
+        {"status": "sent"},                                    # status has its own endpoint
+        {},                                                    # nothing to change
+    ],
+)
+def test_edit_obligation_rejects_invalid_changes(api, body):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    response = client.patch(
+        f"/api/v1/obligations/{item['id']}", json={"expected_revision": item["revision"], **body}
+    )
+    assert response.status_code == 422, body
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert _first_obligation(client)["revision"] == item["revision"]
+
+
+def test_edit_obligation_conflicts_and_locks(api):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    route = f"/api/v1/obligations/{item['id']}"
+
+    stale = client.patch(route, json={"expected_revision": item["revision"] + 5, "name": "X"})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "STALE_REVISION"
+    assert client.patch(f"/api/v1/obligations/{uuid4()}", json={
+        "expected_revision": 1, "name": "X"}).status_code == 404
+    assert client.patch("/api/v1/obligations/not-a-uuid", json={
+        "expected_revision": 1, "name": "X"}).status_code == 422
+
+    sent = client.patch(f"{route}/status", json={"status": "sent", "expected_revision": item["revision"]})
+    assert sent.status_code == 200
+    locked = client.patch(route, json={"expected_revision": sent.json()["data"]["revision"], "name": "X"})
+    assert locked.status_code == 409 and locked.json()["error"]["code"] == "OBLIGATION_LOCKED"
+
+
+def test_edit_obligation_is_scoped_to_the_verified_user(api):
+    client, engine, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    other_user = uuid4()
+    with Session(engine) as session:
+        session.add(User(id=other_user, customer_status="guest", is_mock=True))
+        session.commit()
+    app.dependency_overrides[require_user_id] = lambda: other_user
+    response = client.patch(f"/api/v1/obligations/{item['id']}", json={
+        "expected_revision": item["revision"], "gross_amount": "1"})
+    assert response.status_code == 404
+
+
 def test_import_confirmation_is_idempotent_and_rejects_stale_revision(api):
     client, _, _ = api
     imported = _manual_import(client)

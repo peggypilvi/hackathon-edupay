@@ -145,6 +145,68 @@ def get_incomes(user_id: UUID, session: OrmSession | None = None) -> list[dict]:
     ]
 
 
+EDITABLE_FIELDS = (
+    "name", "payee", "gross_amount", "due_date", "allowed_methods", "reference_no",
+    "recipient_details",
+)
+LOCKED_STATUSES = {"sent", "received"}
+
+
+def update_obligation(
+    session: OrmSession,
+    *,
+    user_id: UUID,
+    obligation_id: UUID,
+    changes: dict,
+    expected_revision: int,
+) -> dict:
+    """Apply a user correction to a confirmed obligation.
+
+    Bumps the obligation revision and the user revision when something changes, so B's selected
+    option, C's FX plan and D's remittance draft all see a stale revision and re-check. Does not
+    touch `source_key` (re-uploading the same document must still dedupe) or `source_evidence`.
+    """
+    row = session.scalar(
+        select(PaymentObligation)
+        .where(PaymentObligation.id == obligation_id, PaymentObligation.user_id == user_id)
+        .with_for_update()
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=404, detail={"code": "NOT_FOUND", "message": "Obligation not found."}
+        )
+    if row.revision != expected_revision:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "STALE_REVISION", "message": "Refresh the obligation before editing it."},
+        )
+    if row.status in LOCKED_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "OBLIGATION_LOCKED",
+                "message": "Sent or received obligations cannot be edited.",
+            },
+        )
+    changed = False
+    for field in EDITABLE_FIELDS:
+        if field in changes and getattr(row, field) != changes[field]:
+            setattr(row, field, changes[field])
+            changed = True
+    if changed:
+        row.revision += 1
+        user_revision = session.scalar(
+            select(UserRevision).where(UserRevision.user_id == user_id).with_for_update()
+        )
+        if user_revision is None:
+            user_revision = UserRevision(user_id=user_id, revision=1)
+            session.add(user_revision)
+        user_revision.revision += 1
+        session.commit()
+        session.refresh(row)
+    return serialize_obligation(session, row)
+
+
 def update_obligation_status(
     session: OrmSession,
     *,
