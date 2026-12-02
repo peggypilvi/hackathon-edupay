@@ -14,7 +14,7 @@
 | F7 重規劃與通知 | C | 可獨立驗證：「AI 通知」頁（舊值→新值、建議行動、Agent 工具紀錄）；文件補助與匯率變動兩情境 SQLite 端到端測試通過 | 預設 deterministic；D Gateway 的 tool-calling 迴圈以腳本 provider 測試通過，真實 AWS 循環待審查與主辦方確認（`C_AGENT_LLM` 預設關閉） | `/agent/replan`、`/agent/replan/pending`、`/agent/runs`、`/notifications` 可用；去重、STALE_REVISION、失敗重試 | Postgres migration `0006_fx_agent` 待 D 確認順序；B 帳戶變更時送 `funding_changed` |
 | F8 付款追蹤 | A | 開發中 | 合成款項 | 手動狀態 API 已實作、revision 檢查；D demo session 已接入 | 狀態整合驗收；匯出不代表收款 |
 | H1 華南報價 | D | 可獨立驗證 | USD 模擬優惠、資格與費用明細 | `/huanan/quotes/{obligation_id}` | 已用 B 成本引擎；H2 草稿與比較頁優惠串接待整合 |
-| H2 模擬換匯／匯款 | D | 開發中：已有 A/B/C 草稿快照、確認交易內使用 B 資金鎖、PostgreSQL 儲存原型與離線畫面 | 合成案例及記憶體測試替身 | 契約 | 審查共用遷移、確認 A/C 及選定方案併發一致性、接 API 及 UI |
+| H2 模擬換匯／匯款 | D | 開發中：已有 A/B/C 草稿快照、確認交易內使用 B 資金鎖、PostgreSQL 儲存原型與離線畫面 | 合成案例及記憶體測試替身 | 建立／確認路由已實作並隔離測試，主 app 尚未註冊 | 審查共用遷移、確認 A/C 及選定方案併發一致性、接 API 及 UI |
 | H3 交易同步 | D | 待做（P1） | 待補 | 契約 | 對照 A 款項與 D 模擬交易 |
 | H4 資金專區 | D | 待做（P1） | 待補 | 待定 | 接 B 資金配置 |
 

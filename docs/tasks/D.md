@@ -21,7 +21,8 @@ huanan 模組、users/bank_offers/transactions；共用 UI/DB/registry、部署�
 - [x] H2 讀取 A 的收款欄位、B 的選定方案與資金版本、C 的計畫 ID／revision，組成可測試的唯讀草稿快照。
 - [x] H2 PostgreSQL 儲存原型驗證同時重送、唯一性、隔離與交易回滾。
 - [x] H2 建立與確認服務接 PostgreSQL 原型；確認在同一交易內鎖住 B 的資金快照再寫入。
-- [ ] H2 審查並接入共用 migration，驗證 A/B/C 併發一致性後接確認端點及前端。
+- [x] H2 建立／確認 HTTP 路由在隔離 app 通過契約測試，涵蓋 session、錯誤碼、Decimal 字串及敏感欄位排除。
+- [ ] H2 審查並接入共用 migration，驗證 A/B/C 併發一致性後註冊 API 並串接前端。
 - [ ] 跑 A–D 整合 Demo 與 GitHub Actions，記錄測試結果及待整合項目。
 - [ ] P0 通過後再評估 H3 交易同步與 H4 虛擬資金專區。
 
@@ -50,3 +51,5 @@ H2 資料接線驗證：Docker Mock 模式下 `python -m pytest -p no:cacheprovi
 H2 儲存原型驗證：隔離 PostgreSQL 16 以 `alembic upgrade head` 遷移至 `0006_fx_agent`，使用 `EDUPAY_H2_TEST_DATABASE_URL` 開啟 opt-in 測試，後端 130 項通過。原型表單獨建立於測試 schema，未加入共用 Alembic。
 
 H2 交易接線驗證：隔離 PostgreSQL 16 跑完整後端測試，131 項通過。整合案例用第二個連線驗證 B 資金列在確認交易期間確實被鎖住，也驗證確認前變更餘額會拒絕舊草稿。
+
+H2 HTTP 驗證：隔離 PostgreSQL 16 跑完整後端測試，139 項通過，其中 8 項驗證 H2 HTTP 契約與主 app 仍未掛載路由。HTTP 測試以服務替身驗證回應；PostgreSQL 測試另外驗證實際草稿與確認服務。
