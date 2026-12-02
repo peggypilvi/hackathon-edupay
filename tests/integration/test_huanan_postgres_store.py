@@ -192,3 +192,126 @@ def test_application_service_locks_funding_and_rejects_later_funding_revision(wo
     stale = replace(request, draft_id=stale_id, idempotency_key="stale-key")
     with pytest.raises(DraftRejected, match="^STALE_SELECTION$"):
         draft_service.confirm_huanan_draft(store, user, stale, clock=clock)
+
+
+def test_http_flow_import_select_plan_review_confirm_and_retry(workspace, monkeypatch):
+    import json
+    from functools import partial
+
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.core.database import Base, database_session
+    from app.main import app
+    from app.modules.agent.router import router as agent_router
+    from app.modules.documents.router import router as document_router
+    from app.modules.funding.router import router as funding_router
+    from app.modules.huanan import draft_router, draft_service, quotes
+    from app.modules.huanan.session import attach_session_user, router as session_router
+
+    store, sessions, *_ = workspace
+    Base.metadata.create_all(sessions.kw["bind"])
+    monkeypatch.setenv("BEDROCK_MODE", "mock")
+    monkeypatch.setenv("C_AGENT_LLM", "false")
+
+    class DemoClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 2, tzinfo=tz)
+
+    monkeypatch.setattr(quotes, "datetime", DemoClock)
+    clock = partial(DemoClock.now, timezone.utc)
+    monkeypatch.setattr(draft_router, "create_huanan_draft",
+                        partial(draft_service.create_huanan_draft, clock=clock))
+    monkeypatch.setattr(draft_router, "confirm_huanan_draft",
+                        partial(draft_service.confirm_huanan_draft, clock=clock))
+
+    def database():
+        with sessions() as db:
+            yield db
+
+    isolated = FastAPI(exception_handlers=app.exception_handlers)
+    isolated.include_router(session_router, prefix="/api/v1")
+    isolated.include_router(draft_router.router, prefix="/api/v1")
+    for router in (document_router, funding_router, agent_router):
+        isolated.include_router(router, dependencies=[Depends(attach_session_user)])
+    isolated.dependency_overrides[database_session] = database
+    isolated.dependency_overrides[draft_router.get_draft_store] = lambda: store
+
+    with TestClient(isolated) as browser, TestClient(isolated) as other:
+        assert browser.get("/api/v1/session").json()["data"]["customer_status"] == "guest"
+        assert other.get("/api/v1/session").status_code == 200
+        assert other.post("/api/v1/demo/link-huanan", json={"consent": True}).status_code == 200
+
+        import_response = browser.post(
+            "/api/v1/documents/import",
+            files={"files": ("synthetic.pdf", b"%PDF-1.7 synthetic", "application/pdf")},
+            data={"manual": json.dumps({"proposed_obligations": [{
+                "name": "Synthetic tuition", "currency": "USD", "gross_amount": "1000",
+                "due_date": "2099-07-15", "allowed_methods": ["wire"], "reference_no": "DEMO-01",
+                "recipient_details": {"recipient_name": "Synthetic University",
+                                      "recipient_bank_code": "DEMO", "account_number": "0000000000"},
+            }]})},
+        )
+        assert import_response.status_code == 200, import_response.json()
+        extracted = import_response.json()["data"]
+        confirmed_import = browser.post(f"/api/v1/documents/{extracted['extraction_id']}/confirm", json={
+            "expected_revision": import_response.json()["revision"],
+            **{key: extracted[key] for key in ("proposed_obligations", "deductions", "incomes", "excluded", "evidence")},
+        })
+        assert confirmed_import.status_code == 200, confirmed_import.json()
+        obligation_id = confirmed_import.json()["data"]["obligations"][0]["id"]
+
+        draft_path = "/api/v1/huanan/drafts"
+        assert browser.post(draft_path, json={
+            "obligation_id": obligation_id, "option_id": "unused", "expected_revision": 1,
+        }).status_code == 403
+        assert browser.post("/api/v1/demo/link-huanan", json={"consent": True}).status_code == 200
+        account = {"bank_code": "MOCK", "currency": "TWD", "balance": "100000"}
+        assert browser.post("/api/v1/accounts", json=account).status_code == 201
+
+        payment_path = f"/api/v1/obligations/{obligation_id}"
+        comparison = browser.get(payment_path + "/options").json()
+        option = next(item for item in comparison["data"]["eligible_options"] if item["offer_applied"])
+        revision = comparison["revision"]
+        selected = browser.put(payment_path + "/selected-option", json={
+            "option_id": option["id"], "expected_revision": revision,
+        })
+        assert selected.status_code == 200, selected.json()
+
+        draft_request = {"obligation_id": obligation_id, "option_id": option["id"], "expected_revision": revision}
+        missing_plan = browser.post(draft_path, json=draft_request)
+        assert missing_plan.status_code == 409
+        assert missing_plan.json()["error"]["code"] == "FX_PLAN_REQUIRED"
+        replanned = browser.post("/api/v1/agent/replan/pending")
+        assert replanned.status_code == 200, replanned.json()
+
+        created = browser.post(draft_path, json=draft_request)
+        assert created.status_code == 200, created.json()
+        draft = created.json()["data"]["draft"]
+        assert Decimal(draft["amount"]) == Decimal("1000")
+        assert draft["payment_reference"] == "DEMO-01"
+        assert "0000000000" not in created.text
+
+        confirm_path = f"{draft_path}/{draft['id']}/confirm"
+        confirmation = {"reviewed": True, "extra_confirmed": True,
+                        "idempotency_key": draft["id"], "expected_revision": draft["plan_revision"]}
+        assert other.post(confirm_path, json=confirmation).status_code == 404
+        assert browser.post(confirm_path, json={**confirmation, "extra_confirmed": False}).status_code == 400
+        first = browser.post(confirm_path, json=confirmation)
+        assert first.status_code == 200, first.json()
+        assert first.json()["data"]["status"] == "confirmed_mock"
+        assert browser.post(confirm_path, json=confirmation).json() == first.json()
+
+        second = browser.post(draft_path, json=draft_request)
+        assert second.status_code == 200, second.json()
+        second_id = second.json()["data"]["draft"]["id"]
+        assert browser.post("/api/v1/accounts", json=account).status_code == 201
+        stale = browser.post(f"{draft_path}/{second_id}/confirm", json={
+            **confirmation, "idempotency_key": second_id,
+        })
+        assert stale.status_code == 409
+        assert stale.json()["error"]["code"] == "STALE_SELECTION"
+
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(confirmation_rows)) == 1
