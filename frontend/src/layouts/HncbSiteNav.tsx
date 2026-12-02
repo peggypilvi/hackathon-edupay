@@ -15,6 +15,12 @@ const serviceColumns: { title: string; items: string[] }[] = [
   { title: '其他服務', items: ['債務協商專區', '保管箱租賃服務', '會議中心出租', '防詐專區', 'CRS及FATCA法案專區', '電子表單'] },
 ]
 const demoNote = '示意選單，未連到華南官網'
+const SERVICE_NAME = 'PayPilot AI 繳費規劃'
+
+function CrumbSep() {
+  return <svg className="hncb-crumb-sep" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none"
+    stroke="currentColor" strokeWidth="2"><path d="m9 6 6 6-6 6" /></svg>
+}
 
 function Chevron({ up = false }: { up?: boolean }) {
   return <svg className="hncb-chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none"
@@ -62,7 +68,7 @@ export function HncbSiteNav() {
             {column.items.map((item) => <li key={item}><span title={demoNote}>{item}</span></li>)}
             {column.title === '其他服務' && <li>
               <Link className="hncb-panel-new" to="/dashboard" onClick={() => setOpen(false)}>
-                PayPilot AI 海外繳費規劃<span>NEW</span>
+                {SERVICE_NAME}<span>NEW</span>
               </Link>
             </li>}
           </ul>
@@ -70,6 +76,12 @@ export function HncbSiteNav() {
       </div>}
     </div>
 
-    <p className="hncb-crumb"><span>首頁</span>›<span>個人金融</span>›<span>各類服務</span>›<strong>PayPilot AI 海外繳費規劃</strong></p>
+    <nav className="hncb-crumb" aria-label="目前位置">
+      <span className="hncb-crumb-home"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none"
+        stroke="currentColor" strokeWidth="1.8"><path d="M3.5 11 12 4l8.5 7" /><path d="M6 9.5V20h12V9.5" /><path d="M10 20v-5h4v5" /></svg>首頁</span>
+      <CrumbSep /><span>個人金融</span>
+      <CrumbSep /><span>各類服務</span>
+      <CrumbSep /><strong aria-current="page">{SERVICE_NAME}</strong>
+    </nav>
   </div>
 }
