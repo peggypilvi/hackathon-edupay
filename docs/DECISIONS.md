@@ -129,3 +129,7 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 
 - **B 補充（2026-12-01，Sandbox 實測）：** B 用自己電腦的 `hackathon` profile 確認身分為 `WSParticipantRole/Participant`。profile region 設為 `us-west-2`；活動頁實際指定的 Region 仍待 D 確認。us-west-2 與 us-east-1 都能列出 Claude 與 Nova 的推論設定檔。以 D 的 Gateway（`python -m app.integrations.bedrock.client`，非金融合成文字）在 us-west-2 對 `us.anthropic.claude-haiku-4-5-20251001-v1:0` 送 1 次請求，結果成功。另外，B 先前用另一版 Gateway 原型做了 2 次同性質的請求。三次都是固定的非金融合成文字，沒有任何文件或金融資料。
 - **整合說明：** B 曾在 `feat/aws-bedrock-gateway` 平行做了一版 Gateway。整合時以 D 的實作與測試為準，B 版的程式不採用，只把文件內容（官方限制全文、Workshop 登入步驟、實測結果、提交前檢查）併入 AWS_SETUP、AWS_CONSTRAINTS、AGENT_DESIGN 與 `.kiro/steering/`。
+
+### D H2 資料接線（唯讀）
+
+D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C 當前同幣別換匯計畫的 ID 和 revision。草稿使用伺服器重新取得的 H1 報價、Decimal 應繳淨額及 B 的新增台幣需求。收款帳號只用來比對是否變更，快照保留雜湊而非帳號明文。仍需換匯時要求符合目前款項版本的 C 計畫；已分配足額外幣時可無計畫。使用既有 A/B/C 服務，未變更公開 API、共用 schema、既有 fixtures 或計價規則。持久化階段仍須審查與驗證 A/B/C 跨寫入一致性。
