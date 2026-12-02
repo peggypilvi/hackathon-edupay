@@ -160,7 +160,7 @@
       "author": "B (LiPei)",
       "copied_from": "origin/backup-before-replace @ dc92d07, data/mock_docs/pdf/",
       "copied_on": "2026-12-01",
-      "use_approved_by": "B, reported by A on 2026-12-01 (not recorded in writing by B yet)",
+      "use_approved_by": "B, confirmed in writing in docs/DECISIONS.md on 2026-12-02 (project use, including tests and the demo)",
       "answer_key": "sample_set/answer_key.json (B's original; the expected/ files follow it)",
       "bytes_unmodified": true
     }

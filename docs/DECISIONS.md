@@ -266,7 +266,7 @@ B 只改了測試，D 的程式沒動：
 - **影響範圍：**只新增 `fixtures/documents/` 與 `tests/unit/test_document_fixtures.py`。不改 API、schema、migration 或金融公式。D 需新增 hash 比對與 Gateway multimodal 路徑；C 不受影響。
 - **驗收案例：**學費 16830−500−2000=14330（獎學金前 16330）；含於住宿費的保險不得另立款項；收入不當抵扣；只有估算且無期限者不建立款項；文件內的注入指令不得執行；跨檔的補助通知進 `excluded` 供使用者確認時連結。比對規則見 `fixtures/documents/README.md`。
 - **驗證：**`python -m pytest tests/unit/test_document_fixtures.py` 19 passed（hash、可重現、schema、證據原文與驗收數字）。未呼叫 AWS。
-- **補充（2026-12-01）：兩組 fixture 並存。**`a_edge_cases` 是 A 的 6 份邊界案例；`b_student_exchange` 是 B 製作的 01–06（`sample_set/`，從 `origin/backup-before-replace` @ `dc92d07` 原樣複製，位元組未修改）。B 口頭同意使用（由 A 轉述），**請 B 在此補一行書面確認**。兩組都列在同一份 manifest，D 只需比對 SHA-256，不必區分來源。01–06 全部確認後總額 USD 22,430、5 筆（學費 16,330 加補助 2,000 後為 14,330），離線驗收見 `tests/integration/test_sample_set_acceptance.py`。
+- **補充（2026-12-01）：兩組 fixture 並存。**`a_edge_cases` 是 A 的 6 份邊界案例；`b_student_exchange` 是 B 製作的 01–06（`sample_set/`，從 `origin/backup-before-replace` @ `dc92d07` 原樣複製，位元組未修改）。（2026-12-02 更新：B 已在下方「B 書面確認」書面同意，下句保留為當時紀錄）B 口頭同意使用（由 A 轉述），**請 B 在此補一行書面確認**。兩組都列在同一份 manifest，D 只需比對 SHA-256，不必區分來源。01–06 全部確認後總額 USD 22,430、5 筆（學費 16,330 加補助 2,000 後為 14,330），離線驗收見 `tests/integration/test_sample_set_acceptance.py`。
 - **Gateway 現況（給 D）：**`AwsBedrockProvider.invoke` 只允許 `{"text": ...}` 區塊，PDF／圖片位元組會被「uploads are disabled」拒絕。要讓 A 的文件抽取走 AWS，需要 D 加入窄範圍的例外：只有當 server-side 以 manifest 的 SHA-256 認出檔案時才放行 `document`／`image` 區塊，並確認 `read_timeout=10` 秒對含文件的請求是否足夠。不要用 client 可設定的 `synthetic` 旗標當依據。在這之前，A 用 `fixtures/documents/check_extraction.py` 只送 A 組合成文件的**文字**，驗證 prompt 與 JSON 輸出，預設乾跑，不會呼叫模型。
 - **注意（換行）：**PDF 的 SHA-256 會被 Windows `core.autocrlf=true` 的換行轉換破壞，已加 `fixtures/documents/.gitattributes` 標成二進位；D 若在 CI 或新環境驗證 hash 失敗，先檢查這點。
 - **待 D：**審查 manifest 比對方式、Gateway multimodal 與單一程序排程；之後由 D 協調一次受控推論，再用 `expected/` 驗證。
@@ -360,6 +360,31 @@ B 只改了測試，D 的程式沒動：
 - **狀態：**A 已實作於 `Tina`，待 B 確認代碼清單。
 - **B 審查（2026-12-02）：同意。**代碼清單就是 `wire`、`card`、`third_party`、`ach` 四個；B 之後新增方式會先在這裡通知 A。
 
+## 2026-12-02｜A 提案：正式版文件上傳的去識別化設計（只記錄設計，不實作）
+- **範圍：**這是正式產品的資料保護設計，P0 與 demo 不實作。比賽規則是只能使用完全虛構的資料（`AWS_CONSTRAINTS.md`），真實文件即使去識別化，仍來自真實資料，所以這份設計不改變 demo 做法。用途是回答「真實學生的資料怎麼保護」，以及作為正式版的實作依據。
+- **衝突：**文件中的個資分兩類。抽取用不到的可以遮罩：學生姓名、學號、地址、email、電話。抽取正需要的不能直接遮：收款人名稱與收款帳號，H2 匯款草稿要用到。金額、日期、學校名稱不屬於個人資料，必須保留。
+- **做法：**
+  1. **取得文字**，全部在我們自己的後端伺服器上完成，不交給雲端服務：
+     - 電子產生的 PDF（學校系統印出的帳單、B 的 01–06）本來就有文字層，直接用 PDF 函式庫取出，字完全精確，不需要 OCR。
+     - 掃描檔或手機照片才用本機 OCR（例如 Tesseract；中文可評估 PaddleOCR，尚未實測）。信心值低的欄位標為需人工確認。
+  2. **處理個資**：用 regex 與 PII 偵測找出個資。不需要的直接遮罩；需要抽取的（收款人、帳號）做**可還原的假名化**，換成 `[ACCT_1]` 這類代號，對照表只留在伺服器。
+  3. **送出**：模型只收到處理過的文字，結果回來後由伺服器把代號換回真值。
+  4. **確認**：使用者在確認頁看到真值，並照現有流程逐欄核對、確認後才寫入。
+- **為什麼 OCR 要離線：**若用雲端 OCR（例如 Amazon Textract），原始文件在遮罩前就已離開我們的系統，去識別化就失去意義。「離線」指在我們自己的伺服器上處理；若威脅模型連我們的伺服器都不能看到原始個資，就要改在使用者裝置上處理，難度與成本高很多。
+- **AWS 文件查證（Bedrock Guardrails 的 sensitive information filters 頁）：**
+  - 只處理文字（「This filter evaluates text content only」），直接送 PDF 或圖片時遮不到其中的個資。
+  - 遮罩會把值換成 `{NAME}`、`{EMAIL}` 這類類型標籤，沒有對照表、不可還原，所以不能用在收款帳號這類要抽出的欄位。
+  - 內建銀行帳號類型是 `US_BANK_ACCOUNT_NUMBER`；台灣學號、身分證字號等格式需自訂 regex。
+  - 可以當作伺服器端遮罩之外的第二道防線，但不能取代它。
+  - 「Bedrock 不儲存、不用輸入資料訓練模型」這點 A 尚未在官方文件查證，未列為依據。
+- **代價：**
+  - **架構要改**：現在是把 PDF 原檔整份交給模型讀版面，改為「伺服器取文字 → 處理個資 → 只送文字」。D 的 Gateway 目前只接受文字區塊，所以這條路反而符合 Gateway 現有限制，不需開放 PDF；白名單比對仍需要。
+  - **失去版面**：表格欄位對應（例如 03 號學費單哪個金額對應哪一列）在純文字裡比較難判斷，模型直接讀 PDF 會比較可靠。
+  - **OCR 錯誤**：掃描檔的辨識錯誤會影響金額與日期，依靠確認頁人工核對與原文證據把關；低信心欄位強制人工確認。
+- **替代方案：**不做去識別化，改以資料處理協議、限定資料地區、確認服務不用輸入資料訓練模型，並提供使用者同意與刪除機制。許多正式產品採此做法。要選哪一種，取決於團隊要防範的對象。
+- **影響範圍：**正式版會影響 A 的 `documents/extractor.py`（新增文字取得、遮罩與假名化）、D 的 Gateway（改走文字路徑）、`docs/AWS_CONSTRAINTS.md` 與 `docs/AGENT_DESIGN.md`。目前沒有任何程式修改。
+- **狀態：**設計紀錄，不實作。若團隊要寫進 `docs/AGENT_DESIGN.md` 作為正式版設計，需 D 同意。
+
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
 
@@ -373,6 +398,7 @@ B 只改了測試，D 的程式沒動：
 | C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | 待回覆，C 同意前 A 不實作 |
 | D、全隊 | 討論 demo 時是否放寬「只送 manifest 內合成文件」的上傳限制，三個選項見該節；選項三需問主辦方 | 「A 提案：demo 上傳限制是否放寬」 | 待討論 |
 | B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | B 已回覆（不自動重驗）；C、D 待回覆 |
+| D、全隊 | 參考正式版的去識別化設計（只記錄、不實作）；若要寫進 AGENT_DESIGN.md 需 D 同意 | 「A 提案：正式版文件上傳的去識別化設計」 | 僅供參考 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |
