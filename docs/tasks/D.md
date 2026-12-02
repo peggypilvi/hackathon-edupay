@@ -18,13 +18,17 @@ huanan 模組、users/bank_offers/transactions；共用 UI/DB/registry、部署�
 - [x] H2 確認服務使用儲存測試替身，驗證同鍵重送、鍵衝突及同草稿防重複確認。
 - [x] H2 華南頁面離線草稿預覽、兩次人工核對及版本失效示範。
 - [x] H2 草稿持久化、唯一約束及併發驗收提案記入 DECISIONS.md，待 A/B/C 審查。
-- [ ] H2 接上 A/B/C 快照、持久化草稿與冪等紀錄，驗證資料庫併發後接確認端點及前端。
+- [x] H2 讀取 A 的收款欄位、B 的選定方案與資金版本、C 的計畫 ID／revision，組成可測試的唯讀草稿快照。
+- [x] H2 PostgreSQL 儲存原型驗證同時重送、唯一性、隔離與交易回滾。
+- [x] H2 建立與確認服務接 PostgreSQL 原型；確認在同一交易內鎖住 B 的資金快照再寫入。
+- [x] H2 建立／確認 HTTP 路由在隔離 app 通過契約測試，涵蓋 session、錯誤碼、Decimal 字串及敏感欄位排除。
+- [ ] H2 審查並接入共用 migration，驗證 A/B/C 併發一致性後註冊 API 並串接前端。
 - [ ] 跑 A–D 整合 Demo 與 GitHub Actions，記錄測試結果及待整合項目。
 - [ ] P0 通過後再評估 H3 交易同步與 H4 虛擬資金專區。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、B `options`、C `replan` 注入相依資料，以 D `session`、`quote`、`draft`、`confirm_stale` 驗證消費端。逐項更新 [進度](../PROGRESS.md) 的共用骨架及 H1–H4。
 
-目前個人工作分支為 `Annie`。華南頁面已串接 session 與 H1 報價。H2 的交易草稿仍需確認 B 的餘額版本與 C 的換匯計畫介面。
+目前個人工作分支為 `Annie`。華南頁面已串接 session 與 H1 報價。H2 已讀取 B 的資金版本與 C 的換匯計畫；確認服務已使用 B 的資金鎖，A/C 和選定方案的寫入一致性及共用遷移仍待確認。C 的已儲存計畫目前沒有獨立的資金版本可核對。
 
 H1 驗證：Docker 內掛載目前原始碼執行 `python -m pytest -p no:cacheprovider`，69 項通過；前端 `npm --prefix frontend run build` 通過。本機 Compose 已遷移至 `0003_funding`，透過前端代理以合成款項驗證訪客報價、模擬連結和跨使用者隔離。
 
@@ -40,3 +44,12 @@ H1 報價明細驗證：於 frontend 執行 `node --test tests/huanan-quote-deta
 - [ ] 依 [AWS 維運入口](D_HUANAN_INTEGRATION.md) 確認競賽 Sandbox、模型、權限、額度和合成資料規則後，協調唯一的 AWS smoke test 時段。
 
 AWS Gateway 驗證：Mock smoke test、Docker 離線 pytest（82 通過）、`make test-mocks` 及 Compose 配置檢查通過。AWS adapter 使用 SDK 測試替身，未連線至 Sandbox。
+
+H2 資料接線驗證：Docker Mock 模式下 `python -m pytest -p no:cacheprovider` 128 項通過，含兩項新整合測試。
+`alembic heads` 為單一 `0006_fx_agent`，`alembic upgrade head --sql` 通過；未在 PostgreSQL 執行遷移或寫入草稿。
+
+H2 儲存原型驗證：隔離 PostgreSQL 16 以 `alembic upgrade head` 遷移至 `0006_fx_agent`，使用 `EDUPAY_H2_TEST_DATABASE_URL` 開啟 opt-in 測試，後端 130 項通過。原型表單獨建立於測試 schema，未加入共用 Alembic。
+
+H2 交易接線驗證：隔離 PostgreSQL 16 跑完整後端測試，131 項通過。整合案例用第二個連線驗證 B 資金列在確認交易期間確實被鎖住，也驗證確認前變更餘額會拒絕舊草稿。
+
+H2 HTTP 驗證：隔離 PostgreSQL 16 跑完整後端測試，139 項通過，其中 8 項驗證 H2 HTTP 契約與主 app 仍未掛載路由。HTTP 測試以服務替身驗證回應；PostgreSQL 測試另外驗證實際草稿與確認服務。

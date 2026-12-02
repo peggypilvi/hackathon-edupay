@@ -175,3 +175,19 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 - **安全界線：**主辦方對合成資料的許可不等於任意上傳皆為合成。A 的一般 HTTP upload 無法建立可信 provenance，AWS 模式仍採手動輸入。建議由 A 提供固定、版本控管的 synthetic fixtures，由 D 在 server-side 驗證 fixture 身分後，透過共用 Gateway 傳送；不可把 client 傳來的 `synthetic=true` 當可信標記。
 - **影響範圍：**A `documents/extractor.py`、文件匯入 tests、Compose provider default、`.env.example`、README、A 任務、AWS 設定與進度。模型 ID、新 `hackathon` profile 身分及可用性尚未驗證。舊的 Gemini live test 與 Nova Lite quota 記錄保留為歷史，不代表目前 Sandbox 狀態。
 - **待審查／驗收：**D 審查 Gateway multimodal/fixture provenance 改動及單一程序排程；A/D 以合成 fixture 驗證 JSON、錯誤與手動 fallback。取得新 profile 後，先驗證 caller identity、Region、模型權限與配額，再由 D 協調一次受控推論；目前沒有 AWS 呼叫。
+
+### D H2 資料接線（唯讀）
+
+D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C 當前同幣別換匯計畫的 ID 和 revision。草稿使用伺服器重新取得的 H1 報價、Decimal 應繳淨額及 B 的新增台幣需求。收款帳號只用來比對是否變更，快照保留雜湊而非帳號明文。仍需換匯時要求符合目前款項版本的 C 計畫；已分配足額外幣時可無計畫。使用既有 A/B/C 服務，未變更公開 API、共用 schema、既有 fixtures 或計價規則。持久化階段仍須審查與驗證 A/B/C 跨寫入一致性。
+
+### D H2 PostgreSQL 儲存原型（待審查）
+
+以 D 模組獨立 metadata 驗證草稿與確認紀錄，不接入共用 Alembic 或 API。確認交易使用使用者範圍的 PostgreSQL advisory lock，並以同草稿及同使用者冪等鍵的唯一約束作雙重保障。A/B/C 可在同一 session 的輸入接線會另行審查，其中 B 使用既有 `lock_funding_snapshot`。原型測試只在隔離 PostgreSQL 建表，涵蓋併發重送、鍵衝突、使用者隔離及保存後交易回滾。
+
+### D H2 交易內接線
+
+建立草稿時使用 B 的唯讀資金快照；確認時在 D 使用者鎖取得後呼叫 `lock_funding_snapshot`，於同一 PostgreSQL session 重算 A/B/C 快照、驗證並寫入模擬確認紀錄。沿用 B 已審查的資金鎖介面。A 的款項與收款資料、B 選定方案及 C 的計畫仍比對版本和內容；這些資料的跨寫入鎖定仍待 owner 確認。共用 migration 與 HTTP／前端接線仍待審查。
+
+### D H2 HTTP 接線（測試路由）
+
+實作 API.md 既有建立／確認路徑，只在測試 app 掛載。身分沿用 D 的 session，請求不接收使用者 ID 或自行輸入的金額。回應只提供檢視所需的草稿欄位，省略帳號與其雜湊；確認結果以草稿 ID 識別。測試路由一律要求額外核對，正式首筆／高額政策仍待確認。過期、版本變更與冪等衝突回 409，未連結回 403，未知草稿回 404。正式啟用待共用遷移及跨組一致性審查。
