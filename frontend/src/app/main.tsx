@@ -101,13 +101,33 @@ function PaymentsWorkspace() {
   </>
 }
 
+const features = [
+  { icon: '文', title: 'AI 文件整理', text: '上傳帳單與獎學金通知，自動整理金額、期限與抵扣，避免重複計算。' },
+  { icon: '資', title: '跨行資金整合', text: '連結或手動輸入多家銀行的台幣與外幣，先用既有外幣，少換一次匯。' },
+  { icon: '比', title: '付款方式比較', text: '電匯、信用卡、第三方支付的完整台幣成本與到帳時間，一次看清楚。' },
+  { icon: '匯', title: '智慧換匯與 AI 重規劃', text: '依付款期限與風險偏好分批換匯；新文件或匯率變動時主動更新計畫。' },
+]
+
 function Landing() {
-  return <main className="landing">
-    <div className="brand"><span className="brand-mark">E</span>EduPay AI</div>
-    <h1>海外繳費規劃</h1>
-    <p>在同一個工作區整理繳費文件、比較付款方式與規劃換匯。不需華南帳戶即可進入示範。</p>
-    <Link className="button" to="/dashboard">開始規劃海外繳費</Link>
-  </main>
+  return <div className="landing-page">
+    <header className="landing-top"><div>
+      <span className="brand"><span className="brand-mark">E</span>EduPay AI<small>海外繳費</small></span>
+      <span className="badge">模擬模式</span>
+    </div></header>
+    <section className="hero"><div className="hero-inner">
+      <span className="eyebrow">AI Banking Agent × Open Finance</span>
+      <h1>海外繳費，交給 AI 幫你規劃</h1>
+      <p>要付多少、何時付、怎麼付、用哪個帳戶付，一個工作區整理繳費文件、比較付款方式並規劃換匯。不需華南帳戶即可使用示範。</p>
+      <Link className="button" to="/dashboard">開始規劃海外繳費</Link>
+    </div></section>
+    <section className="features" aria-label="主要功能">
+      {features.map((f) => <article className="feature" key={f.title}>
+        <span className="feature-icon" aria-hidden="true">{f.icon}</span>
+        <h2>{f.title}</h2><p>{f.text}</p>
+      </article>)}
+    </section>
+    <footer className="site-footer"><div>EduPay AI 黑客松原型 · 銀行帳戶、匯率、優惠與交易皆為模擬資料，不代表真實金融服務。</div></footer>
+  </div>
 }
 
 createRoot(document.getElementById('root')!).render(

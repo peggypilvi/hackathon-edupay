@@ -129,3 +129,11 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 
 - **B 補充（2026-12-01，Sandbox 實測）：** B 用自己電腦的 `hackathon` profile 確認身分為 `WSParticipantRole/Participant`。profile region 設為 `us-west-2`；活動頁實際指定的 Region 仍待 D 確認。us-west-2 與 us-east-1 都能列出 Claude 與 Nova 的推論設定檔。以 D 的 Gateway（`python -m app.integrations.bedrock.client`，非金融合成文字）在 us-west-2 對 `us.anthropic.claude-haiku-4-5-20251001-v1:0` 送 1 次請求，結果成功。另外，B 先前用另一版 Gateway 原型做了 2 次同性質的請求。三次都是固定的非金融合成文字，沒有任何文件或金融資料。
 - **整合說明：** B 曾在 `feat/aws-bedrock-gateway` 平行做了一版 Gateway。整合時以 D 的實作與測試為準，B 版的程式不採用，只把文件內容（官方限制全文、Workshop 登入步驟、實測結果、提交前檢查）併入 AWS_SETUP、AWS_CONSTRAINTS、AGENT_DESIGN 與 `.kiro/steering/`。
+
+## 共用前端主題改版：參考華南官網風格（C 提案，待 D 審查）
+
+- **提案人／審查**：C（Rita）提出，需 D 審查共用版面；A、B 確認各自頁面顯示正常。
+- **影響範圍**：只改共用檔 `frontend/src/app/styles.css`（主題 token、按鈕、首頁）、`frontend/src/layouts/AppShell.tsx`（左側選單改為頂部導覽列＋頁尾）、`frontend/src/app/main.tsx` 的 `Landing`；以及 C 自己的 `features/fx/fx.css`、`FxPage.tsx`。**沒有改 A/B/D 的模組檔案**、API、資料表或金融規則。
+- **視覺規格**：主色 `#b3000e`（hover `#df0011`）、淡紅 `#ffeff0`、文字 `#141a26`、次要文字 `#565656`、底色 `#f4f4f4`、邊框 `#dee2e6`；卡片圓角 1rem＋淡陰影；膠囊形按鈕；頂部白色導覽列，選中項目紅字＋3px 紅底線。僅參考華南官網的配色與元件風格，沿用 EduPay 自有「E」標誌，不使用華南商標、圖片或文案。頁尾標示「黑客松原型，資料皆為模擬」。
+- **相容性**：各模組沿用 `--accent`、`--line`、`--muted`，會自動換成新色。全域按鈕規則用 `:where()`（優先度 0），模組自訂的按鈕 class（`.b-link`、`.b-secondary`、`.a-secondary`、`.draft-secondary`）維持原樣，只有沒有 class 的主要按鈕會有 hover 陰影。舊的全域 `aside`／`nav`／`header` 選擇器已移除，`ComparisonPage` 的 `<aside>` 不再被套上側欄樣式。
+- **驗證**：`npm run build` 通過；以 headless Chrome 截圖檢查首頁、智慧換匯、付款方案（1400px）與 500px 窄螢幕版面，無水平溢出。A/B/D 有資料時的頁面請 owner 在 PR 中確認。

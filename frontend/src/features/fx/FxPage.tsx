@@ -33,12 +33,12 @@ function Chart({ history }: { history: History }) {
   const band = range.available && range.p10 && range.p90
     ? { top: y(Number(range.p90)), bottom: y(Number(range.p10)) } : null
   return <figure className="c-chart">
-    <svg viewBox={`0 0 ${w} ${h}`} role="img"
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img"
       aria-label={`${history.currency}/TWD 賣出價近 ${points.length} 個營業日走勢`}>
       {band && <rect x={pad} y={band.top} width={w - pad * 2} height={Math.max(1, band.bottom - band.top)}
         className="c-band" />}
-      <path d={line} className="c-line" />
-      {current !== null && <line x1={pad} x2={w - pad} y1={y(current)} y2={y(current)} className="c-current" />}
+      <path d={line} className="c-line" vectorEffect="non-scaling-stroke" />
+      {current !== null && <line x1={pad} x2={w - pad} y1={y(current)} y2={y(current)} className="c-current" vectorEffect="non-scaling-stroke" />}
     </svg>
     <figcaption>
       <span><i className="c-key c-key-line" />賣出價（合成示範資料）</span>

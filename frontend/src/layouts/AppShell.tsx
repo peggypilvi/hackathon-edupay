@@ -29,21 +29,22 @@ export function AppShell() {
 
   return (
     <div className="app-shell">
-      <aside>
-        <NavLink to="/" className="brand"><span className="brand-mark">E</span>EduPay AI</NavLink>
-        <nav aria-label="工作區">
-          {views.map((view) => <NavLink key={view.path} to={view.path}>{view.title}</NavLink>)}
-        </nav>
-      </aside>
-      <div className="workspace">
-        <header><span>海外繳費工作區</span><span className="badge">模擬模式</span></header>
-        <main>
-          {session === 'ready' && <Outlet />}
-          {session === 'loading' && <p role="status">正在建立示範工作階段…</p>}
-          {session === 'error' && <div role="alert"><p>無法建立示範工作階段，請確認 API 與資料庫已啟動。</p>
-            <button onClick={() => { setSession('loading'); setAttempt(attempt + 1) }}>重試</button></div>}
-        </main>
-      </div>
+      <header className="site-header">
+        <div className="site-header-inner">
+          <NavLink to="/" className="brand"><span className="brand-mark">E</span>EduPay AI<small>海外繳費</small></NavLink>
+          <nav className="main-nav" aria-label="工作區">
+            {views.map((view) => <NavLink key={view.path} to={view.path}>{view.title}</NavLink>)}
+          </nav>
+          <span className="badge">模擬模式</span>
+        </div>
+      </header>
+      <main>
+        {session === 'ready' && <Outlet />}
+        {session === 'loading' && <p role="status">正在建立示範工作階段…</p>}
+        {session === 'error' && <div role="alert"><p>無法建立示範工作階段，請確認 API 與資料庫已啟動。</p>
+          <button onClick={() => { setSession('loading'); setAttempt(attempt + 1) }}>重試</button></div>}
+      </main>
+      <footer className="site-footer"><div>EduPay AI 黑客松原型 · 銀行帳戶、匯率、優惠與交易皆為模擬資料，不代表真實金融服務。</div></footer>
     </div>
   )
 }
