@@ -172,3 +172,18 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 - **不提供：**`source_evidence`（來源頁碼與原文）不隨 `get_obligations` 給 D。若 D 之後需要稽核來源，再另提需求。
 - **目前限制：**確認頁 UI 沒有 `recipient_details` 的編輯欄位，這個欄位目前只會由抽取結果或手動草稿 JSON 帶入。若 H2 demo 需要使用者在確認頁填收款帳號，需要 A 補一個前端欄位，請 D 告知必要欄位。
 - **狀態：**待 D 確認。
+
+## 2026-12-02｜A 文件抽取層：模型輸出的清理規則（A 實作，請 D 審查）
+- **背景：**以 Haiku 4.5（us-west-2，經 D 的共用 Gateway）實測 A 的合成文件文字，發現模型輸出會直接影響正式匯入流程：用 ```` ```json ```` 程式碼框包住 JSON、`allowed_methods` 回傳空陣列導致整份草稿被 schema 拒絕、多份文件都沿用範例 UUID、把抵扣標成 confirmed、把補助建成收入。模型輸出視為不可信，所以規則寫在程式裡，不靠 prompt。
+- **規則（`backend/app/modules/documents/extractor.py`）：**
+  1. 解析 JSON 時，依序嘗試原文、去掉 markdown 程式碼框、取最外層 `{ … }`；結果必須是 JSON 物件，且仍要通過 `ImportDraft` 驗證。
+  2. `allowed_methods` 為空陣列視為「文件未載明」，等同省略，套用 schema 預設。使用者手動輸入的 schema 驗證不變。
+  3. 不採用模型給的 `id`：款項、抵扣、收入都由伺服器發新 UUID，抵扣的 `obligation_id` 依對照表重新連結。多檔合併時不再撞 id。
+  4. 模型輸出的抵扣與收入一律強制為 `pending_review`。只有使用者能確認。
+  5. 找不到對應款項（連結指向文件內不存在的款項，或沒有連結）的抵扣，移到 `excluded`，附原因、金額、幣別、條件與原文證據，由使用者在確認頁連結。
+  6. prompt 補充：抵扣帳單的補助、獎學金、訂金是抵扣不是收入；有條件或未核准的金額不建立抵扣；未載明付款方式時省略 `allowed_methods`。
+- **決定（A）：**文件寫「Potential award … subject to approval」這類尚未核准、尚未確定要支出的金額，放 `excluded`，不是抵扣。使用者核准後可在確認頁連結，淨額 16,330 → 14,330。
+- **影響範圍：**只有 A 的 `documents/extractor.py`；不改 API、schema、migration、金融公式或 Gateway。對 D：Gateway 不需因此改動，但請審查規則 3 與 5 是否與 H2 取用收款資料的假設一致（H2 只讀已確認款項，不受影響）。
+- **驗證：**`tests/unit/test_document_extractor.py` 新增清理規則測試；後端全套 204 passed。實測 A 組 6 份合成文件文字（累計約 14 次請求抵達模型），6 份都曾通過 `fixtures/documents/check_extraction.py` 的比對，但不是同一版程式整批跑出的結果，最終版整批重跑尚未做。
+- **未驗證：**PDF／圖片位元組（Gateway 目前拒絕非文字區塊）、B 的 01–06、模型輸出的穩定度（每份只跑過一次）。
+- **狀態：**A 已實作，待 D 審查。

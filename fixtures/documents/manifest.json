@@ -13,7 +13,7 @@
       "sha256": "e1652cefc392e15c27f764a0f9a64d2ba3ecda05b5e7f5062f741d7fa64d70c5",
       "size_bytes": 1099,
       "expected": "expected/01_tuition_statement.json",
-      "scenario": "Tuition 16,830 with a 500 deposit credit and an unapproved 2,000 award. Net 14,330 once the award is confirmed; 16,330 before.",
+      "scenario": "Tuition 16,830 with a 500 deposit credit and an unapproved 2,000 award. The award is only potential, so it is excluded, not a deduction. Net 16,330; 14,330 only after the user links an approved award.",
       "set": "a_edge_cases"
     },
     {

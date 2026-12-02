@@ -25,7 +25,7 @@ There are two sets that coexist: `a_edge_cases` (A's small documents) and `b_stu
 
 | File | What it checks |
 |---|---|
-| 01 tuition statement | Tuition 16,830, deposit 500, unapproved award 2,000. Net 16,330 before the award and 14,330 after. |
+| 01 tuition statement | Tuition 16,830, deposit 500 (a deduction), "potential" award 2,000 (not approved, so `excluded`). Net 16,330; 14,330 only after the user links an approved award. |
 | 02 award notice | Award whose target obligation is in another file. Goes to `excluded` so the user links it at review. |
 | 03 housing invoice | Housing 4,000 already includes insurance 600. Insurance is excluded, not a second obligation. |
 | 04 stipend letter | Conditional income 1,500. Income, never a deduction. |

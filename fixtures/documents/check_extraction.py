@@ -46,18 +46,23 @@ def _load_generator():
     return module
 
 
+def _amount(value: str) -> str:
+    """Compare amounts by value: "1500.00" and "1500" are the same amount."""
+    return format(Decimal(value).normalize(), "f")
+
+
 def normalize(draft: dict) -> dict:
     """Fields that must match. Ids, wording of reasons and evidence quotes are ignored."""
     return {
         "obligations": Counter(
-            (o["currency"], str(Decimal(o["gross_amount"])), o["due_date"])
+            (o["currency"], _amount(o["gross_amount"]), o["due_date"])
             for o in draft.get("proposed_obligations", [])
         ),
         "deductions": Counter(
-            (d["currency"], str(Decimal(d["amount"]))) for d in draft.get("deductions", [])
+            (d["currency"], _amount(d["amount"])) for d in draft.get("deductions", [])
         ),
         "incomes": Counter(
-            (i["currency"], str(Decimal(i["amount"]))) for i in draft.get("incomes", [])
+            (i["currency"], _amount(i["amount"])) for i in draft.get("incomes", [])
         ),
         "all_pending": all(d.get("effective_status", "pending_review") == "pending_review"
                            for d in draft.get("deductions", []))
@@ -98,7 +103,12 @@ def main() -> int:
 
     from app.integrations.bedrock.client import get_bedrock_gateway
     from app.integrations.bedrock.schemas import BedrockGatewayError, BedrockRequest
-    from app.modules.documents.extractor import _PROMPT, DocumentExtractionOutputError, _parse_json_payload
+    from app.modules.documents.extractor import (
+        _PROMPT,
+        DocumentExtractionOutputError,
+        _clean_model_payload,
+        _parse_json_payload,
+    )
     from app.modules.documents.schemas import ImportDraft
 
     generator = _load_generator()
@@ -108,6 +118,11 @@ def main() -> int:
           f"model={os.getenv('BEDROCK_MODEL_ID', '-')} region={os.getenv('AWS_REGION', '-')} "
           f"profile={os.getenv('AWS_PROFILE', '-')}")
     if live:
+        # The Gateway reads AWS_REGION, but botocore (and the `aws login` credential refresh) only
+        # reads AWS_DEFAULT_REGION or the profile. Without it: NoRegionError, reported as
+        # "Bedrock transport unavailable".
+        if os.getenv("AWS_REGION") and not os.getenv("AWS_DEFAULT_REGION"):
+            os.environ["AWS_DEFAULT_REGION"] = os.environ["AWS_REGION"]
         # Local check only (no AWS request): the Gateway reports every missing-credential case as
         # the vague "Bedrock transport unavailable".
         import boto3
@@ -138,7 +153,7 @@ def main() -> int:
             response = get_bedrock_gateway().invoke(request, timeout=60)
             blocks = response.output["output"]["message"]["content"]
             raw = "\n".join(b["text"] for b in blocks if "text" in b)
-            payload = _parse_json_payload(raw)
+            payload = _clean_model_payload(_parse_json_payload(raw))  # same steps as the real extractor
             ImportDraft.model_validate(payload)
         except (BedrockGatewayError, DocumentExtractionOutputError, KeyError, ValueError) as error:
             print(f"[FAIL] {entry['id']}: {type(error).__name__}: {error}")

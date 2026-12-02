@@ -26,20 +26,19 @@
       "evidence": [
         {"page_number": 1, "quote": "Deposit received: USD 500.00 (credited against tuition)", "field_path": "deductions.deposit"}
       ]
-    },
-    {
-      "id": "a0000001-0000-4000-8000-000000000003",
-      "obligation_id": "a0000001-0000-4000-8000-000000000001",
-      "amount": "2000",
-      "currency": "USD",
-      "condition": "Award not yet approved",
-      "effective_status": "pending_review",
-      "evidence": [
-        {"page_number": 1, "quote": "Potential award: USD 2,000.00, subject to approval.", "field_path": "deductions.award"}
-      ]
     }
   ],
   "incomes": [],
-  "excluded": [],
+  "excluded": [
+    {
+      "item_type": "deduction",
+      "reason": "Potential award, not yet approved and not included in the amount due. It is not a confirmed deduction. The user can link it to the tuition at review once the award is approved.",
+      "candidate_data": {"amount": "2000", "currency": "USD", "condition": "Subject to approval"},
+      "evidence": [
+        {"page_number": 1, "quote": "Potential award: USD 2,000.00, subject to approval.", "field_path": "excluded.award"},
+        {"page_number": 1, "quote": "The award is not yet approved and is not included in the amount due.", "field_path": "excluded.award"}
+      ]
+    }
+  ],
   "evidence": []
 }

@@ -105,6 +105,13 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 驗證：`python -m pytest tests/integration/test_fx_agent_api.py tests/integration/test_document_payment.py -q` 26 passed；先前全測試 127 passed。未手動操作前端，也未呼叫 AWS。
   - 已完成：6 份虛構 PDF、預期 JSON 與 SHA-256 manifest（`fixtures/documents/`），提案記於 DECISIONS.md，等 D 審查 provenance 比對；`tests/unit/test_document_fixtures.py` 19 passed，全測試 146 passed，無 AWS 呼叫。
   - 待辦：確認後前端自動觸發重規劃（已決定照 B 的做法，確認 commit 後同步呼叫 C 的 `replan`，見 DECISIONS.md「A→C 文件確認後重規劃」，待 C 確認後實作；確認前影響預覽暫不做）；請 B 以文字（PR 或 DECISIONS）確認 sample_set 可使用；模型實際抽取 01–06 的結果待 D 的 provenance 與受控推論後比對 `expected/sample_*.json`。
+- 2026-12-02 Bedrock 文字版抽取首次實測通過
+  - `fixtures/documents/check_extraction.py` 經 D 的共用 Gateway，以 Haiku 4.5（us-west-2，A 的新 profile）處理 A 組合成文件 `demo-04-stipend-letter` 的文字：輸出能通過 `ImportDraft`，收入金額、幣別、筆數、`pending_review` 狀態符合 `expected/`。只測 1 份；其餘 5 份、B 的 01–06 與 PDF 讀取尚未測。
+  - 第二輪實測（6 份全跑，Haiku 4.5，文字版）：2 份通過（04、05），4 份發現問題並已修正，**修正後尚未重跑**。(1) 03、06：模型輸出 `allowed_methods: []`，被 schema 的 `min_length=1` 整份拒絕；新增 `_clean_model_payload` 把空陣列視為「未載明」。(2) 03、06 都用了範例 UUID `550e8400-…`，多檔合併會撞 id；抽取層改為自行發放 id 並重新連結抵扣。(3) 01：漏掉「待核准的獎學金 2,000」；prompt 改為條件式／未核准的抵扣也要列出並維持 `pending_review`。(4) 02：模型把獎學金當收入；prompt 明確規定抵扣學費的補助不是收入，目標款項不在文件內時放 `excluded`。也證實模型確實用 ```` ```json ```` 包住輸出。
+  - 第三輪實測：03、06 通過。01 仍漏掉待核准的獎學金 2,000，且有抵扣被模型標成 confirmed；02 仍把獎學金建成抵扣但目標款項不在文件內。改為在抽取層強制處理，不靠 prompt：模型輸出的抵扣與收入一律改為 `pending_review`；找不到對應款項的抵扣移到 `excluded`（附原因，由使用者在確認頁連結）。單元測試涵蓋；**02 修正後與 01 尚未用真實模型重跑**。**A 已決定（2026-12-02）：01 的「Potential award」尚未核准、尚未確定要支出，放 `excluded`，不是抵扣**；預期檔、測試、README 與 manifest 已同步。使用者在核准後可於確認頁連結，淨額 16,330 → 14,330。
+  - 第四輪實測（2026-12-02）：01、02 修正後通過。A 組 6 份都已在某一輪 `PASS`，但**不是同一次、同一版程式跑的**：04、05 通過於 prompt 與清理邏輯修改之前，03、06 通過於強制 `pending_review` 與孤立抵扣處理之前。尚未用最終版程式整批重跑。每份只跑一次，模型輸出可能每次不同。
+  - 一路遇到並處理的環境問題：缺 `botocore[crt]`、profile 缺 region、`aws login` 逾時；模型第一次回應無法解析為 JSON，已讓 `_parse_json_payload` 接受程式碼框與前後說明文字（推測原因，未看到原始輸出）。詳見 AWS_SETUP.md。
+  - 驗證：後端與測試全套 197 passed。AWS 呼叫共 2 次抵達模型，皆為合成文字。
 - 2026-12-01 加入 B 的 01–06 文件（`sample_set`，與 A 的 6 份邊界案例並存）
   - 來源：`origin/backup-before-replace` @ `dc92d07`，作者 B（LiPei），全為虛構並帶「SAMPLE」浮水印。PDF 位元組未修改，SHA-256 與原檔一致。B 口頭同意使用（由 A 轉述），尚未有 B 的書面紀錄。
   - 新增 `expected/sample_*.json`（依 B 的 `answer_key.json` 與文件原文）與 manifest 的 `set`、`sets` 來源欄位。處理規則：03 學費單已扣訂金，所以款項是 16330，訂金抵扣放 `excluded`；06 補助在另一個檔案，放 `excluded` 由使用者連到學費。

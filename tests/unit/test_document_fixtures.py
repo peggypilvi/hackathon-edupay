@@ -104,10 +104,13 @@ def _by_id(entry_id: str) -> ImportDraft:
 def test_tuition_acceptance_numbers():
     draft = _by_id("demo-01-tuition-statement")
     [tuition] = draft.proposed_obligations
-    deductions = {d.amount for d in draft.deductions}
-    assert deductions == {Decimal("500"), Decimal("2000")}
+    # Only the received deposit is a deduction. The "potential" award is not approved, so it is
+    # an excluded candidate; it becomes a deduction only when the user links it after approval.
+    assert [d.amount for d in draft.deductions] == [Decimal("500")]
     assert tuition.gross_amount - Decimal("500") == Decimal("16330")
-    assert tuition.gross_amount - sum(deductions) == Decimal("14330")
+    [award] = [e for e in draft.excluded if e.item_type == "deduction"]
+    assert award.candidate_data["amount"] == "2000"
+    assert tuition.gross_amount - Decimal("500") - Decimal(award.candidate_data["amount"]) == Decimal("14330")
 
 
 def test_insurance_included_in_housing_is_not_a_separate_obligation():
@@ -150,6 +153,21 @@ def test_checker_accepts_expected_and_rejects_wrong_amount(entry):
             item[field] = "99999"
     changed = any(wrong.get(k) for k in ("proposed_obligations", "incomes", "deductions"))
     assert bool(checker.compare(expected, wrong)) == changed
+
+
+def test_checker_compares_amounts_by_value_not_text():
+    checker = _checker()
+    expected = json.loads((DOCS / "expected/04_stipend_letter.json").read_text(encoding="utf-8"))
+    for text in ("1500.00", "1500.000000", "1500"):
+        actual = json.loads(json.dumps(expected))
+        actual["incomes"][0]["amount"] = text
+        assert checker.compare(expected, actual) == [], text
+    actual["incomes"][0]["amount"] = "1500.01"
+    assert checker.compare(expected, actual)
+    tuition = json.loads((DOCS / "expected/01_tuition_statement.json").read_text(encoding="utf-8"))
+    other = json.loads(json.dumps(tuition))
+    other["proposed_obligations"][0]["gross_amount"] = "16830.00"
+    assert checker.compare(tuition, other) == []
 
 
 def test_checker_flags_model_marking_items_confirmed():
