@@ -72,6 +72,17 @@
       "set": "a_edge_cases"
     },
     {
+      "id": "demo-07-wire-instructions",
+      "set": "a_edge_cases",
+      "filename": "07_wire_instructions.pdf",
+      "path": "synthetic/07_wire_instructions.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "8bd837d09a48822c2285900792e950e02d8672dddcda723fc904ce8d357f7564",
+      "size_bytes": 1029,
+      "expected": "expected/07_wire_instructions.json",
+      "scenario": "Invoice that states beneficiary, SWIFT and account number. Extracted into the three recipient_details keys the H2 draft reads. Every other fixture states no recipient details, so those must stay empty for the user to enter."
+    },
+    {
       "id": "sample-01-admission-letter",
       "set": "b_student_exchange",
       "filename": "01_admission_letter.pdf",

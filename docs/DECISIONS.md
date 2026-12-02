@@ -289,11 +289,15 @@ B 只改了測試，D 的程式沒動：
 - **驗收案例：**確認含補助的文件後，不開換匯頁即可在 AI 通知頁看到學費淨額 USD 16,330 → 14,330 的舊值與新值；補助使金額減少與費用使金額增加都會觸發；重複確認同一文件（`event_id` 為空）回 `skipped`；重規劃失敗時確認仍成功、回 `failed` 且事件可重試；跨使用者不互相影響。
 - **狀態：**A 已決定採 B 的做法；等 C 確認後實作，尚未修改程式。
 
-## 2026-12-01｜A 回覆 D：H2 收款資料來源（A 已決定）
-- **回覆：**A 只提供使用者已確認的收款資料，不附來源證據。
-- **做法：**`PaymentObligation` 只在使用者按下確認後才建立，所以 `get_obligations(user_id, session)` 回傳的每筆 `recipient_details` 都來自已確認的款項；未確認的草稿（`pending_review`）不會出現在這個 service。D 直接讀這個欄位，不需要新增 API、schema 或 migration。
-- **不提供：**`source_evidence`（來源頁碼與原文）不隨 `get_obligations` 給 D。若 D 之後需要稽核來源，再另提需求。
-- **目前限制：**確認頁 UI 沒有 `recipient_details` 的編輯欄位，這個欄位目前只會由抽取結果或手動草稿 JSON 帶入。若 H2 demo 需要使用者在確認頁填收款帳號，需要 A 補一個前端欄位，請 D 告知必要欄位。
+## 2026-12-01｜A 回覆 D：H2 收款資料來源（A 已決定，2026-12-02 依 D 的實作修訂）
+- **回覆：**A 只提供使用者已確認的收款資料。`PaymentObligation` 只在使用者按下確認後才建立，所以 `get_obligations(user_id, session)` 回傳的每筆款項都已確認；未確認的草稿不會出現在這個 service。沿用 D 在 `huanan/draft_inputs.py` 已使用的讀法，不新增 API、schema 或 migration。
+- **欄位（對齊 D 的 `load_draft_inputs`）：**`recipient_details` 只會有 `recipient_name`（收款人名稱）、`recipient_bank_code`（收款銀行代碼；跨境電匯即 SWIFT/BIC）、`account_number`（收款帳號）這三個鍵，值為字串，沒有寫就不出現該鍵。另外 D 會用到的 `reference_no` 與 `source_document_ids` 也由 `get_obligations` 回傳。
+- **來源：**有兩條路徑。(1) 文件寫明收款資料時，由抽取帶入（A 的 prompt 要求照原文抄寫，抽取層只保留這三個鍵，見「A 文件抽取層」一節），使用者在確認頁看得到並可修改。(2) 文件沒寫時不推測，確認頁顯示三個欄位與參考編號，由使用者手動輸入。兩條路徑都要等使用者按確認才寫入。
+- **修正先前說法：**原本寫「不附來源證據」不精確。D 實際要求 `source_document_ids` 非空，這個 A 有提供：從上傳文件確認的款項會帶文件 id。**只用手動表單、沒有上傳文件的款項，`source_document_ids` 為空，會被 D 的 `RECIPIENT_UNVERIFIED` 拒絕**，A 認為這符合「必須有文件來源」的設計，不另外處理。另外 `get_obligations` 其實一直有回傳 `source_evidence`（頁碼與原文），D 需要稽核時可直接讀，A 不保證每筆都有內容。
+- **鎖定（回覆 D 的 H2 儲存提案「A/B/C 需確認變更偵測與鎖定策略」）：**比照 B 的 `lock_funding_snapshot`，A 新增 `payments.service.lock_obligation(session, user_id, obligation_id)`：以 `SELECT … FOR UPDATE` 鎖住該款項的列，回傳與 `get_obligations` 單筆相同格式的 dict（含 `revision`），款項不存在或屬於別人時回 `None`。A 的 `update_obligation_status` 也改為先鎖同一列再檢查 revision，所以 D 持鎖到 commit 前，A 的狀態變更會等待，之後以 `STALE_REVISION` 拒絕過期請求。**變更偵測**：款項的 `revision` 在狀態變更與文件確認更新時遞增；D 建草稿時記錄 `obligation["revision"]`（D 已記錄於 `RemittanceSnapshot.obligation_revision`），確認時用 `lock_obligation` 讀取並比對。
+- **限制：**SQLite 會忽略 `FOR UPDATE`，所以 A 的測試只驗證回傳內容與使用者隔離，**鎖定行為本身未在 PostgreSQL 驗證**（B 曾用 Docker PostgreSQL 驗過自己的鎖）。目前抵扣（deduction）的新增不會遞增款項的 `revision`，但會改變 `net_amount`；D 若要偵測這種變化，請比對 `net_amount`（D 的 `load_draft_inputs` 已用 `net_amount` 當金額，建議確認時一併比對）。
+- **待 D 決定：**H2 模擬匯款確認後，是否要把 A 的款項狀態改成 `sent`。若要，請透過 `update_obligation_status` 並在同一交易內進行；這會影響 F8 的「匯出不代表收款」。
+- **驗證：**`tests/integration/test_document_payment.py::test_lock_obligation_returns_the_users_row_and_hides_others`；收款鍵的清理規則測試在 `tests/unit/test_document_extractor.py`；合成文件 `fixtures/documents/synthetic/07_wire_instructions.pdf` 與 `expected/07_wire_instructions.json`。後端全套 259 passed、6 skipped。
 - **狀態：**待 D 確認。
 
 ## 2026-12-02｜A 文件抽取層：模型輸出的清理規則（A 實作，請 D 審查）
@@ -305,11 +309,24 @@ B 只改了測試，D 的程式沒動：
   4. 模型輸出的抵扣與收入一律強制為 `pending_review`。只有使用者能確認。
   5. 找不到對應款項（連結指向文件內不存在的款項，或沒有連結）的抵扣，移到 `excluded`，附原因、金額、幣別、條件與原文證據，由使用者在確認頁連結。
   6. prompt 補充：抵扣帳單的補助、獎學金、訂金是抵扣不是收入；有條件或未核准的金額不建立抵扣；未載明付款方式時省略 `allowed_methods`。
+  7. 收款資料（2026-12-02 新增）：prompt 要求文件寫明收款人、銀行代碼（SWIFT/BIC）、帳號時照原文抄寫，沒寫就省略，不推測、不補齊、不改格式。抽取層只保留 D 的 H2 讀取的三個鍵 `recipient_name`、`recipient_bank_code`、`account_number`，去除前後空白，丟棄其他鍵與非字串值；一個都沒有時整個 `recipient_details` 省略，由使用者在確認頁手動輸入。
 - **決定（A）：**文件寫「Potential award … subject to approval」這類尚未核准、尚未確定要支出的金額，放 `excluded`，不是抵扣。使用者核准後可在確認頁連結，淨額 16,330 → 14,330。
 - **影響範圍：**只有 A 的 `documents/extractor.py`；不改 API、schema、migration、金融公式或 Gateway。對 D：Gateway 不需因此改動，但請審查規則 3 與 5 是否與 H2 取用收款資料的假設一致（H2 只讀已確認款項，不受影響）。
 - **驗證：**`tests/unit/test_document_extractor.py` 新增清理規則測試；後端全套 204 passed。實測 A 組 6 份合成文件文字（累計約 14 次請求抵達模型），6 份都曾通過 `fixtures/documents/check_extraction.py` 的比對，但不是同一版程式整批跑出的結果，最終版整批重跑尚未做。
 - **未驗證：**PDF／圖片位元組（Gateway 目前拒絕非文字區塊）、B 的 01–06、模型輸出的穩定度（每份只跑過一次）。
 - **狀態：**A 已實作，待 D 審查。
+
+## 2026-12-02｜A 提案：demo 上傳限制是否放寬（待 D 與全隊討論）
+- **問題：**一般文件服務會解析使用者上傳的任何文件，但目前設計只有 SHA-256 對得上 `fixtures/documents/manifest.json` 的合成文件能送 Bedrock，其他上傳一律改走人工輸入。demo 時若評審或成員上傳 manifest 以外的檔案，畫面會顯示「請手動輸入」，看起來像功能故障。
+- **限制的來源：**這是比賽的資料規則，不是產品設計。`AWS_CONSTRAINTS.md` 規定競賽版只使用完全虛構的合成資料，禁止真實學生文件、銀行帳戶或實際付款資料進 AWS，且「Gateway 不得把 client 傳來的 `synthetic` 標記當可信來源」。主辦方允許合成財務文件，但伺服器無法分辨任意上傳是否為合成，所以採白名單。
+- **選項：**
+  1. **維持白名單（目前做法）**：最安全，完全符合現有規則。demo 只上傳 manifest 內的檔案；其他檔案走人工輸入，並在畫面與口頭說明原因。
+  2. **demo 環境限定上傳者**：demo 用的部署只讓團隊成員操作，口頭承諾只上傳合成文件，伺服器放行任何上傳。風險是有人誤傳真實文件時無法攔下；也和「不信任 client 標記」的規則衝突，需要全隊同意並修改 `AWS_CONSTRAINTS.md`。
+  3. **請主辦方確認範圍**：詢問主辦方 demo 現場能否送「團隊另製的合成文件」或評審提供的範例檔。主辦方若同意，仍要決定伺服器如何確認來源；若不同意，回到選項一。
+- **A 的建議：**採選項一，並在 demo 說明「競賽版為遵守主辦方資料規則，只把驗證過的合成文件送給模型；正式版在取得使用者同意與資料保護機制後，可解析任意文件」。若團隊希望現場能多傳幾份，先擴充 manifest 內的合成文件，不放寬伺服器檢查。
+- **正式產品的做法（說明用，不在比賽範圍）：**任何上傳都解析，另外提供使用者同意、雲端資料處理協議與資料地區、加密與保存期限、刪除機制，以及只讓必要欄位進入模型的個資處理。
+- **影響範圍：**選項一不需改程式。選項二、三會影響 D 的 Gateway provenance 檢查、`AWS_CONSTRAINTS.md`、`AWS_SETUP.md` 與 A 的 `documents/extractor.py`。
+- **狀態：**待 D 與全隊討論；選項三需要有人詢問主辦方。決定前不改程式。
 
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
@@ -318,12 +335,13 @@ B 只改了測試，D 的程式沒動：
 |---|---|---|---|
 | D | 審查 A 抽取層的 6 條清理規則（只改 `documents/extractor.py`，不改 API、schema、Gateway） | 「A 文件抽取層：模型輸出的清理規則」 | 待回覆 |
 | D | 讓 Gateway 能送出 PDF／圖片：只有 server-side 以 manifest 的 SHA-256 認出檔案時，才放行 `document`／`image` 區塊；並確認 `read_timeout=10` 秒對含文件的請求是否足夠。目前 `AwsBedrockProvider` 會拒絕所有非文字區塊 | 「A 合成文件 fixture 與 provenance 清單」的「Gateway 現況（給 D）」 | 待回覆 |
-| D | 確認 A 的回覆：只提供使用者已確認的收款資料（`get_obligations` 的 `recipient_details`），不附來源證據；確認頁目前沒有收款帳號欄位，H2 demo 需要哪些必要欄位請告知 | 「A 回覆 D：H2 收款資料來源」 | 待回覆 |
+| D | 確認 A 的回覆（2026-12-02 修訂）：只提供已確認的收款資料，三個鍵對齊 `load_draft_inputs`；確認頁已加收款欄位與參考編號；新增 `lock_obligation` 供確認交易鎖款項；請決定 H2 確認後是否把款項改成 `sent` | 「A 回覆 D：H2 收款資料來源」 | 待回覆 |
 | D | Gateway 錯誤訊息帶出底層例外類型（不含憑證），並在啟動時把 `AWS_REGION` 同步給 `AWS_DEFAULT_REGION`；`aws login` 的 profile 需要 `botocore[crt]`，是否列入共用依賴請決定 | `docs/AWS_SETUP.md` 的 A 驗證段落 | 待回覆 |
 | D | 排一個 Bedrock 時段，用 PDF 做受控推論，比對 `fixtures/documents/expected/` | 「A 合成文件 fixture 與 provenance 清單」 | 待 PDF 路徑完成 |
 | C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | 待回覆，C 同意前 A 不實作 |
+| D、全隊 | 討論 demo 時是否放寬「只送 manifest 內合成文件」的上傳限制，三個選項見該節；選項三需問主辦方 | 「A 提案：demo 上傳限制是否放寬」 | 待討論 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 待回覆 |
-| B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`peggy` 尚未合併進 `Tina` 或 `main`，何時合併請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |
+| B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |
 ### D H2 資料接線（唯讀）
 
 D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C 當前同幣別換匯計畫的 ID 和 revision。草稿使用伺服器重新取得的 H1 報價、Decimal 應繳淨額及 B 的新增台幣需求。收款帳號只用來比對是否變更，快照保留雜湊而非帳號明文。仍需換匯時要求符合目前款項版本的 C 計畫；已分配足額外幣時可無計畫。使用既有 A/B/C 服務，未變更公開 API、共用 schema、既有 fixtures 或計價規則。持久化階段仍須審查與驗證 A/B/C 跨寫入一致性。

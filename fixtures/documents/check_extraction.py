@@ -55,7 +55,10 @@ def normalize(draft: dict) -> dict:
     """Fields that must match. Ids, wording of reasons and evidence quotes are ignored."""
     return {
         "obligations": Counter(
-            (o["currency"], _amount(o["gross_amount"]), o["due_date"])
+            (
+                o["currency"], _amount(o["gross_amount"]), o["due_date"],
+                tuple(sorted((o.get("recipient_details") or {}).items())),  # {} when not stated
+            )
             for o in draft.get("proposed_obligations", [])
         ),
         "deductions": Counter(

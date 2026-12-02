@@ -102,6 +102,22 @@ def get_obligations(user_id: UUID, session: OrmSession | None = None) -> list[di
     return [serialize_obligation(session, row) for row in rows]
 
 
+def lock_obligation(session: OrmSession, user_id: UUID, obligation_id: UUID) -> dict | None:
+    """Return one of the user's obligations and hold a row lock until the caller commits.
+
+    For callers that must not miss an A-side change between validating and writing, for example
+    the H2 remittance confirmation. A's status and deduction updates change the same row, so they
+    wait behind this lock (PostgreSQL `SELECT … FOR UPDATE`; SQLite ignores it). Returns None when
+    the obligation does not exist or belongs to someone else.
+    """
+    row = session.scalar(
+        select(PaymentObligation)
+        .where(PaymentObligation.user_id == user_id, PaymentObligation.id == obligation_id)
+        .with_for_update()
+    )
+    return serialize_obligation(session, row) if row is not None else None
+
+
 def get_incomes(user_id: UUID, session: OrmSession | None = None) -> list[dict]:
     if session is None:
         with OrmSession(engine()) as owned_session:
@@ -137,11 +153,15 @@ def update_obligation_status(
     status: str,
     expected_revision: int,
 ) -> dict:
+    # Lock the row so this waits for `lock_obligation` holders (H2 confirmation) and then checks
+    # the revision against the committed value.
     row = session.scalar(
-        select(PaymentObligation).where(
+        select(PaymentObligation)
+        .where(
             PaymentObligation.id == obligation_id,
             PaymentObligation.user_id == user_id,
         )
+        .with_for_update()
     )
     if row is None:
         raise HTTPException(

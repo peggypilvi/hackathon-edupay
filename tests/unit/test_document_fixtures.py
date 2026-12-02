@@ -51,7 +51,7 @@ def test_manifest_is_marked_synthetic_and_complete():
     assert MANIFEST["synthetic"] is True
     assert len({e["id"] for e in ENTRIES}) == len(ENTRIES)
     assert {e["filename"] for e in A_ENTRIES} == set(_generator().DOCUMENTS)
-    assert len(B_ENTRIES) == 6 and len(A_ENTRIES) == 6
+    assert len(B_ENTRIES) == 6 and len(A_ENTRIES) == 7
     for entry in ENTRIES:
         assert entry["mime_type"] == "application/pdf"
         assert (DOCS / entry["expected"]).is_file()
@@ -176,6 +176,33 @@ def test_checker_flags_model_marking_items_confirmed():
     actual = json.loads(json.dumps(expected))
     actual["incomes"][0]["status"] = "confirmed"
     assert any("confirmed" in p for p in checker.compare(expected, actual))
+
+
+def test_recipient_details_only_where_the_document_states_them():
+    keys = {"recipient_name", "recipient_bank_code", "account_number"}
+    stated = _by_id("demo-07-wire-instructions").proposed_obligations[0].recipient_details
+    assert set(stated) == keys and stated["recipient_bank_code"] == "SYNTHUS00"
+    for entry in ENTRIES:
+        if entry["id"] == "demo-07-wire-instructions":
+            continue
+        for obligation in _expected(entry).proposed_obligations:
+            assert obligation.recipient_details == {}, entry["id"]  # user enters them by hand
+
+
+def test_checker_flags_missing_or_wrong_recipient_details():
+    checker = _checker()
+    expected = json.loads((DOCS / "expected/07_wire_instructions.json").read_text(encoding="utf-8"))
+    assert checker.compare(expected, expected) == []
+    missing = json.loads(json.dumps(expected))
+    del missing["proposed_obligations"][0]["recipient_details"]
+    assert checker.compare(expected, missing)
+    wrong = json.loads(json.dumps(expected))
+    wrong["proposed_obligations"][0]["recipient_details"]["account_number"] = "1"
+    assert checker.compare(expected, wrong)
+    invented = json.loads((DOCS / "expected/03_housing_invoice.json").read_text(encoding="utf-8"))
+    extra = json.loads(json.dumps(invented))
+    extra["proposed_obligations"][0]["recipient_details"] = {"account_number": "123"}
+    assert checker.compare(invented, extra)  # a model must not make up recipient data
 
 
 def test_award_notice_without_target_obligation_goes_to_excluded():

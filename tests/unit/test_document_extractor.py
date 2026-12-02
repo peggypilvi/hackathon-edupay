@@ -208,6 +208,48 @@ def test_clean_payload_keeps_deduction_that_points_at_an_obligation_in_the_docum
     assert len(parsed.deductions) == 1 and parsed.excluded == []
 
 
+def test_clean_payload_keeps_only_the_recipient_keys_h2_reads() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    stated = {
+        "recipient_name": "  Synthetic University Bursar ",
+        "recipient_bank_code": "SYNTHUS00",
+        "account_number": "0000-1234-5678",
+        "payee": "copy of the payee",      # not a key H2 reads
+        "swift": "SYNTHUS00",              # a model's own naming
+    }
+    parsed = ImportDraft.model_validate(_clean_model_payload({
+        "proposed_obligations": [_model_obligation(recipient_details=stated)],
+    }))
+    assert parsed.proposed_obligations[0].recipient_details == {
+        "recipient_name": "Synthetic University Bursar",
+        "recipient_bank_code": "SYNTHUS00",
+        "account_number": "0000-1234-5678",
+    }
+
+
+@pytest.mark.parametrize("details", [{}, {"payee": "x"}, {"account_number": "  "}, None, "oops", ["a"]])
+def test_clean_payload_omits_recipient_details_that_are_not_stated(details) -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    parsed = ImportDraft.model_validate(_clean_model_payload({
+        "proposed_obligations": [_model_obligation(recipient_details=details)],
+    }))
+    assert parsed.proposed_obligations[0].recipient_details == {}  # user enters them by hand
+
+
+def test_clean_payload_drops_non_string_recipient_values() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    parsed = ImportDraft.model_validate(_clean_model_payload({
+        "proposed_obligations": [_model_obligation(recipient_details={"account_number": 12345, "recipient_name": "N"})],
+    }))
+    assert parsed.proposed_obligations[0].recipient_details == {"recipient_name": "N"}
+
+
 def test_clean_payload_leaves_malformed_items_for_validation() -> None:
     from app.modules.documents.extractor import _clean_model_payload
 

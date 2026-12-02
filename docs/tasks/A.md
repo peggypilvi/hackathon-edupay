@@ -105,6 +105,11 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 驗證：`python -m pytest tests/integration/test_fx_agent_api.py tests/integration/test_document_payment.py -q` 26 passed；先前全測試 127 passed。未手動操作前端，也未呼叫 AWS。
   - 已完成：6 份虛構 PDF、預期 JSON 與 SHA-256 manifest（`fixtures/documents/`），提案記於 DECISIONS.md，等 D 審查 provenance 比對；`tests/unit/test_document_fixtures.py` 19 passed，全測試 146 passed，無 AWS 呼叫。
   - 待辦：確認後前端自動觸發重規劃（已決定照 B 的做法，確認 commit 後同步呼叫 C 的 `replan`，見 DECISIONS.md「A→C 文件確認後重規劃」，待 C 確認後實作；確認前影響預覽暫不做）；請 B 以文字（PR 或 DECISIONS）確認 sample_set 可使用；模型實際抽取 01–06 的結果待 D 的 provenance 與受控推論後比對 `expected/sample_*.json`。
+- 2026-12-02 合併 Annie、Peggy 後配合 D 的 H2
+  - 合併檢查：無衝突標記；後端 243 passed、6 skipped（D 的 PostgreSQL 測試需 `EDUPAY_H2_TEST_DATABASE_URL`）；Alembic 單一 head `0008_card_fx_details`；A 模組未被他人修改。
+  - 缺口：D 的 `huanan/draft_inputs.py` 要求 `recipient_details` 的 `recipient_name`、`recipient_bank_code`、`account_number`，以及 `reference_no`、`source_document_ids` 都要有值，否則回 `RECIPIENT_UNVERIFIED`。A 原本的確認頁和抽取都產不出收款欄位。
+  - 配合 D 現有讀法（不改 API／schema／migration）：(1) prompt 與抽取層加入收款規則，文件有寫才抽、沒寫省略、只留這三個鍵；(2) 確認頁新增三個收款欄位與參考編號，可修改，文件沒寫時由使用者手動輸入；(3) 確認頁對「找不到目標款項的抵扣」提供下拉選單，可連到本次草稿或已確認的同幣別款項；(4) 比照 B 新增 `lock_obligation`（`SELECT … FOR UPDATE`），`update_obligation_status` 也改為先鎖再比對 revision；(5) 新增合成文件 07（寫明收款資料）與預期檔。
+  - 驗證：後端 259 passed、6 skipped；前端 `tsc --noEmit` 通過。**未驗證**：Vite production build 在 A 的 Windows 本機以 `0xC0000409` 崩潰，沒有這次修改的版本也一樣，屬本機環境問題、待查；前端畫面沒有在瀏覽器實際操作；鎖定行為沒有在 PostgreSQL 驗證；07 與收款 prompt 沒有用真實模型跑過。
 - 2026-12-02 Bedrock 文字版抽取首次實測通過
   - `fixtures/documents/check_extraction.py` 經 D 的共用 Gateway，以 Haiku 4.5（us-west-2，A 的新 profile）處理 A 組合成文件 `demo-04-stipend-letter` 的文字：輸出能通過 `ImportDraft`，收入金額、幣別、筆數、`pending_review` 狀態符合 `expected/`。只測 1 份；其餘 5 份、B 的 01–06 與 PDF 讀取尚未測。
   - 第二輪實測（6 份全跑，Haiku 4.5，文字版）：2 份通過（04、05），4 份發現問題並已修正，**修正後尚未重跑**。(1) 03、06：模型輸出 `allowed_methods: []`，被 schema 的 `min_length=1` 整份拒絕；新增 `_clean_model_payload` 把空陣列視為「未載明」。(2) 03、06 都用了範例 UUID `550e8400-…`，多檔合併會撞 id；抽取層改為自行發放 id 並重新連結抵扣。(3) 01：漏掉「待核准的獎學金 2,000」；prompt 改為條件式／未核准的抵扣也要列出並維持 `pending_review`。(4) 02：模型把獎學金當收入；prompt 明確規定抵扣學費的補助不是收入，目標款項不在文件內時放 `excluded`。也證實模型確實用 ```` ```json ```` 包住輸出。

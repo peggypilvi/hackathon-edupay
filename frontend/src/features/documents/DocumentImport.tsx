@@ -16,6 +16,8 @@ type ObligationDraft = {
   gross_amount: string
   due_date: string
   allowed_methods: string[]
+  reference_no?: string | null
+  recipient_details?: Record<string, string>
   source_document_ids?: string[]
   evidence?: Evidence[]
 }
@@ -60,6 +62,15 @@ type Review = {
   evidence: Evidence[]
 }
 
+type ExistingObligation = { id: string; name: string; currency: string; due_date: string; net_amount: string }
+
+// The only recipient keys the remittance draft (H2) reads.
+const RECIPIENT_FIELDS: { key: string; label: string }[] = [
+  { key: 'recipient_name', label: '收款人名稱' },
+  { key: 'recipient_bank_code', label: '收款銀行代碼（SWIFT／銀行代碼）' },
+  { key: 'account_number', label: '收款帳號' },
+]
+
 type Envelope<T> = { data: T; revision: number }
 
 async function request<T>(path: string, init: RequestInit): Promise<Envelope<T>> {
@@ -84,6 +95,8 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
   const [incomeCurrency, setIncomeCurrency] = useState('TWD')
   const [incomeDate, setIncomeDate] = useState('')
   const [review, setReview] = useState<Envelope<Review> | null>(null)
+  const [existing, setExisting] = useState<ExistingObligation[]>([])
+  const [linkTargets, setLinkTargets] = useState<Record<number, string>>({})
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -126,6 +139,11 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
     try {
       const result = await request<Review>('/api/v1/documents/import', { method: 'POST', body: form })
       setReview(result)
+      setLinkTargets({})
+      // Already confirmed obligations: a deduction found in another document links to one of them.
+      request<ExistingObligation[]>('/api/v1/obligations', {})
+        .then((listed) => setExisting(listed.data))
+        .catch(() => setExisting([]))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '文件匯入失敗。')
     } finally {
@@ -142,6 +160,24 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
           itemIndex === index ? { ...item, ...patch } : item),
       },
     } : current)
+  }
+
+  function updateRecipient(index: number, key: string, value: string) {
+    setReview((current) => {
+      if (!current) return current
+      const item = current.data.proposed_obligations[index]
+      const details = { ...(item.recipient_details ?? {}) }
+      if (value.trim()) details[key] = value
+      else delete details[key]
+      return {
+        ...current,
+        data: {
+          ...current.data,
+          proposed_obligations: current.data.proposed_obligations.map((entry, entryIndex) =>
+            entryIndex === index ? { ...entry, recipient_details: details } : entry),
+        },
+      }
+    })
   }
 
   function updateDeduction(index: number, patch: Partial<DeductionDraft>) {
@@ -185,10 +221,10 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
           source_document_ids: excluded.source_document_id ? [excluded.source_document_id] : [],
           evidence: sourceEvidence,
         }]
-      } else if (excluded.item_type === 'deduction' && fields.obligation_id && fields.amount && fields.currency) {
+      } else if (excluded.item_type === 'deduction' && (fields.obligation_id || linkTargets[index]) && fields.amount && fields.currency) {
         newData.deductions = [...newData.deductions, {
           id: crypto.randomUUID(),
-          obligation_id: fields.obligation_id,
+          obligation_id: fields.obligation_id || linkTargets[index],
           amount: fields.amount,
           currency: fields.currency.toUpperCase(),
           condition: fields.condition || null,
@@ -212,6 +248,7 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
         return current
       }
       newData.excluded = newData.excluded.filter((_, itemIndex) => itemIndex !== index)
+      setLinkTargets({}) // indexes shift after removal
       return { ...current, data: newData }
     })
   }
@@ -291,6 +328,11 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
           <label>幣別<input value={item.currency} maxLength={3} onChange={(event) => updateObligation(index, { currency: event.target.value.toUpperCase() })} /></label>
           <label>金額<input inputMode="decimal" value={item.gross_amount} onChange={(event) => updateObligation(index, { gross_amount: event.target.value })} /></label>
           <label>截止日<input type="date" value={item.due_date} onChange={(event) => updateObligation(index, { due_date: event.target.value })} /></label>
+          <label>參考編號<input value={item.reference_no ?? ''} onChange={(event) => updateObligation(index, { reference_no: event.target.value || null })} /></label>
+          {RECIPIENT_FIELDS.map(({ key, label }) => <label key={key}>{label}
+            <input value={item.recipient_details?.[key] ?? ''} onChange={(event) => updateRecipient(index, key, event.target.value)} /></label>)}
+          {!RECIPIENT_FIELDS.every(({ key }) => item.recipient_details?.[key]) && <p className="a-muted">
+            文件沒有寫明的收款資料請自行輸入；華南模擬匯款草稿需要收款人、銀行代碼、帳號與參考編號。</p>}
           {item.evidence?.map((evidence, evidenceIndex) => <p className="a-muted" key={evidenceIndex}>
             來源 {evidence.document_id ?? '手動輸入'}{evidence.page_number ? `，第 ${evidence.page_number} 頁` : ''}
             {evidence.quote ? `：「${evidence.quote}」` : ''}
@@ -318,13 +360,21 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
           const fields = item.candidate_data
           const canRestore =
             (item.item_type === 'obligation' && Boolean(fields.name && fields.currency && fields.gross_amount && fields.due_date))
-            || (item.item_type === 'deduction' && Boolean(fields.obligation_id && fields.amount && fields.currency))
+            || (item.item_type === 'deduction' && Boolean((fields.obligation_id || linkTargets[index]) && fields.amount && fields.currency))
             || (item.item_type === 'income' && Boolean(fields.name && fields.amount && fields.currency))
           return <div className="a-excluded" key={`${item.source_document_id ?? 'manual'}-${index}`}>
             <strong>已排除：{item.reason}</strong>
             {item.evidence?.map((evidence, evidenceIndex) => <p className="a-muted" key={evidenceIndex}>
               {evidence.page_number ? `第 ${evidence.page_number} 頁` : ''}{evidence.quote ? `「${evidence.quote}」` : ''}
             </p>)}
+            {item.item_type === 'deduction' && !fields.obligation_id && <label>連結到款項
+              <select value={linkTargets[index] ?? ''} onChange={(event) => setLinkTargets({ ...linkTargets, [index]: event.target.value })}>
+                <option value="">請選擇</option>
+                {review.data.proposed_obligations.filter((o) => o.id && o.currency === fields.currency).map((o) =>
+                  <option key={o.id} value={o.id}>{o.name}（本次草稿，{o.due_date}）</option>)}
+                {existing.filter((o) => o.currency === fields.currency).map((o) =>
+                  <option key={o.id} value={o.id}>{o.name}（已確認，{o.due_date}，應付 {o.net_amount}）</option>)}
+              </select></label>}
             <button type="button" className="a-secondary" disabled={!canRestore} onClick={() => restoreExcluded(index)}>
               推翻排除並加入草稿
             </button>

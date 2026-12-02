@@ -22,6 +22,12 @@ not yet approved: state the condition and leave it pending_review, the user deci
 If the bill a deduction applies to is not in this document, do not create the deduction; put it
 in `excluded` with the reason and the target reference in candidate_data.
 Omit `allowed_methods` unless the document states payment methods; never return an empty list.
+If the document states, for paying an obligation, a beneficiary name, a bank identifier (SWIFT/BIC
+or bank code) or an account number, copy each one exactly as written into that obligation's
+`recipient_details` with the keys recipient_name, recipient_bank_code and account_number. Include
+only the keys the document states. Never infer, complete or reformat a missing one, and put nothing
+else in `recipient_details`. If the document does not state them, omit `recipient_details`; the
+user will enter them by hand. Use only a reference number the document states for `reference_no`.
 Do not create a separate obligation for a fee that the document explicitly says is
 already included in another total; list it as excluded with its reason and evidence.
 Return only one JSON object matching this schema:
@@ -56,6 +62,10 @@ class DocumentExtractionProviderError(Exception):
 class DocumentExtractionOutputError(Exception):
     """Raised when the extraction service does not return a JSON object."""
 
+
+# The only recipient keys the H2 remittance draft (huanan/draft_inputs.py) reads. Anything else a
+# model adds, for example a copy of the payee, is dropped.
+RECIPIENT_KEYS = ("recipient_name", "recipient_bank_code", "account_number")
 
 _FENCE = re.compile(r"^\s*```[A-Za-z0-9_-]*\s*\n(.*?)\n\s*```\s*$", re.DOTALL)
 
@@ -112,6 +122,17 @@ def _clean_model_payload(payload: dict[str, object]) -> dict[str, object]:
             item = dict(item)
             if item.get("allowed_methods") == []:
                 del item["allowed_methods"]
+            if key == "proposed_obligations" and "recipient_details" in item:
+                details = item["recipient_details"]
+                kept_details = {
+                    name: value.strip()
+                    for name, value in (details.items() if isinstance(details, dict) else [])
+                    if name in RECIPIENT_KEYS and isinstance(value, str) and value.strip()
+                }
+                if kept_details:
+                    item["recipient_details"] = kept_details
+                else:
+                    del item["recipient_details"]
             new_id = str(uuid4())
             # Only obligations can be the target of a deduction.
             if key == "proposed_obligations" and isinstance(item.get("id"), str):

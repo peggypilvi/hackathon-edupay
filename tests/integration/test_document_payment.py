@@ -612,6 +612,20 @@ def test_estimate_and_bill_merge_into_one_obligation_with_both_sources(api):
         ) == 1
 
 
+def test_lock_obligation_returns_the_users_row_and_hides_others(api):
+    from app.modules.payments.service import get_obligations, lock_obligation
+
+    client, engine, user_id = api
+    imported = _manual_import(client, recipient_details={"recipient_name": "Synthetic University"})
+    assert _confirm(client, imported).status_code == 200
+    with Session(engine) as session:
+        listed = get_obligations(user_id, session)[0]
+        locked = lock_obligation(session, user_id, UUID(listed["id"]))
+        assert locked == listed and locked["revision"] == 1
+        assert lock_obligation(session, user_id, uuid4()) is None
+        assert lock_obligation(session, uuid4(), UUID(listed["id"])) is None  # someone else's id
+
+
 def test_read_services_are_scoped_to_the_verified_user(api):
     client, engine, _ = api
     imported = _manual_import(client)
