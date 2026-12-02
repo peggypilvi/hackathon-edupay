@@ -27,6 +27,10 @@ export type Account = {
   auto_renew: boolean | null
   reserved_amount: string | null
   note: string | null
+  /** 信用卡是否已開啟國外／網路交易；null＝未填 */
+  foreign_txn_enabled?: boolean | null
+  /** 外幣帳戶的平均買入匯率 */
+  avg_cost_rate?: string | null
   status: 'active' | 'revoked' | 'expired'
   is_mock: boolean
 }
@@ -96,6 +100,9 @@ export type CardRef = {
   overseas_fee_rate: string | null
   reward_rate: string | null
   reward_note: string
+  /** true：海外線上消費也回饋；false：只限實體；null：來源沒寫 */
+  online_overseas_reward?: boolean | null
+  valid_until?: string | null
   verification: Verification
   source_urls: string[]
 }
@@ -105,9 +112,11 @@ export type ReferenceBanks = {
   disclaimer: string
   verification_levels: Record<Verification, string>
   banks: BankRef[]
+  cards?: CardRef[]
   rates_fetched_at: string | null
   rates_mode: string
   rates_ttl_seconds: number
+  card_note?: string | null
 }
 
 export type AllocationData = {
@@ -204,7 +213,35 @@ export type PaymentOption = {
   as_of: string | null
   rank: number | null
   delta_vs_best_twd: string | null
+  notes?: string[]
+  rate_source?: string | null
 }
+
+export type ExistingFx = {
+  currency: string
+  amount: string
+  sources: { account_id: string; name: string | null; amount: string; avg_cost_rate: string | null }[]
+  value_rate: string | null
+  basis: 'replacement' | 'sell_back' | null
+  basis_source: string | null
+  avg_cost_rate: string | null
+  gain_vs_cost_twd: string | null
+}
+
+export type LockedFx = {
+  account_id: string
+  name: string | null
+  amount: string
+  maturity_date: string
+  interest_rate: string | null
+  elapsed_days: number
+  penalty_fx: string
+  forgone_interest_fx: string
+  penalty_twd: string | null
+  forgone_interest_twd: string | null
+}
+
+export type Transaction = { date: string; description: string; amount: string; currency: string }
 
 export type PaymentSelection = {
   obligation_id: string
@@ -232,6 +269,8 @@ export type OptionsData = {
   /** 未連結華南且華南比可用方案都便宜時才有：連結後可省多少 */
   partner_offer?: { option: PaymentOption; savings_twd: string | null; requires_link: true } | null
   selection?: PaymentSelection | null
+  existing_fx?: ExistingFx | null
+  locked_fx?: LockedFx[]
 }
 
 export class ApiError extends Error {

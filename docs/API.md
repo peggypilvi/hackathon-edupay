@@ -30,6 +30,7 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 | B | POST /accounts | bank_code,type,currency,balance,available_amount（金額字串，拒絕 number） | account＋plan_update |
 | B | PATCH /accounts/{id} | editable fields（僅手動帳戶，連結帳戶 409） | account＋plan_update |
 | B | DELETE /accounts/{id} | —（僅手動帳戶） | id,removed,plan_update |
+| B | GET /accounts/{id}/transactions | — | transactions[]（華南模擬 API；手動帳戶為空）,is_mock,source |
 | B | GET /connections | — | connections[] |
 | B | POST /connections/mock | bank_code,consent | connection,accounts[],plan_update |
 | B | DELETE /connections/{id} | — | connection（revoked）＋plan_update |

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   api, localDate, methodNames, money, providerName, rateToPercent, verificationNames,
-  type BankRef, type Obligation, type OptionsData, type PaymentOption, type PaymentSelection, type ReferenceBanks,
+  type BankRef, type ExistingFx, type LockedFx, type Obligation, type OptionsData, type PaymentOption, type PaymentSelection, type ReferenceBanks,
 } from '../funding/api'
 import '../funding/funding.css'
 
@@ -11,6 +11,8 @@ type Load<T> = { status: 'loading' } | { status: 'error'; message: string } | { 
 const feeNames: Record<string, string> = {
   fx_value_twd: '外幣價值（含既有外幣估值）',
   existing_fx_used: '使用既有外幣',
+  existing_fx_value_twd: '既有外幣的價值（各方案相同）',
+  converted_twd: '這次換匯的台幣',
   wire_fee_twd: '電匯手續費',
   cable_fee_twd: '郵電費',
   intermediary_fee_twd: '中轉行費用（估）',
@@ -51,7 +53,10 @@ function OptionCard({ option, currency, selected, busy, onSelect }: CardProps) {
       <span>最晚 {option.latest_send_date ?? '—'} 付出</span>
       {!option.is_mock && option.method === 'wire' && option.as_of &&
         <span>匯率：{providerName(option.provider)} 官網牌告即期賣出（掛牌 {option.as_of}）</span>}
+      {option.method !== 'wire' && option.rate_source && <span>匯率：{option.rate_source}</span>}
     </div>
+    {option.notes && option.notes.length > 0 && <ul className="b-notes">
+      {option.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
     <details><summary className="b-muted">費用明細</summary>
       <ul className="b-breakdown">{Object.entries(option.fee_breakdown).map(([key, value]) => <li key={key}>
         <span>{feeNames[key] ?? key}</span>
@@ -61,6 +66,32 @@ function OptionCard({ option, currency, selected, busy, onSelect }: CardProps) {
       ? <span className="b-tag b-tag-selected">✓ 已選擇此方案</span>
       : <button type="button" className="b-secondary" disabled={busy} onClick={() => onSelect(option)}>選擇此方案</button>}
   </article>
+}
+
+function ExistingFxPanel({ fx, locked, currency }: { fx?: ExistingFx | null; locked?: LockedFx[]; currency: string }) {
+  if (!fx && !(locked && locked.length)) return null
+  return <aside className="b-panel b-fx-panel" aria-label="既有外幣怎麼算">
+    <h3>既有外幣怎麼算</h3>
+    {fx && <>
+      <p>這筆款項會先用你已有的 {money(fx.amount, currency)}
+        （{fx.sources.map((s) => `${s.name ?? '外幣帳戶'} ${money(s.amount, currency)}`).join('、')}），
+        只有不足的部分才需要換匯。</p>
+      <p>所有方案都把這筆外幣算成每 1 {currency} = TWD {fx.value_rate ?? '—'}：{fx.basis_source}。
+        這樣比較的是「付款方式」本身的差別，不會因為從哪家銀行匯出而讓既有外幣變貴。</p>
+      {fx.avg_cost_rate && <p className="b-muted">你當初的平均買入匯率是 {fx.avg_cost_rate}，
+        以現在的價值計算{Number(fx.gain_vs_cost_twd) >= 0 ? '多賺' : '少了'}約 TWD {money(String(Math.abs(Number(fx.gain_vs_cost_twd))))}。
+        當初的成本已經付出（沉沒成本），不影響哪個方式比較划算。</p>}
+    </>}
+    {locked && locked.length > 0 && <>
+      <h4>尚未到期的外幣定存（目前不算可用）</h4>
+      <ul className="b-list">{locked.map((d) => <li key={d.account_id}>
+        <div className="b-row-main"><strong>{d.name ?? '外幣定存'}</strong>
+          <span>{money(d.amount, currency)}・{d.maturity_date} 到期・年利率 {d.interest_rate ? `${(Number(d.interest_rate) * 100).toFixed(2)}%` : '—'}</span></div>
+        <span className="b-muted">若提前解約來付這筆：已存 {d.elapsed_days} 天，依多數銀行「利息打八折」估計少拿 {money(d.penalty_fx, currency)}
+          （約 TWD {money(d.penalty_twd)}），另外放棄到期前還能賺的 {money(d.forgone_interest_fx, currency)}。實際以銀行規定為準。</span>
+      </li>)}</ul>
+    </>}
+  </aside>
 }
 
 function PartnerUpsell({ offer }: { offer: NonNullable<OptionsData['partner_offer']> }) {
@@ -129,14 +160,16 @@ function Options({ obligation }: { obligation: Obligation }) {
       : <div className="b-options">{eligible.map((o) => <OptionCard key={o.id} option={o} currency={obligation.currency}
         selected={o.id === selectedId} busy={busy} onSelect={select} />)}</div>}
     {upsell && <PartnerUpsell offer={upsell} />}
+    <ExistingFxPanel fx={state.data.existing_fx} locked={state.data.locked_fx} currency={obligation.currency} />
     {ineligible.length > 0 && <>
       <h3>不可行的方式</h3>
       <ul className="b-list">{ineligible.map((o) => <li key={o.id}>
         <div className="b-row-main"><strong>{methodNames[o.method] ?? o.method}</strong><span>{providerName(o.provider)}</span></div>
         <span className="b-tag b-tag-warn">{o.reason}</span></li>)}</ul>
     </>}
-    <p className="b-muted">總成本＝外幣價值＋各項費用－回饋，以台幣計，依此排名；「新增台幣支出」扣掉了已有的外幣。
-      已連結華南時，華南優惠和其他方案一樣依成本排名，不會因為是合作銀行而置頂。費率與匯率目前為示範用模擬值。</p>
+    <p className="b-muted">總成本＝動用的既有外幣價值＋這次換匯的台幣＋各項費用－回饋，以台幣計，依此排名；「新增台幣支出」扣掉了已有的外幣。
+      電匯用各銀行官網即期牌告與公告收費；信用卡與第三方支付用牌告中價估算。已連結華南時，華南優惠和其他方案一樣依成本排名，不會因為是合作銀行而置頂。
+      標示「模擬」的項目為示範值。</p>
   </>
 }
 
@@ -170,7 +203,7 @@ function BankReferencePanel({ currency }: { currency: string }) {
         {data.rates_mode === 'off' && '；目前環境已關閉自動抓取'}。收費與卡片資料整理於 {data.checked_at}。</p>
       <div className="b-table-wrap"><table className="b-table b-ref-table">
         <thead><tr><th>銀行</th><th>{currency} 即期買入／賣出</th><th>掛牌時間</th><th>電匯收費</th><th>資料來源</th></tr></thead>
-        <tbody>{data.banks.map((bank) => {
+        <tbody>{data.banks.filter((bank) => bank.rate_auto_update).map((bank) => {
           const rate = bank.rates.find((r) => r.currency === currency)
           return <tr key={bank.id}>
             <th scope="row">{bank.name}</th>
@@ -186,6 +219,23 @@ function BankReferencePanel({ currency }: { currency: string }) {
         })}</tbody>
       </table></div>
       <button type="button" className="b-secondary" disabled={busy} onClick={refresh}>{busy ? '更新中…' : '立即更新匯率'}</button>
+      {data.cards && data.cards.length > 0 && <>
+        <h3>信用卡海外消費參考</h3>
+        <p className="b-muted">{data.card_note}</p>
+        <div className="b-table-wrap"><table className="b-table b-ref-table">
+          <thead><tr><th>卡片</th><th>海外手續費</th><th>試算回饋</th><th>說明</th><th>來源</th></tr></thead>
+          <tbody>{data.cards.map((card) => <tr key={card.id}>
+            <th scope="row">{card.name}</th>
+            <td>{card.overseas_fee_rate ? `${rateToPercent(card.overseas_fee_rate)}%` : '—'}</td>
+            <td>{card.reward_rate ? `${rateToPercent(card.reward_rate)}%` : '以 0 計'}
+              {card.online_overseas_reward === false && <small>限實體，線上繳費不計</small>}</td>
+            <td><small>{card.reward_note}{card.valid_until && `（活動到 ${card.valid_until}）`}</small></td>
+            <td><span className={`b-tag ${card.verification === 'official' ? 'b-tag-selected' : 'b-tag-warn'}`}>
+              {verificationNames[card.verification]}</span>
+              {card.source_urls.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer"> 來源{i + 1}</a>)}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </>}
     </>}
   </section>
 }
@@ -209,8 +259,10 @@ export function ComparisonPage() {
   if (state.status === 'loading') return <p role="status">正在載入款項…</p>
   if (state.status === 'error') return <div role="alert" className="b-error"><p>{state.message}</p>
     <button type="button" className="b-secondary" onClick={() => { setState({ status: 'loading' }); setAttempt(attempt + 1) }}>重新載入</button></div>
-  if (state.data.length === 0) return <section className="b-panel b-page"><p className="b-muted">
-    目前沒有待付款項。請先到「繳費管理」匯入並確認繳費文件。</p></section>
+  if (state.data.length === 0) return <div className="b-page">
+    <section className="b-panel"><p className="b-muted">目前沒有待付款項。請先到「繳費管理」匯入並確認繳費文件。</p></section>
+    <BankReferencePanel currency="USD" />
+  </div>
 
   const obligation = state.data.find((o) => o.id === selected) ?? state.data[0]
   return <div className="b-page">

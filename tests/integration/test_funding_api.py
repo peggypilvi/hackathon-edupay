@@ -541,10 +541,18 @@ def test_huanan_mock_api_returns_detailed_accounts(api):
     client, _, _ = api
     data = client.post("/api/v1/connections/mock", json={"bank_code": "HNCB", "consent": True}).json()["data"]
     by_type = {a["type"]: a for a in data["accounts"]}
-    assert set(by_type) == {"deposit", "fx_deposit", "savings", "credit_card"}
-    assert by_type["savings"]["maturity_date"] == "2027-03-15" and by_type["savings"]["bank_id"] == "hncb"
-    assert by_type["credit_card"]["statement_day"] == 5 and by_type["credit_card"]["payment_due_day"] == 20
+    assert set(by_type) == {"deposit", "fx_deposit", "savings", "credit_card"} and len(data["accounts"]) == 5
+    deposits = {a["currency"]: a for a in data["accounts"] if a["type"] == "savings"}
+    assert deposits["TWD"]["maturity_date"] == "2027-03-15" and deposits["TWD"]["bank_id"] == "hncb"
+    assert deposits["USD"]["maturity_date"] == "2027-06-15" and deposits["USD"]["interest_rate"] == "0.04"
+    assert by_type["fx_deposit"]["avg_cost_rate"] == "32"  # (1000×31.2＋1000×32.4＋500×32.8)/2500
+    assert by_type["deposit"]["reserved_amount"] == "30000"
+    card = by_type["credit_card"]
+    assert card["statement_day"] == 5 and card["payment_due_day"] == 20 and card["foreign_txn_enabled"] is True
     assert all(a["is_mock"] and a["source"] == "mock" for a in data["accounts"])
+    assert "transactions:read" in data["connection"]["scope"] and data["profile"]["is_mock"]
+    tx = client.get(f"/api/v1/accounts/{by_type['fx_deposit']['id']}/transactions").json()["data"]
+    assert len(tx["transactions"]) == 3 and tx["is_mock"]
     # 連結帳戶唯讀
     assert client.patch(f"/api/v1/accounts/{by_type['deposit']['id']}", json={"balance": "1"}).status_code == 409
 
@@ -555,6 +563,8 @@ def test_reference_banks_endpoint_lists_sources(api):
     by = {b["id"]: b for b in data["banks"]}
     assert by["yuanta"]["rate_auto_update"] and by["yuanta"]["wire"]["verification"] == "official"
     assert not by["cathay"]["rate_auto_update"] and by["cathay"]["rate_unavailable_reason"]
+    assert {"hncb", "sinopac", "dbs"} <= {b["id"] for b in data["banks"] if b["rate_auto_update"]}
+    assert by["hncb"]["wire"]["verification"] == "official"
     assert by["bot"]["wire"]["verification"] == "official" and data["rates_mode"] == "off"
     assert by["post"]["rate_auto_update"] and by["post"]["wire"] is None and by["post"]["wire_unavailable_reason"]
 
@@ -573,6 +583,27 @@ def test_options_include_bank_board_rates(planned):
     gen.close()
     data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
     providers = {o["provider"] for o in data["eligible_options"] if o["method"] == "wire"}
-    assert {"元大", "玉山", "fixture"} <= providers
+    assert providers == {"元大", "玉山"}  # 有官網牌告時不再列示範匯率
     yuanta = next(o for o in data["eligible_options"] if o["provider"] == "元大")
     assert yuanta["is_mock"] is False and yuanta["fee_breakdown"]["cable_fee_twd"] == "400"
+
+
+def test_huanan_offer_rebased_on_huanan_board_and_existing_fx_summary(planned):
+    """抓得到華南官網牌告時，華南優惠以華南牌告減碼計價；既有外幣的估值方式也一併回傳。"""
+    from app.modules.funding.service import options
+    from app.modules.huanan.quotes import OFFER
+    from app.modules.optimizer import bank_rates
+    hncb = ('[{"DATE":"2026-12-02","BUY_AMT_BOARD":"32.965","SELL_AMT_BOARD":"33.065","TIME":"15:34:30",'
+            '"DESC_ENG":"USD","TYPE":""}]')
+    _, obligation_id, users, _ = planned
+    gen, session = _session_for(planned)
+    bank_rates.refresh(session, fetch=lambda url, body=None: hncb if "hncb" in url else "[]", force=True)
+    data = options(session, users[0], obligation_id, offers=[dict(OFFER)])
+    gen.close()
+    offer = next(o for o in data["eligible_options"] if o["offer_applied"])
+    plain = next(o for o in data["eligible_options"] if o["provider"] == "華南")
+    # 減碼 0.03 → 33.035；手續費五折
+    assert Decimal(offer["fee_breakdown"]["converted_twd"]) < Decimal(plain["fee_breakdown"]["converted_twd"])
+    assert Decimal(offer["fee_breakdown"]["converted_twd"]) == round(Decimal("11330") * Decimal("33.035"))
+    assert data["existing_fx"]["basis"] == "replacement" and data["existing_fx"]["amount"] == "5000"
+    assert "fixture" not in {o["provider"] for o in data["eligible_options"]}

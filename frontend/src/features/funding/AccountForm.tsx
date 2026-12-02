@@ -33,13 +33,15 @@ type Form = {
   maturityDate: string
   ratePct: string
   autoRenew: boolean
+  foreignTxn: '' | 'yes' | 'no'
+  avgCost: string
 }
 
 function initial(account: Account | undefined, banks: BankRef[]): Form {
   if (!account) {
     return { bankId: banks[0]?.id ?? OTHER, bankName: '', type: 'deposit', currency: 'TWD', amount: '', nickname: '',
       reserved: '', cardId: '', feePct: '', rewardPct: '', statementDay: '', dueDay: '', startDate: '',
-      maturityDate: '', ratePct: '', autoRenew: false }
+      maturityDate: '', ratePct: '', autoRenew: false, foreignTxn: '', avgCost: '' }
   }
   const known = banks.some((b) => b.id === account.bank_id)
   return {
@@ -59,6 +61,8 @@ function initial(account: Account | undefined, banks: BankRef[]): Form {
     maturityDate: account.maturity_date ?? '',
     ratePct: rateToPercent(account.interest_rate),
     autoRenew: account.auto_renew ?? false,
+    foreignTxn: account.foreign_txn_enabled == null ? '' : (account.foreign_txn_enabled ? 'yes' : 'no'),
+    avgCost: account.avg_cost_rate ?? '',
   }
 }
 
@@ -73,8 +77,11 @@ export function AccountForm({ banks, cards, account, onSaved, onCancel }: Props)
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }))
   const editing = Boolean(account)
 
+  // 選了銀行就只列那家的卡；其他（自行輸入）時列出全部，依銀行分組
   const bankCards = useMemo(() => cards.filter((c) => form.bankId === OTHER || c.bank_id === form.bankId),
     [cards, form.bankId])
+  const bankName = (id: string) => banks.find((b) => b.id === id)?.short_name ?? id
+  const isForeign = form.currency !== 'TWD' && (form.type === 'fx_deposit' || form.type === 'savings')
   const card = cards.find((c) => c.id === form.cardId)
   const currencies = form.type === 'fx_deposit' ? FOREIGN : ['TWD', ...FOREIGN]
 
@@ -89,6 +96,7 @@ export function AccountForm({ banks, cards, account, onSaved, onCancel }: Props)
     const amount = form.amount.trim()
     if (!isAmount(amount)) { setError('金額請輸入非負數字，例如 50000 或 1234.56。'); return }
     if (form.reserved && !isAmount(form.reserved)) { setError('保留金額請輸入非負數字。'); return }
+    if (isForeign && form.avgCost && !isAmount(form.avgCost)) { setError('平均買入匯率請輸入數字，例如 32.1。'); return }
     const rates: Record<string, string | null> = {}
     for (const [key, value] of [['card_fee_rate', form.feePct], ['card_reward_rate', form.rewardPct],
       ['interest_rate', form.ratePct]] as const) {
@@ -106,8 +114,10 @@ export function AccountForm({ banks, cards, account, onSaved, onCancel }: Props)
       ...(form.type === 'credit_card'
         ? { balance: '0', available_amount: amount, card_product_id: form.cardId || null,
             card_fee_rate: rates.card_fee_rate, card_reward_rate: rates.card_reward_rate,
-            statement_day: day(form.statementDay), payment_due_day: day(form.dueDay) }
-        : { balance: amount, reserved_amount: form.reserved || null }),
+            statement_day: day(form.statementDay), payment_due_day: day(form.dueDay),
+            foreign_txn_enabled: form.foreignTxn === '' ? null : form.foreignTxn === 'yes' }
+        : { balance: amount, reserved_amount: form.reserved || null,
+            avg_cost_rate: isForeign && form.avgCost ? form.avgCost : null }),
       ...(form.type === 'savings'
         ? { start_date: form.startDate || null, maturity_date: form.maturityDate || null,
             interest_rate: rates.interest_rate, auto_renew: form.autoRenew }
@@ -156,7 +166,11 @@ export function AccountForm({ banks, cards, account, onSaved, onCancel }: Props)
       <div className="b-fields">
         <label>卡片<select value={form.cardId} onChange={(e) => chooseCard(e.target.value)}>
           <option value="">其他卡片（自行輸入費率）</option>
-          {bankCards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {form.bankId === OTHER
+            ? [...new Set(bankCards.map((c) => c.bank_id))].map((id) => <optgroup key={id} label={bankName(id)}>
+                {bankCards.filter((c) => c.bank_id === id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </optgroup>)
+            : bankCards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select></label>
         <label>海外交易手續費（%）<input inputMode="decimal" value={form.feePct}
           onChange={(e) => set({ feePct: e.target.value.trim() })} placeholder="1.5" /></label>
@@ -166,13 +180,22 @@ export function AccountForm({ banks, cards, account, onSaved, onCancel }: Props)
           onChange={(e) => set({ statementDay: e.target.value })} placeholder="每月幾號" /></label>
         <label>繳款截止日<input type="number" min={1} max={31} value={form.dueDay}
           onChange={(e) => set({ dueDay: e.target.value })} placeholder="每月幾號" /></label>
+        <label>國外交易／網路交易<select value={form.foreignTxn}
+          onChange={(e) => set({ foreignTxn: e.target.value as Form['foreignTxn'] })}>
+          <option value="">不確定</option>
+          <option value="yes">已開啟</option>
+          <option value="no">未開啟</option>
+        </select></label>
       </div>
       {card && <p className="b-muted b-source">
         <span className={`b-tag ${card.verification === 'official' ? 'b-tag-selected' : 'b-tag-warn'}`}>
           {verificationNames[card.verification]}</span> {card.reward_note}
+        {card.online_overseas_reward === false && <> 海外回饋只限實體商店，線上繳學費不計回饋。</>}
+        {card.valid_until && <> 活動到 {card.valid_until}。</>}
         {card.source_urls.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer"> 來源{i + 1}</a>)}
       </p>}
-      <p className="b-muted">填結帳日與繳款日後，現金流會把刷卡款排在實際繳款的月份。</p>
+      {bankCards.length === 0 && form.bankId !== OTHER && <p className="b-muted">這家銀行還沒有整理卡片資料，可選「其他卡片」自行輸入費率。</p>}
+      <p className="b-muted">填結帳日與繳款日後，現金流會把刷卡款排在實際繳款的月份。國外交易未開啟的卡不會列入付款比較。</p>
     </fieldset>}
 
     {form.type === 'savings' && <fieldset className="b-choose">
@@ -187,6 +210,10 @@ export function AccountForm({ banks, cards, account, onSaved, onCancel }: Props)
         onChange={(e) => set({ autoRenew: e.target.checked })} />到期自動續存</label>
       <p className="b-muted">定存到期前不算可用資金：只會分配給最晚匯出日在到期日之後的款項；台幣定存到期當月計入現金流收入。</p>
     </fieldset>}
+
+    {isForeign && <label className="b-form">平均買入匯率（選填，台幣／每 1 {form.currency}）<input inputMode="decimal"
+      value={form.avgCost} onChange={(e) => set({ avgCost: e.target.value.trim() })} placeholder="例如 32.1" />
+      <small className="b-muted">只用來顯示這筆外幣相對當初買入的匯差；比較付款方式時用現在的價值計算，不受當初成本影響。</small></label>}
 
     {form.type !== 'credit_card' && <label className="b-form">保留不動用的金額（選填）<input inputMode="decimal"
       value={form.reserved} onChange={(e) => set({ reserved: e.target.value.trim() })}

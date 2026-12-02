@@ -4,14 +4,14 @@ import { AccountForm } from './AccountForm'
 import {
   accountTypeNames, api, isPositive, localDate, money, rateToPercent,
   type Account, type AllocationData, type BankRef, type Cashflow, type CardRef, type FundingSummary,
-  type Obligation, type PlanUpdate, type ReferenceBanks,
+  type Obligation, type PlanUpdate, type ReferenceBanks, type Transaction,
 } from './api'
 import './funding.css'
 
 type Load<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T }
 
 const MOCK_BANKS = [
-  { code: 'HNCB', name: '華南銀行（模擬 API：活存、美元、定存、信用卡）' },
+  { code: 'HNCB', name: '華南銀行（模擬 API：台幣／美元活存、美元與台幣定存、信用卡、交易明細）' },
   { code: 'MOCK_BANK_A', name: '其他模擬銀行 A（台幣＋美元存款）' },
   { code: 'MOCK_BANK_B', name: '其他模擬銀行 B（台幣存款＋信用卡）' },
 ]
@@ -65,6 +65,8 @@ function accountDetails(account: Account, cards: CardRef[]): string[] {
     if (account.card_fee_rate) out.push(`海外手續費 ${rateToPercent(account.card_fee_rate)}%`)
     out.push(account.card_reward_rate ? `回饋 ${rateToPercent(account.card_reward_rate)}%` : '回饋未設定')
     if (account.statement_day && account.payment_due_day) out.push(`每月 ${account.statement_day} 日結帳、${account.payment_due_day} 日繳款`)
+    if (account.foreign_txn_enabled === true) out.push('國外交易已開啟')
+    if (account.foreign_txn_enabled === false) out.push('國外交易未開啟（不列入付款比較）')
   }
   if (account.type === 'savings') {
     if (account.start_date || account.maturity_date) out.push(`${account.start_date ?? '?'} 起存 → ${account.maturity_date ?? '未填到期日'}`)
@@ -72,7 +74,26 @@ function accountDetails(account: Account, cards: CardRef[]): string[] {
     if (account.auto_renew) out.push('到期自動續存')
   }
   if (isPositive(account.reserved_amount)) out.push(`保留 ${money(account.reserved_amount, account.currency)} 不動用`)
+  if (account.avg_cost_rate) out.push(`平均買入匯率 ${account.avg_cost_rate}`)
   return out
+}
+
+/** 華南模擬 API 的交易明細：展開時才讀取。 */
+function Transactions({ account }: { account: Account }) {
+  const [items, setItems] = useState<Transaction[] | null>(null)
+  const [error, setError] = useState('')
+  function load(open: boolean) {
+    if (!open || items) return
+    api<{ transactions: Transaction[] }>(`/accounts/${account.id}/transactions`)
+      .then((r) => setItems(r.data.transactions)).catch((caught) => setError(errorText(caught)))
+  }
+  return <details onToggle={(e) => load((e.target as HTMLDetailsElement).open)}>
+    <summary className="b-muted">交易明細（華南模擬 API）</summary>
+    {error && <p role="alert" className="b-error-text">{error}</p>}
+    {!items ? !error && <p role="status" className="b-muted">載入中…</p>
+      : <ul className="b-tx">{items.map((t, i) => <li key={`${t.date}-${i}`}>
+          <span>{t.date} {t.description}</span><span>{money(t.amount, t.currency)}</span></li>)}</ul>}
+  </details>
 }
 
 function AccountRow({ account, cards, onDelete, onEdit, busy }: {
@@ -89,6 +110,7 @@ function AccountRow({ account, cards, onDelete, onEdit, busy }: {
       {details.length > 0 && <span>{details.join(' · ')}</span>}
       {inactive && <span className="b-tag b-tag-warn">授權{account.status === 'revoked' ? '已撤銷' : '已過期'}，不計入資金</span>}
       {account.source === 'manual' && ageDays > STALE_DAYS && <span className="b-tag b-tag-warn">餘額超過 {STALE_DAYS} 天未更新，請確認</span>}
+      {account.source === 'mock' && account.bank_code === 'HNCB' && <Transactions account={account} />}
     </div>
     <div className="b-row-side">
       <strong>{money(account.type === 'credit_card' ? account.available_amount : account.balance, account.currency)}</strong>
@@ -106,6 +128,7 @@ function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChange
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [profile, setProfile] = useState<HuananProfile | null>(null)
 
   async function run(action: () => Promise<{ data: { plan_update?: PlanUpdate } }>) {
     setBusy(true); setError('')
@@ -137,13 +160,21 @@ function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChange
       我同意 EduPay 讀取此模擬銀行的帳戶與餘額（唯讀）</label>
     {error && <p role="alert" className="b-error-text">{error}</p>}
     <button type="button" disabled={!consent || busy} onClick={() => run(async () => {
-      const result = await api<{ plan_update?: PlanUpdate }>('/connections/mock',
+      const result = await api<{ plan_update?: PlanUpdate; profile?: HuananProfile | null }>('/connections/mock',
         { method: 'POST', body: JSON.stringify({ bank_code: bank, consent: true }) })
       setConsent(false)
+      setProfile(result.data.profile ?? null)
       return result
     })}>{busy ? '處理中…' : '連結（或重新授權）'}</button>
+    {profile && <div className="b-profile" role="status">
+      <strong>已從{profile.provider}取得：</strong>
+      <ul>{profile.items.map((item) => <li key={item}>{item}</li>)}</ul>
+      <p className="b-muted">{profile.note}</p>
+    </div>}
   </div>
 }
+
+type HuananProfile = { provider: string; scopes: string[]; items: string[]; note: string; is_mock: boolean }
 
 // ---------------------------------------------------------------- 資金分配與缺口
 

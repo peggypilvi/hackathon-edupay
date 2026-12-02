@@ -64,6 +64,9 @@ class FinancialAccount(Base):
     auto_renew: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     reserved_amount: Mapped[Decimal | None] = mapped_column(Numeric(20, 6), nullable=True)  # 保留不動用
     note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # 0008：信用卡是否已開啟國外／網路交易（None＝未填）；外幣帳戶的平均買入成本（台幣／每單位外幣）
+    foreign_txn_enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    avg_cost_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 6), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

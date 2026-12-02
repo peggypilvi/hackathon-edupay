@@ -30,8 +30,26 @@ POST_JSON = """[{"header":{"OutputType":"Screen"},"body":{"host_rs":{"DATE":"202
 "ISSUE_RATE_FR":"36.0100","PAY_RATE_FR":"35.6100","ISSUE_RATE_HK":"4.2360","PAY_RATE_HK":"4.1760",
 "ISSUE_RATE_CN":"4.9720","PAY_RATE_CN":"4.9220","ISSUE_RATE_CASH_JP":"0.2091","PAY_RATE_CASH_JP":"0.1954"}}},
 {"header":{"OutputType":"EndBracket"},"body":{"result":"success"}}]"""
+# 華南、永豐、星展：官網匯率頁自己呼叫的公開資料（欄位同實際回應，數字為測試值）
+HNCB_JSON = """[{"DATE":"2026-12-02","CUR_ID":"34","BUY_AMT_BOARD":"32.86","SELL_AMT_BOARD":"32.99","TIME":"15:33:01",
+"DESC_CHI":"美金30天","DESC_ENG":"USD 30 DAYS","TYPE":"forward"},
+{"DATE":"2026-12-02","CUR_ID":"01","BUY_AMT_BOARD":"32.965000","SELL_AMT_BOARD":"33.065000","TIME":"15:34:30",
+"DESC_CHI":"美金","DESC_ENG":"USD","TYPE":""},
+{"DATE":"2026-12-02","CUR_ID":"31","BUY_AMT_BOARD":"32.715000","SELL_AMT_BOARD":"33.315000","TIME":"15:34:30",
+"DESC_CHI":"美金現鈔","DESC_ENG":"USD (CASH)","TYPE":""},
+{"DATE":"2026-12-02","CUR_ID":"57","BUY_AMT_BOARD":"0.0231","SELL_AMT_BOARD":"0.0271","TIME":"15:34:30",
+"DESC_CHI":"韓元現鈔","DESC_ENG":"KRW (CASH)","TYPE":""}]"""
+SINOPAC_JSONP = """genREMITResult([{"TitleInfo":"<font>報價時間：2026-12-02 15:30:37<br></font>",
+"HeadInfo":[],"SubInfo":[{"DataValue1":"美元(USD)","DataValue2":"32.9580","DataValue3":"33.0740","DataValue4":"USD"},
+{"DataValue1":"日圓(JPY)","DataValue2":"0.2035","DataValue3":"0.2072","DataValue4":"JPY"}]}])"""
+DBS_JSON = """{"total":"2","results":{"assets":[{"recData":[
+{"currency":"USD","ttSell":"33.076","ttBuy":"32.958","cashSell":"33.271","cashBuy":"32.753"},
+{"currency":"CNH","ttSell":"4.98","ttBuy":"4.93","cashSell":null,"cashBuy":null}]}]}}"""
 PAGES = {"https://www.yuantabank.com.tw/bank/exchangeRate/hostccy.do": YUANTA_PAGE,
-         "https://www.esunbank.com/zh-tw/personal/deposit/rate/forex/foreign-exchange-rates": ESUN_PAGE}
+         "https://www.esunbank.com/zh-tw/personal/deposit/rate/forex/foreign-exchange-rates": ESUN_PAGE,
+         "https://www.hncb.com.tw/hncb/rest/exRate/all": HNCB_JSON,
+         "https://mma.sinopac.com/ws/share/rate/ws_exchange.ashx?exchangeType=REMIT&Cross=genREMITResult": SINOPAC_JSONP,
+         "https://www.dbs.com.tw/tw-rates-api/v1/api/twrates/latestForexRates": DBS_JSON}
 POST_URL = "https://freeipost.post.gov.tw/pstacce/EsoafDispatcher"
 SENT: list = []
 
@@ -76,11 +94,24 @@ def test_parse_post_office_query():
     assert bank_rates.parse_post("[]") == ([], None)
 
 
+def test_parse_hncb_sinopac_dbs():
+    rows, board = bank_rates.parse_hncb(HNCB_JSON)
+    assert board == "2026-12-02 15:34:30"  # 用即期那一列的時間，不用遠期
+    assert [(r["currency"], str(r["spot_sell"]), str(r["cash_sell"])) for r in rows] == \
+        [("USD", "33.065000", "33.315000")]  # 遠期、只有現鈔的韓元都不收
+    rows, board = bank_rates.parse_sinopac(SINOPAC_JSONP)
+    assert board == "2026-12-02 15:30:37"
+    assert {r["currency"]: str(r["spot_buy"]) for r in rows} == {"USD": "32.9580", "JPY": "0.2035"}
+    rows, board = bank_rates.parse_dbs(DBS_JSON)
+    assert board is None and [(r["currency"], str(r["spot_sell"])) for r in rows] == [("USD", "33.076")]
+
+
 def test_refresh_ttl_and_failure_keeps_last(session, monkeypatch):
     monkeypatch.setenv("BANK_RATES_MODE", "live")
     now = datetime(2026, 12, 2, 1, 0, tzinfo=timezone.utc)
     result = bank_rates.refresh(session, fetch=fake_fetch, now=now)
-    assert result["banks"] == {"yuanta": "ok:2", "esun": "ok:2", "post": "ok:4"}
+    assert result["banks"] == {"hncb": "ok:1", "yuanta": "ok:2", "esun": "ok:2", "sinopac": "ok:2",
+                               "dbs": "ok:1", "post": "ok:4"}
     assert SENT
     # TTL 內不重抓
     assert bank_rates.refresh(session, fetch=fake_fetch, now=now + timedelta(minutes=5))["status"] == "fresh"
@@ -111,14 +142,17 @@ def test_each_bank_wire_fees_used_in_comparison(session, monkeypatch):
                   "allowed_methods": ["wire"]}
     result = compare_options(obligation, [], rates, wire_fees=fees, today="2026-12-02")
     by = {o.provider: o for o in result.eligible_options}
-    assert set(by) == {"元大", "玉山"}  # 郵局有牌告但沒有電匯收費資料，不列入比較
+    assert set(by) == {"元大", "玉山", "華南", "永豐", "星展"}  # 郵局有牌告但沒有電匯收費資料，不列入比較
     # 元大：0.05%（330,110 × 0.0005 = 165 → 最低 200）＋郵電 400；玉山網銀：固定 100＋郵電 300
     assert by["元大"].fee_breakdown["wire_fee_twd"] == Decimal("200")
     assert by["元大"].fee_breakdown["cable_fee_twd"] == Decimal("400")
     assert by["玉山"].fee_breakdown["wire_fee_twd"] == Decimal("100")
     assert by["玉山"].fee_breakdown["cable_fee_twd"] == Decimal("300")
     assert not by["元大"].is_mock and by["元大"].as_of == "2026-12-01 23:55:04"
-    assert len({o.id for o in result.eligible_options}) == 2  # 中文名稱的方案 id 不會撞號
+    assert by["華南"].fee_breakdown["wire_fee_twd"] == Decimal("165")  # 330,650 × 0.05%
+    assert by["永豐"].fee_breakdown["cable_fee_twd"] == Decimal("400")
+    assert by["星展"].fee_breakdown["wire_fee_twd"] == Decimal("600")
+    assert len({o.id for o in result.eligible_options}) == 5  # 中文名稱的方案 id 不會撞號
 
 
 def test_bank_of_taiwan_fee_from_open_data():
@@ -187,3 +221,69 @@ def test_twd_time_deposit_matures_into_cashflow():
     march = next(m for m in flow.months if m.month == "2027-03")
     assert march.inflow_twd_confirmed == Decimal("200000")
     assert march.inflows[0]["source"] == "deposit_maturity"
+
+
+# ---- 付款比較：既有外幣、信用卡、外幣定存 -------------------------------------------
+
+from app.modules.funding.allocation import allocate_funds as _allocate  # noqa: E402
+from app.modules.funding.service import market_context  # noqa: E402
+
+BOARD = [{"bank_id": "a", "currency": "USD", "spot_buy": "32.90", "spot_sell": "33.00"},
+         {"bank_id": "b", "currency": "USD", "spot_buy": "32.80", "spot_sell": "33.20"}]
+WIRES = [{"currency": "USD", "bid": "32.90", "ask": "33.00", "provider": "甲", "source": "bank_board", "is_mock": False},
+         {"currency": "USD", "bid": "32.80", "ask": "33.20", "provider": "乙", "source": "bank_board", "is_mock": False}]
+
+
+def test_existing_fx_value_basis_and_card_rate():
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "10000", "due_date": "2027-07-15"}
+    usd = _acct("u", "USD", "3000", type="fx_deposit")
+    ctx = market_context([tuition], [usd], {"t": Decimal("10000")}, "USD", WIRES, BOARD)
+    assert ctx["existing_fx"]["basis"] == "replacement" and ctx["existing_fx"]["rate"] == "33"
+    rich = _acct("u", "USD", "20000", type="fx_deposit")
+    ctx2 = market_context([tuition], [rich], {"t": Decimal("10000")}, "USD", WIRES, BOARD)
+    assert ctx2["existing_fx"]["basis"] == "sell_back" and ctx2["existing_fx"]["rate"] == "32.9"
+    assert ctx["card_rate"]["mid"] == "32.975"  # (32.95 + 33.00) / 2
+
+
+def test_existing_fx_valued_same_for_every_bank_and_shows_gain():
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "10000", "due_date": "2027-07-15",
+               "allowed_methods": ["wire"]}
+    usd = _acct("u", "USD", "3000", type="fx_deposit", avg_cost_rate="31.5", nickname="美元活存")
+    ctx = market_context([tuition], [usd], {"t": Decimal("10000")}, "USD", WIRES, BOARD)
+    result = compare_options(tuition, [usd], WIRES, today="2026-12-02", existing_fx=ctx["existing_fx"])
+    by = {o.provider: o for o in result.eligible_options}
+    assert by["甲"].fee_breakdown["existing_fx_value_twd"] == by["乙"].fee_breakdown["existing_fx_value_twd"] \
+        == Decimal("99000")  # 3,000 × 33.00，不因電匯銀行不同而改變
+    assert by["乙"].fee_breakdown["converted_twd"] == Decimal("232400")  # 7,000 × 33.20
+    fx = result.existing_fx
+    assert fx["avg_cost_rate"] == "31.5" and fx["gain_vs_cost_twd"] == "4500"  # (33 − 31.5) × 3,000
+
+
+def test_card_foreign_txn_and_online_reward_rules():
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "1000", "due_date": "2027-07-15",
+               "allowed_methods": ["card"]}
+    off = _acct("c1", "TWD", "0", type="credit_card", available_amount="100000", foreign_txn_enabled=False)
+    result = compare_options(tuition, [off], WIRES, today="2026-12-02")
+    card = next(o for o in result.ineligible_options if o.method == "card")
+    assert card.reason == "信用卡未開啟國外交易"
+    line = _acct("c2", "TWD", "0", type="credit_card", available_amount="100000", card_fee_rate="0.015",
+                 card_reward_rate="0.028", card_product_id="ctbc-linepay", foreign_txn_enabled=True)
+    products = {c["id"]: c for c in bank_rates.cards()}
+    result = compare_options(tuition, [line], WIRES, today="2026-12-02", card_products=products,
+                             card_rate={"mid": "32.975", "source": "牌告中價", "is_mock": False})
+    card = result.eligible_options[0]
+    assert card.fee_breakdown["card_reward_twd"] == Decimal("0")  # 實體限定回饋，線上繳費不計
+    assert card.fee_breakdown["fx_value_twd"] == Decimal("32975") and not card.is_mock
+    assert any("只限實體" in n for n in card.notes) and any("清算" in n for n in card.notes)
+
+
+def test_locked_fx_deposit_early_break_estimate():
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "8000", "due_date": "2027-02-15"}
+    fd = _acct("fd", "USD", "5000", type="savings", start_date="2026-06-02", maturity_date="2027-06-02",
+               interest_rate="0.04", nickname="美元一年定存")
+    result = compare_options(tuition, [fd], WIRES, today="2026-12-02",
+                             existing_fx={"rate": "33", "basis": "replacement"})
+    locked = result.locked_fx[0]
+    # 存了 183 天：應計利息 5,000×4%×183/365≈100.27；中途解約打八折 → 少拿約 20.05 美元
+    assert locked["elapsed_days"] == 183 and locked["penalty_fx"] == "20.05"
+    assert locked["penalty_twd"] == "662" and locked["maturity_date"] == "2027-06-02"

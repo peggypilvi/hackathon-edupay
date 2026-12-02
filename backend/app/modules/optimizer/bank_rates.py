@@ -147,10 +147,71 @@ def parse_post(page: str) -> tuple[list[dict], str | None]:
     return rows, board_time
 
 
+def parse_hncb(page: str) -> tuple[list[dict], str | None]:
+    """華南：官網匯率頁自己呼叫的 `/hncb/rest/exRate/all`（JSON）。
+
+    DESC_ENG 為三碼幣別的是即期，`XXX (CASH)` 是現鈔，TYPE=forward 是遠期（不收）。
+    """
+    spot: dict[str, dict] = {}
+    cash: dict[str, dict] = {}
+    board_time = None
+    for item in json.loads(page):
+        if item.get("TYPE") == "forward":
+            continue
+        name = str(item.get("DESC_ENG", "")).strip()
+        if m := re.fullmatch(r"([A-Z]{3})", name):
+            spot[m.group(1)] = item
+            if not board_time and item.get("DATE") and item.get("TIME"):
+                board_time = f"{item['DATE']} {item['TIME']}"
+        elif m := re.fullmatch(r"([A-Z]{3}) \(CASH\)", name):
+            cash[m.group(1)] = item
+    rows = []
+    for currency in CURRENCIES:
+        if currency not in spot:
+            continue
+        c = cash.get(currency, {})
+        rows.append({"currency": currency,
+                     "spot_buy": _num(spot[currency].get("BUY_AMT_BOARD", "")),
+                     "spot_sell": _num(spot[currency].get("SELL_AMT_BOARD", "")),
+                     "cash_buy": _num(c.get("BUY_AMT_BOARD", "")), "cash_sell": _num(c.get("SELL_AMT_BOARD", ""))})
+    return rows, board_time
+
+
+def parse_sinopac(page: str) -> tuple[list[dict], str | None]:
+    """永豐：官網匯率頁使用的即期匯率查詢（JSONP，exchangeType=REMIT）。"""
+    data = json.loads(page[page.index("(") + 1:page.rindex(")")])
+    data = data[0] if isinstance(data, list) else data
+    rows = []
+    for item in data.get("SubInfo", []):
+        currency = str(item.get("DataValue4", "")).strip()
+        if currency in CURRENCIES and not any(r["currency"] == currency for r in rows):
+            rows.append({"currency": currency, "spot_buy": _num(item.get("DataValue2", "")),
+                         "spot_sell": _num(item.get("DataValue3", "")), "cash_buy": None, "cash_sell": None})
+    m = re.search(r"報價時間[:：]\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", data.get("TitleInfo", ""))
+    return rows, m.group(1) if m else None
+
+
+def parse_dbs(page: str) -> tuple[list[dict], str | None]:
+    """星展：官網匯率頁使用的 `latestForexRates`（JSON）。回應沒有掛牌時間，以抓取時間為準。"""
+    data = json.loads(page)
+    rows = []
+    for asset in data.get("results", {}).get("assets", []):
+        for item in asset.get("recData", []):
+            currency = str(item.get("currency", "")).strip()
+            if currency in CURRENCIES and not any(r["currency"] == currency for r in rows):
+                rows.append({"currency": currency, "spot_buy": _num(item.get("ttBuy") or ""),
+                             "spot_sell": _num(item.get("ttSell") or ""),
+                             "cash_buy": _num(item.get("cashBuy") or ""), "cash_sell": _num(item.get("cashSell") or "")})
+    return rows, None
+
+
 PARSERS: dict[str, Callable[[str], tuple[list[dict], str | None]]] = {
     "yuanta": parse_yuanta,
     "esun": parse_esun,
     "post": parse_post,
+    "hncb": parse_hncb,
+    "sinopac": parse_sinopac,
+    "dbs": parse_dbs,
 }
 
 
@@ -253,6 +314,11 @@ def current_rates(session: Session, *, auto_refresh: bool = True) -> list[dict]:
     return out
 
 
+def _taipei(iso: str) -> str:
+    """沒有掛牌時間的來源（星展）以抓取時間顯示，轉成台北時間。"""
+    return datetime.fromisoformat(iso).astimezone(TAIPEI).strftime("%Y-%m-%d %H:%M:%S") + "（抓取時間）"
+
+
 def rates_for_comparison(session: Session, currency: str) -> list[dict]:
     """轉成 compare_options 的 rate 格式：每家銀行一筆，provider 為銀行簡稱。
 
@@ -265,7 +331,7 @@ def rates_for_comparison(session: Session, currency: str) -> list[dict]:
             continue
         out.append({"currency": currency, "bid": row["spot_buy"], "ask": row["spot_sell"],
                     "provider": info.get("short_name", row["bank_id"]), "bank_id": row["bank_id"],
-                    "source": "bank_board", "as_of": row["board_time"] or row["fetched_at"],
+                    "source": "bank_board", "as_of": row["board_time"] or _taipei(row["fetched_at"]),
                     "fetched_at": row["fetched_at"], "is_mock": False})
     return out
 
@@ -370,6 +436,7 @@ def catalog(session: Session) -> dict:
     last = latest_fetch(session)
     return {"checked_at": data["checked_at"], "disclaimer": data["disclaimer"],
             "verification_levels": data["verification_levels"], "banks": bank_items, "cards": card_items,
+            "card_note": data.get("card_note"),
             "rates_fetched_at": last.isoformat() if last else None,
             "rates_mode": mode(), "rates_ttl_seconds": ttl_seconds()}
 

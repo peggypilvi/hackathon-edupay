@@ -49,6 +49,13 @@ def remove_account(account_id: UUID, user_id: UUID = Depends(require_user_id),
                     revision=_rev(session, user_id))
 
 
+@router.get("/accounts/{account_id}/transactions")
+def get_account_transactions(account_id: UUID, user_id: UUID = Depends(require_user_id),
+                             session: Session = Depends(database_session)) -> Envelope[dict]:
+    return Envelope(data=service.account_transactions(session, user_id, account_id),
+                    revision=_rev(session, user_id))
+
+
 @router.get("/connections")
 def get_connections(user_id: UUID = Depends(require_user_id),
                     session: Session = Depends(database_session)) -> Envelope[list[dict]]:

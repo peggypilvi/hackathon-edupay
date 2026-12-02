@@ -18,6 +18,7 @@ from app.modules.funding.allocation import summarize_funding
 from app.modules.funding.models import (
     BankConnection, FinancialAccount, FundingRevision, PaymentSelection,
 )
+from app.modules.funding import huanan_mock
 from app.modules.funding.money import fmt
 from app.modules.funding.schemas import AccountCreate, AccountUpdate
 
@@ -29,18 +30,7 @@ MOCK_SCOPE = ["accounts:read", "balances:read"]
 # 模擬銀行目錄：連結後產生的合成帳戶（external_id 固定，重複連結不會重複建立）
 # HNCB：假設華南銀行導入 EduPay、提供帳戶 API 時會回傳的資料（模擬；欄位比手動輸入完整）
 MOCK_BANKS: dict[str, list[dict]] = {
-    "HNCB": [
-        {"external_id": "HN-TWD-01", "type": "deposit", "currency": "TWD", "balance": "280000",
-         "nickname": "華南 活期儲蓄"},
-        {"external_id": "HN-USD-01", "type": "fx_deposit", "currency": "USD", "balance": "2500",
-         "nickname": "華南 外幣活存（美元）"},
-        {"external_id": "HN-TD-01", "type": "savings", "currency": "TWD", "balance": "200000",
-         "nickname": "華南 一年期定存", "start_date": "2026-03-15", "maturity_date": "2027-03-15",
-         "interest_rate": "0.017", "auto_renew": False},
-        {"external_id": "HN-CARD-01", "type": "credit_card", "currency": "TWD", "balance": "0",
-         "available_amount": "200000", "nickname": "華南 信用卡（模擬）", "card_fee_rate": "0.015",
-         "card_reward_rate": "0.01", "statement_day": 5, "payment_due_day": 20},
-    ],
+    "HNCB": huanan_mock.ACCOUNTS,
     "MOCK_BANK_A": [
         {"external_id": "A-TWD-01", "type": "deposit", "currency": "TWD", "balance": "320000"},
         {"external_id": "A-USD-01", "type": "fx_deposit", "currency": "USD", "balance": "3000"},
@@ -139,6 +129,7 @@ def serialize_account(row: FinancialAccount, connection: BankConnection | None =
             "maturity_date": row.maturity_date.isoformat() if row.maturity_date else None,
             "interest_rate": _money(row.interest_rate), "auto_renew": row.auto_renew,
             "reserved_amount": _money(row.reserved_amount), "note": row.note,
+            "foreign_txn_enabled": row.foreign_txn_enabled, "avg_cost_rate": _money(row.avg_cost_rate),
             "status": status, "is_mock": row.source == "mock"}
 
 
@@ -181,7 +172,8 @@ def _own_account(session: Session, user_id: UUID, account_id: UUID) -> Financial
     return row
 
 
-CARD_FIELDS = ("card_product_id", "card_fee_rate", "card_reward_rate", "statement_day", "payment_due_day")
+CARD_FIELDS = ("card_product_id", "card_fee_rate", "card_reward_rate", "statement_day", "payment_due_day",
+               "foreign_txn_enabled")
 DEPOSIT_FIELDS = ("start_date", "maturity_date", "interest_rate", "auto_renew")
 
 
@@ -196,6 +188,8 @@ def _apply_reference(values: dict, account_type: str) -> dict:
     if account_type != "savings":
         for key in DEPOSIT_FIELDS:
             values[key] = None
+    if account_type in {"credit_card", "deposit"} or values.get("currency") == "TWD":
+        values["avg_cost_rate"] = None  # 只有外幣帳戶／外幣定存有平均成本
     if account_type == "credit_card" and values.get("card_product_id"):
         product = bank_rates.card(values["card_product_id"])
         if product is None:
@@ -229,9 +223,10 @@ def update_account(session: Session, user_id: UUID, account_id: UUID,
         # 換卡：沒一起指定的費率改用新卡片的參考值
         changes.setdefault("card_fee_rate", None)
         changes.setdefault("card_reward_rate", None)
-    merged = {key: getattr(row, key) for key in CARD_FIELDS + DEPOSIT_FIELDS + ("bank_id",)} | changes
+    keys = CARD_FIELDS + DEPOSIT_FIELDS + ("bank_id", "avg_cost_rate")
+    merged = {key: getattr(row, key) for key in keys} | changes | {"currency": row.currency}
     merged = _apply_reference(merged, row.type)
-    for key, value in (changes | {k: merged[k] for k in CARD_FIELDS + DEPOSIT_FIELDS + ("bank_id",)}).items():
+    for key, value in (changes | {k: merged[k] for k in keys}).items():
         setattr(row, key, value)
     if row.start_date and row.maturity_date and row.maturity_date < row.start_date:
         raise HTTPException(422, {"code": "INVALID_DATES", "message": "到期日不能早於起存日。"})
@@ -263,7 +258,8 @@ def connect_mock_bank(session: Session, user_id: UUID, bank_code: str, consent: 
         BankConnection.user_id == user_id, BankConnection.bank_code == bank_code))
     if connection is None:
         connection = BankConnection(id=uuid4(), user_id=user_id, bank_code=bank_code,
-                                    scope=MOCK_SCOPE, is_mock=True)
+                                    scope=huanan_mock.SCOPES if bank_code == huanan_mock.BANK_CODE else MOCK_SCOPE,
+                                    is_mock=True)
         session.add(connection)
     connection.status = "active"  # 重新授權
     connection.expires_at = now + timedelta(days=CONSENT_DAYS)
@@ -292,6 +288,9 @@ def connect_mock_bank(session: Session, user_id: UUID, bank_code: str, consent: 
         row.maturity_date = date.fromisoformat(spec["maturity_date"]) if "maturity_date" in spec else None
         row.interest_rate = Decimal(spec["interest_rate"]) if "interest_rate" in spec else None
         row.auto_renew = spec.get("auto_renew")
+        row.reserved_amount = Decimal(spec["reserved_amount"]) if "reserved_amount" in spec else None
+        row.avg_cost_rate = Decimal(spec["avg_cost_rate"]) if "avg_cost_rate" in spec else None
+        row.foreign_txn_enabled = spec.get("foreign_txn_enabled")
         row.as_of = now
     _bump(session, user_id)
     session.commit()
@@ -299,7 +298,17 @@ def connect_mock_bank(session: Session, user_id: UUID, bank_code: str, consent: 
         FinancialAccount.connection_id == connection.id).order_by(FinancialAccount.external_id)).all()
     return {"connection": serialize_connection(connection),
             "accounts": [serialize_account(a, connection) for a in accounts],
+            "profile": huanan_mock.profile() if bank_code == huanan_mock.BANK_CODE else None,
             "plan_update": notify_funding_changed(session, user_id)}
+
+
+def account_transactions(session: Session, user_id: UUID, account_id: UUID) -> dict:
+    """連結帳戶的交易明細（華南模擬 API）；手動帳戶沒有明細。"""
+    row = _own_account(session, user_id, account_id)
+    items = huanan_mock.transactions(row.external_id) if row.bank_code == huanan_mock.BANK_CODE else []
+    return {"account_id": str(row.id), "transactions": items, "is_mock": True,
+            "source": huanan_mock.PROVIDER if items else None,
+            "note": None if items else "手動帳戶或這家模擬銀行沒有交易明細。"}
 
 
 def revoke_connection(session: Session, user_id: UUID, connection_id: UUID) -> dict:
@@ -466,13 +475,25 @@ def options(session: Session, user_id: UUID, obligation_id: str, offers=None, *,
     if obligation is None:
         raise _not_found("Obligation")
 
-    rates, wire_fees = _comparison_rates(session, inputs["rates"], obligation["currency"])
+    from app.modules.optimizer import bank_rates
+    rates, wire_fees, boards = _comparison_rates(session, inputs["rates"], obligation["currency"])
+    market = market_context(inputs["obligations"], inputs["accounts"], result.net_amounts,
+                            obligation["currency"], [r for r in rates if r.get("source") == "bank_board"], boards)
+    products = {c["id"]: c for c in bank_rates.cards()}
+    hncb = next((r for r in rates if r.get("bank_id") == "hncb"), None)
+
+    def rebase(items):
+        """D 的華南優惠原本以示範匯率為基準；抓得到華南官網牌告時改以華南牌告為基準。"""
+        if not items or hncb is None:
+            return items
+        return [{**o, "base_provider": hncb["provider"]} for o in items]
 
     def compare(with_offers):
-        return compare_options(obligation, inputs["accounts"], rates, with_offers,
+        return compare_options(obligation, inputs["accounts"], rates, rebase(with_offers),
                                allocation=result, connections=inputs["connections"],
                                rules=inputs["rules"], wire_fees=wire_fees, today=_today(),
-                               revision=inputs["revision"]).to_dict()
+                               revision=inputs["revision"], existing_fx=market["existing_fx"],
+                               card_rate=market["card_rate"], card_products=products).to_dict()
 
     meta = {"revision": inputs["revision"], "funding_revision": funding_revision(session, user_id)}
     if not partner_offers or offers is not None:
@@ -497,16 +518,58 @@ def options(session: Session, user_id: UUID, obligation_id: str, offers=None, *,
     return _mark_stale(usable | meta | {"partner_offer": upsell})
 
 
-def _comparison_rates(session: Session, base_rates: list[dict], currency: str) -> tuple[list[dict], dict]:
-    """C 的報價（示範匯率，排第一，信用卡／第三方以它估值）＋各銀行官網牌告與收費。"""
+def _comparison_rates(session: Session, base_rates: list[dict], currency: str) -> tuple[list[dict], dict, list[dict]]:
+    """電匯用的報價與各行收費，以及所有抓得到的官網牌告（含沒有收費資料的郵局，用來估中價）。
+
+    有官網牌告時只用真實銀行報價比較電匯，不再列 C 的示範匯率（避免示範價比真實便宜而排第一）；
+    完全抓不到（離線、測試）才退回 C 的報價。
+    """
     from app.modules.optimizer import bank_rates
     real = bank_rates.rates_for_comparison(session, currency)
+    boards = [r for r in bank_rates.current_rates(session, auto_refresh=False) if r["currency"] == currency]
     wire_fees = {}
     for rate in real:
         schedule = bank_rates.wire_fee_schedule(rate["bank_id"])
         if schedule is not None:
             wire_fees[rate["provider"]] = schedule
-    return list(base_rates) + real, wire_fees
+    base = [r for r in base_rates if r.get("currency") == currency]
+    return (real if real else base), wire_fees, boards
+
+
+def market_context(obligations: list[dict], accounts: list[dict], net_amounts: dict, currency: str,
+                   wire_rates: list[dict], boards: list[dict]) -> dict:
+    """既有外幣估值、信用卡估算匯率（純函式，方便測試）。
+
+    - 既有外幣：之後還要付的這個幣別總額＞目前持有（活存＋已到期定存）→ 用「買回成本」（最低銀行賣出價）；
+      否則用「賣回台幣」（最高銀行買入價）。所有方案用同一個值。
+    - 信用卡：用各銀行牌告中價的平均估國際組織清算匯率。
+    """
+    from app.modules.funding.money import dec
+    asks = [dec(r["ask"]) for r in wire_rates if r.get("ask")] + \
+        [dec(r["spot_sell"]) for r in boards if r.get("spot_sell")]
+    bids = [dec(r["bid"]) for r in wire_rates if r.get("bid")] + \
+        [dec(r["spot_buy"]) for r in boards if r.get("spot_buy")]
+    need = sum((dec(net_amounts.get(o["id"], o.get("gross_amount", 0))) for o in obligations
+                if o.get("currency") == currency), Decimal("0"))
+    holding = sum((dec(a.get("available_amount") or a.get("balance")) - dec(a.get("reserved_amount") or 0)
+                   for a in accounts if a.get("currency") == currency and a.get("type") == "fx_deposit"
+                   and a.get("status") in (None, "active")), Decimal("0"))
+    existing = None
+    if asks and bids:
+        if need > holding:
+            existing = {"rate": fmt(min(asks)), "basis": "replacement",
+                        "source": "之後還要再買這個幣別，所以用「重新買回」的成本估：各銀行最低賣出價"}
+        else:
+            existing = {"rate": fmt(max(bids)), "basis": "sell_back",
+                        "source": "外幣用不完，所以用「賣回台幣」能拿到的錢估：各銀行最高買入價"}
+    card_rate = None
+    mids = [(dec(r["spot_buy"]) + dec(r["spot_sell"])) / 2 for r in boards if r.get("spot_buy") and r.get("spot_sell")]
+    if mids:
+        mid = (sum(mids) / len(mids)).quantize(Decimal("0.0001"))
+        card_rate = {"mid": fmt(mid), "source": f"{len(mids)} 家銀行牌告中價平均（估國際組織清算匯率）",
+                     "as_of": max((r.get("board_time") or r.get("fetched_at") or "") for r in boards) or None,
+                     "is_mock": False}
+    return {"existing_fx": existing, "card_rate": card_rate}
 
 
 def _mark_stale(data: dict) -> dict:

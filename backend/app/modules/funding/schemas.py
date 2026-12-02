@@ -18,7 +18,7 @@ def _decimal_text(value):
 
 
 _MONEY_FIELDS = ("balance", "available_amount", "card_fee_rate", "card_reward_rate",
-                 "interest_rate", "reserved_amount")
+                 "interest_rate", "reserved_amount", "avg_cost_rate")
 
 
 class _AccountDetails(BaseModel):
@@ -39,6 +39,8 @@ class _AccountDetails(BaseModel):
     auto_renew: StrictBool | None = None
     reserved_amount: Decimal | None = Field(default=None, ge=0)
     note: str | None = Field(default=None, max_length=200)
+    foreign_txn_enabled: StrictBool | None = None  # 信用卡：是否已開啟國外／網路交易
+    avg_cost_rate: Decimal | None = Field(default=None, gt=0)  # 外幣：平均買入匯率（台幣／每單位）
 
     _no_float = field_validator(*_MONEY_FIELDS, mode="before", check_fields=False)(_decimal_text)
 
