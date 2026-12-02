@@ -129,8 +129,8 @@ function Landing() {
     <section className="hero"><div className="hero-inner">
       <h1 className="hero-title"><span className="hero-wordmark">PayPilot AI</span>
         <img className="hero-icon" src={paypilotIcon} alt="" width={160} height={160} /></h1>
-      <p>要付多少、何時付、怎麼付、用哪個帳戶付，一個工作區整理繳費文件、比較付款方式並規劃換匯。不需華南帳戶即可使用示範。</p>
-      <Link className="button" to="/dashboard">開始規劃海外繳費</Link>
+      <p>要付多少、何時付、怎麼付、用哪個帳戶付，一個工作區整理繳費文件、比較付款方式並規劃換匯。</p>
+      <Link className="button" to="/dashboard">立即開始規劃</Link>
     </div></section>
     <section className="features" aria-label="主要功能">
       {views.map((view) => <Link className="feature" key={view.path} to={`/${view.path}`}>
