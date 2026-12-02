@@ -3,13 +3,14 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, delete
 from sqlalchemy.orm import Session
 
 from app.core.database import Base
 from app.modules.documents import models as documents
 from app.modules.funding.schemas import AccountCreate
-from app.modules.funding.service import create_account, options, select_option
+from app.modules.funding.service import _bump, create_account, options, select_option
+from app.modules.fx.models import FxPlan
 from app.modules.fx.service import compute_plans, save_plans
 from app.modules.huanan import quotes
 from app.modules.huanan.draft_inputs import load_draft_inputs
@@ -53,6 +54,9 @@ def workspace(monkeypatch):
             create_account(db, user.id, AccountCreate(
                 bank_code="MOCK", currency="TWD", balance="100000",
             ))
+            # B 新增帳戶會觸發 C 重規劃並存計畫；這裡要從「尚無換匯計畫」開始
+            db.execute(delete(FxPlan).where(FxPlan.user_id == user.id))
+            db.commit()
             result = options(db, user.id, str(obligation.id), partner_offers=True)
             option = next(item for item in result["eligible_options"] if item["offer_applied"])
             select_option(db, user.id, str(obligation.id), option["id"], result["revision"])
@@ -97,6 +101,15 @@ def test_blocks_guest_other_user_wrong_or_stale_option_and_missing_plan(workspac
         with pytest.raises(DraftRejected, match=f"^{code}$"):
             load_draft_inputs(db, actor, obligation.id, option_id, now=clock)
 
+    # B 新增帳戶後會重新驗證已選方案（refresh_selections）；同一方案仍可用就沿用，不會變成過期
     create_account(db, user.id, AccountCreate(bank_code="MOCK", currency="TWD", balance="100"))
+    db.execute(delete(FxPlan).where(FxPlan.user_id == user.id))
+    db.commit()
+    with pytest.raises(DraftRejected, match="^FX_PLAN_REQUIRED$"):
+        load_draft_inputs(db, user, obligation.id, option["id"], now=now)
+
+    # 資金版本變了但選擇快照還沒更新（例如另一個請求剛改了資金）→ 視為過期
+    _bump(db, user.id)
+    db.commit()
     with pytest.raises(DraftRejected, match="^STALE_SELECTION$"):
         load_draft_inputs(db, user, obligation.id, option["id"], now=now)

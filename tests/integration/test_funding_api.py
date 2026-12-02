@@ -158,11 +158,109 @@ def test_allocate_uses_server_obligations(planned):
                        json={"obligations": []}).status_code == 422  # 不收 client 款項
 
 
-def test_cashflow_endpoint(planned):
+def _session_for(planned_fixture):
+    gen = app.dependency_overrides[database_session]()
+    return gen, next(gen)
+
+
+def test_cashflow_uses_saved_fx_plan_steps(planned):
+    """帳戶變更觸發 C 重規劃並存計畫；現金流改在換匯步驟日期付出台幣，總額仍是缺口 USD 11,330。"""
     client, obligation_id, _, _ = planned
     data = client.get("/api/v1/cashflow?months=24").json()["data"]
+    assert data["fx_plan"]["used"] is True and data["fx_plan"]["stale"] is False
+    steps = [o for m in data["months"] for o in m["outflows"] if o.get("source") == "fx_step"]
+    assert steps and sum(Decimal(o["amount"]) for o in steps) == Decimal("11330")
+    assert not [o for m in data["months"] for o in m["outflows"] if o.get("obligation_id") == obligation_id]
+    assert any("換匯計畫" in a for a in data["assumptions"])
+    assert data["rates"][0]["currency"] == "USD" and data["rates"][0]["is_mock"] is True
+    # 匯率區間來自 C 的歷史波動（上下限不同），不是單一報價
+    assert any(Decimal(o["twd_low"]) < Decimal(o["twd_high"]) for o in steps)
+
+
+def test_cashflow_without_fx_plan_pays_in_send_month(planned):
+    from app.modules.fx.models import FxPlan
+    client, obligation_id, _, _ = planned
+    gen, session = _session_for(planned)
+    session.query(FxPlan).delete()
+    session.commit()
+    gen.close()
+    data = client.get("/api/v1/cashflow?months=24").json()["data"]
+    assert data["fx_plan"]["used"] is False
     out = [o for m in data["months"] for o in m["outflows"] if o.get("obligation_id") == obligation_id]
     assert out and out[0]["amount"] == "11330" and out[0]["date"] == "2027-07-08"
+
+
+def test_stale_fx_plan_is_not_used(planned):
+    from app.modules.payments.service import current_user_revision
+    from app.modules.fx.models import FxPlan
+    client, obligation_id, users, _ = planned
+    gen, session = _session_for(planned)
+    for row in session.query(FxPlan).all():  # 模擬款項更新後、尚未重規劃的計畫
+        row.revision = current_user_revision(session, users[0]) - 1
+    session.commit()
+    gen.close()
+    data = client.get("/api/v1/cashflow?months=24").json()["data"]
+    assert data["fx_plan"]["stale"] is True and data["fx_plan"]["used"] is False
+    assert any("過期" in a for a in data["assumptions"])
+    assert [o for m in data["months"] for o in m["outflows"] if o.get("obligation_id") == obligation_id]
+
+
+def test_account_changes_send_funding_changed_to_c(planned):
+    from app.modules.agent.models import AgentRun
+    client, _, users, _ = planned
+    created = client.post("/api/v1/accounts", json={"bank_code": "N", "currency": "USD", "balance": "1000"})
+    update = created.json()["data"]["plan_update"]
+    assert created.status_code == 201 and update["status"] == "updated"
+    patched = client.patch(f"/api/v1/accounts/{created.json()['data']['id']}", json={"balance": "2000"})
+    assert patched.json()["data"]["plan_update"]["status"] == "updated"
+    removed = client.delete(f"/api/v1/accounts/{created.json()['data']['id']}").json()["data"]
+    assert removed["removed"] and removed["plan_update"]["status"] == "updated"
+    conn = client.post("/api/v1/connections/mock", json={"bank_code": "MOCK_BANK_A", "consent": True}).json()
+    assert conn["data"]["plan_update"]["status"] == "updated"
+    revoked = client.delete(f"/api/v1/connections/{conn['data']['connection']['id']}").json()["data"]
+    assert revoked["plan_update"]["status"] == "updated"
+    gen, session = _session_for(planned)
+    runs = session.query(AgentRun).filter(AgentRun.user_id == users[0],
+                                          AgentRun.event_type == "funding_changed").all()
+    gen.close()
+    assert len(runs) == 7 and {r.status for r in runs} == {"completed"}  # 含 fixture 的 2 筆帳戶
+
+
+def test_no_open_obligations_skips_replan(api):
+    client, _, _ = api
+    created = client.post("/api/v1/accounts", json={"bank_code": "X", "currency": "TWD", "balance": "1"})
+    update = created.json()["data"]["plan_update"]
+    assert update["status"] == "skipped" and update["reason"] == "NO_OPEN_OBLIGATIONS"
+
+
+def test_replan_failure_keeps_account_change(planned, monkeypatch):
+    from app.modules.agent import orchestrator
+    client, _, _, _ = planned
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("simulated")
+
+    monkeypatch.setattr(orchestrator.fx_service, "compute_plans", boom)
+    created = client.post("/api/v1/accounts", json={"bank_code": "F", "currency": "TWD", "balance": "10"})
+    assert created.status_code == 201
+    update = created.json()["data"]["plan_update"]
+    assert update["status"] == "failed" and update["error_code"] == "AGENT_RUN_FAILED"
+    ids = {a["id"] for a in client.get("/api/v1/accounts").json()["data"]}
+    assert created.json()["data"]["id"] in ids
+
+
+def test_b_uses_c_demo_fx_event(planned):
+    from app.modules.fx import service as fx_service
+    client, obligation_id, users, _ = planned
+    before = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    gen, session = _session_for(planned)
+    fx_service.create_demo_fx_event(session, users[0], "USD", Decimal("31.7"))
+    session.commit()
+    gen.close()
+    after = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    cost = lambda d: next(o["cost_twd"] for o in d["eligible_options"] if o["method"] == "wire")  # noqa: E731
+    assert Decimal(cost(after)) < Decimal(cost(before))
+    assert client.get("/api/v1/cashflow").json()["data"]["rates"][0]["ask"] == "31.7"
 
 
 def test_options_endpoint_and_isolation(planned):
@@ -365,3 +463,147 @@ def test_selection_marked_stale_when_option_disappears(planned, monkeypatch):
     _clock(monkeypatch, 2027, 2, 1)  # 優惠過期
     data, _ = _options(client, obligation_id)
     assert data["selection"]["stale"] is True
+
+
+def test_selection_survives_unrelated_funding_change(planned):
+    """新增帳戶不改到帳日：已選方案自動更新 funding_revision，A 的最晚匯出日繼續用選定方式。"""
+    client, obligation_id, users, _ = planned
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    card = next((o for o in data["eligible_options"] if o["method"] == "card"), None)
+    wire = next(o for o in data["eligible_options"] if o["method"] == "wire")
+    chosen = card or wire
+    client.put(f"/api/v1/obligations/{obligation_id}/selected-option",
+               json={"option_id": chosen["id"], "expected_revision": data["revision"]})
+    expected = chosen["latest_send_date"]
+    added = client.post("/api/v1/accounts", json={"bank_code": "Z", "currency": "TWD", "balance": "1000"})
+    assert added.json()["data"]["plan_update"]["selections"] == {"kept": 1, "expired": 0}
+    after = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert after["selection"]["stale"] is False
+    assert after["selection"]["funding_revision"] == after["funding_revision"]
+    from app.modules.payments.service import get_obligations
+    gen, session = _session_for(planned)
+    from uuid import UUID
+
+    from app.modules.documents.models import PaymentObligation
+    from app.modules.payments.service import _selected_arrival_business_days
+    [obligation] = [o for o in get_obligations(users[0], session) if o["id"] == obligation_id]
+    # A 確實採用選定方案（不是退回預設 5 天）
+    row = session.get(PaymentObligation, UUID(obligation_id))
+    assert _selected_arrival_business_days(session, row) == chosen["arrival_business_days"]
+    gen.close()
+    assert obligation["latest_send_date"] == expected
+
+
+# --- 帳戶細節、參考資料、華南模擬 API ---------------------------------------------
+
+def test_card_from_reference_fills_terms_and_edit(api):
+    client, _, _ = api
+    cards = client.get("/api/v1/reference/cards").json()["data"]
+    cube = next(c for c in cards if c["id"] == "cathay-cube")
+    created = client.post("/api/v1/accounts", json={
+        "bank_code": "國泰世華", "type": "credit_card", "currency": "TWD", "balance": "0",
+        "available_amount": "100000", "card_product_id": "cathay-cube", "nickname": "我的 CUBE",
+        "statement_day": 5, "payment_due_day": 20,
+        "maturity_date": "2027-01-01"})  # 非定存的欄位會被清掉
+    assert created.status_code == 201, created.text
+    account = created.json()["data"]
+    assert account["card_fee_rate"] == cube["overseas_fee_rate"] and account["card_reward_rate"] == "0.012"
+    assert account["bank_id"] == "cathay" and account["maturity_date"] is None
+    edited = client.patch(f"/api/v1/accounts/{account['id']}", json={
+        "nickname": "CUBE（主卡）", "available_amount": "80000", "statement_day": 10}).json()["data"]
+    assert edited["nickname"] == "CUBE（主卡）" and edited["available_amount"] == "80000"
+    assert edited["statement_day"] == 10 and edited["card_fee_rate"] == "0.015"  # 沒換卡：費率不變
+    switched = client.patch(f"/api/v1/accounts/{account['id']}",
+                            json={"card_product_id": "esun-unicard"}).json()["data"]
+    assert switched["card_reward_rate"] is None and switched["bank_id"] == "cathay"
+
+
+def test_time_deposit_fields_and_validation(api):
+    client, _, _ = api
+    bad = client.post("/api/v1/accounts", json={
+        "bank_code": "X", "type": "savings", "currency": "TWD", "balance": "1",
+        "start_date": "2027-01-01", "maturity_date": "2026-01-01"})
+    assert bad.status_code == 422
+    unknown = client.post("/api/v1/accounts", json={
+        "bank_code": "X", "currency": "TWD", "balance": "1", "bank_id": "nope"})
+    assert unknown.status_code == 422 and unknown.json()["error"]["code"] == "UNKNOWN_BANK"
+    created = client.post("/api/v1/accounts", json={
+        "bank_code": "郵局", "bank_id": "post", "type": "savings", "currency": "TWD", "balance": "300000",
+        "start_date": "2026-06-01", "maturity_date": "2027-06-01", "interest_rate": "0.0165",
+        "auto_renew": True}).json()["data"]
+    assert created["maturity_date"] == "2027-06-01" and created["interest_rate"] == "0.0165"
+    summary = client.get("/api/v1/funding/summary").json()["data"]
+    assert summary["balances_by_currency"] == {}  # 未到期定存不算現在可用
+    assert summary["locked_deposits"][0]["amount"] == "300000"
+
+
+def test_huanan_mock_api_returns_detailed_accounts(api):
+    client, _, _ = api
+    data = client.post("/api/v1/connections/mock", json={"bank_code": "HNCB", "consent": True}).json()["data"]
+    by_type = {a["type"]: a for a in data["accounts"]}
+    assert set(by_type) == {"deposit", "fx_deposit", "savings", "credit_card"} and len(data["accounts"]) == 5
+    deposits = {a["currency"]: a for a in data["accounts"] if a["type"] == "savings"}
+    assert deposits["TWD"]["maturity_date"] == "2027-03-15" and deposits["TWD"]["bank_id"] == "hncb"
+    assert deposits["USD"]["maturity_date"] == "2027-06-15" and deposits["USD"]["interest_rate"] == "0.04"
+    assert by_type["fx_deposit"]["avg_cost_rate"] == "32"  # (1000×31.2＋1000×32.4＋500×32.8)/2500
+    assert by_type["deposit"]["reserved_amount"] == "30000"
+    card = by_type["credit_card"]
+    assert card["statement_day"] == 5 and card["payment_due_day"] == 20 and card["foreign_txn_enabled"] is True
+    assert all(a["is_mock"] and a["source"] == "mock" for a in data["accounts"])
+    assert "transactions:read" in data["connection"]["scope"] and data["profile"]["is_mock"]
+    tx = client.get(f"/api/v1/accounts/{by_type['fx_deposit']['id']}/transactions").json()["data"]
+    assert len(tx["transactions"]) == 3 and tx["is_mock"]
+    # 連結帳戶唯讀
+    assert client.patch(f"/api/v1/accounts/{by_type['deposit']['id']}", json={"balance": "1"}).status_code == 409
+
+
+def test_reference_banks_endpoint_lists_sources(api):
+    client, _, _ = api
+    data = client.get("/api/v1/reference/banks").json()["data"]
+    by = {b["id"]: b for b in data["banks"]}
+    assert by["yuanta"]["rate_auto_update"] and by["yuanta"]["wire"]["verification"] == "official"
+    assert not by["cathay"]["rate_auto_update"] and by["cathay"]["rate_unavailable_reason"]
+    assert {"hncb", "sinopac", "dbs"} <= {b["id"] for b in data["banks"] if b["rate_auto_update"]}
+    assert by["hncb"]["wire"]["verification"] == "official"
+    assert by["bot"]["wire"]["verification"] == "official" and data["rates_mode"] == "off"
+    assert by["post"]["rate_auto_update"] and by["post"]["wire"] is None and by["post"]["wire_unavailable_reason"]
+
+
+def test_options_include_bank_board_rates(planned):
+    from app.modules.optimizer import bank_rates
+    pages = {  # 與官網結構相同的最小片段（測試值）
+        "https://www.yuantabank.com.tw/bank/exchangeRate/hostccy.do":
+            "掛牌日期： 115/12/1 更新時間： 23:55:04 美 元 (USD) 32.8750 33.0110 32.6250 33.2390",
+        "https://www.esunbank.com/zh-tw/personal/deposit/rate/forex/foreign-exchange-rates":
+            "資料日期： 2026年12月02日 00:01:20 美元 USD 銀行買入 銀行賣出 32.91 33.01 - - 32.66 33.21",
+    }
+    client, obligation_id, _, _ = planned
+    gen, session = _session_for(planned)
+    bank_rates.refresh(session, fetch=lambda url, body=None: pages.get(url, "[]"), force=True)
+    gen.close()
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    providers = {o["provider"] for o in data["eligible_options"] if o["method"] == "wire"}
+    assert providers == {"元大", "玉山"}  # 有官網牌告時不再列示範匯率
+    yuanta = next(o for o in data["eligible_options"] if o["provider"] == "元大")
+    assert yuanta["is_mock"] is False and yuanta["fee_breakdown"]["cable_fee_twd"] == "400"
+
+
+def test_huanan_offer_rebased_on_huanan_board_and_existing_fx_summary(planned):
+    """抓得到華南官網牌告時，華南優惠以華南牌告減碼計價；既有外幣的估值方式也一併回傳。"""
+    from app.modules.funding.service import options
+    from app.modules.huanan.quotes import OFFER
+    from app.modules.optimizer import bank_rates
+    hncb = ('[{"DATE":"2026-12-02","BUY_AMT_BOARD":"32.965","SELL_AMT_BOARD":"33.065","TIME":"15:34:30",'
+            '"DESC_ENG":"USD","TYPE":""}]')
+    _, obligation_id, users, _ = planned
+    gen, session = _session_for(planned)
+    bank_rates.refresh(session, fetch=lambda url, body=None: hncb if "hncb" in url else "[]", force=True)
+    data = options(session, users[0], obligation_id, offers=[dict(OFFER)])
+    gen.close()
+    offer = next(o for o in data["eligible_options"] if o["offer_applied"])
+    plain = next(o for o in data["eligible_options"] if o["provider"] == "華南")
+    # 減碼 0.03 → 33.035；手續費五折
+    assert Decimal(offer["fee_breakdown"]["converted_twd"]) < Decimal(plain["fee_breakdown"]["converted_twd"])
+    assert Decimal(offer["fee_breakdown"]["converted_twd"]) == round(Decimal("11330") * Decimal("33.035"))
+    assert data["existing_fx"]["basis"] == "replacement" and data["existing_fx"]["amount"] == "5000"
+    assert "fixture" not in {o["provider"] for o in data["eligible_options"]}

@@ -16,8 +16,11 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Mapping
 
-from app.modules.funding.allocation import allocate_funds, usable_asset_accounts
+from app.modules.funding.allocation import (
+    allocate_funds, matures_after, spendable_amount, usable_asset_accounts,
+)
 from app.modules.funding.money import (
+    card_payment_date,
     DEFAULT_WIRE_BUSINESS_DAYS, dec, fmt, latest_send_date, round_twd, to_date,
 )
 
@@ -117,15 +120,18 @@ def calculate_cashflow(snapshot: Mapping[str, Any], fx_ranges: Any = None, *,
     assumptions = [
         "外幣以匯率區間換算台幣，保守餘額用支出上限、收入下限",
         f"電匯在最晚匯出日（截止日前 {wire_days} 個營業日，只排除週末）所在月份付出",
-        "信用卡在刷卡次月還款；金額未含手續費與回饋（見付款比較）",
+        "信用卡依帳戶的結帳日／繳款日排繳款月份（未填時假設次月）；金額未含手續費與回饋（見付款比較）",
+        "未到期的定存不算期初資金，台幣定存在到期月列為收入；保留金額不動用",
         "未確認收入只計入「含預期收入」餘額",
     ]
 
     accounts = snapshot.get("accounts", [])
     connections = snapshot.get("connections", [])
-    opening = sum((dec(a.get("available_amount", a["balance"]))
-                   for a in usable_asset_accounts(accounts, connections)
+    opening = sum((spendable_amount(a)
+                   for a in usable_asset_accounts(accounts, connections, on=today)
                    if a["currency"] == "TWD"), ZERO)
+    maturing = [a for a in usable_asset_accounts(accounts, connections)
+                if a["currency"] == "TWD" and matures_after(a, today)]
 
     allocation = snapshot.get("allocation") or allocate_funds(
         snapshot.get("obligations", []), accounts,
@@ -176,8 +182,11 @@ def calculate_cashflow(snapshot: Mapping[str, Any], fx_ranges: Any = None, *,
             continue
         method = chosen.get(oid, "wire")
         if method == "card":
-            pay_day = latest_send_date(obligation["due_date"], 1)
-            month = _add_months(_month(pay_day), 1)
+            charge_day = latest_send_date(obligation["due_date"], 1)
+            schedule = (snapshot.get("card_schedules") or {}).get(oid) or {}
+            pay_day = card_payment_date(charge_day, schedule.get("statement_day"),
+                                        schedule.get("payment_due_day"))
+            month = _month(pay_day)
         else:
             pay_day = latest_send_date(obligation["due_date"], wire_days)
             month = _month(pay_day)
@@ -191,6 +200,14 @@ def calculate_cashflow(snapshot: Mapping[str, Any], fx_ranges: Any = None, *,
         place(month, "out", {"source": "obligation", "obligation_id": oid, "method": method,
                              "currency": currency, "amount": fmt(need),
                              "twd_low": low, "twd_high": high, "date": pay_day.isoformat()})
+
+    for account in maturing:  # 台幣定存到期：當月多一筆確定收入
+        amount = spendable_amount(account)
+        place(_month(to_date(account["maturity_date"])), "in",
+              {"source": "deposit_maturity", "account_id": str(account["id"]),
+               "name": f"{account.get('nickname') or account.get('bank_code', '定存')} 定存到期",
+               "currency": "TWD", "amount": fmt(amount), "twd_low": fmt(amount), "twd_high": fmt(amount),
+               "status": "confirmed", "condition": None, "date": str(account["maturity_date"])})
 
     for income in snapshot.get("incomes", []):
         currency = income["currency"]

@@ -77,6 +77,99 @@
 - **審查結果：** 待 D 確認；`peggy` 分支（PR peggypilvi/hackathon-edupay#2）。
 - **A 審查（2026-12-01）：已確認，無異議。** A 的 `serialize_obligation` 已讀取 `get_selection` 快照，以 `arrival_business_days` 計算最晚匯出日；沒選、取消、款項或資金 revision 過期時回退為電匯 5 個工作日，A 的測試涵蓋這些情況。B 之後的修正（資金變動後 `refresh_selections`）不需要改 A 的程式。驗證：在暫時 worktree 把 `origin/peggy` 合併進 `Tina`（無衝突），加上 `fixtures/documents/.gitattributes` 後後端與測試全套 153 passed。
 
+## B 串接 C：匯率、換匯步驟、帳戶變更事件（B 實作，待 C 確認）
+
+- **變更：**
+  - B 的匯率改讀 C 的 `fx.rates.get_rates(session=, user_id=)`；現金流的台幣區間改用 C 的 `fx.service.ranges_for`；`/cashflow` 帶入 C 的 `get_fx_steps`。
+  - 帳戶與連結變更 commit 後，B 呼叫 C 的 `agent.orchestrator.replan`，送出 `{event_id: 新 UUID, type: "funding_changed", expected_revision: A 的目前版本}`。
+  - 沒有待付款項時不送事件，避免產生空計畫與空通知。
+- **契約：**
+  - 帳戶與連結的寫入回應 data 新增 `plan_update`（`updated`／`failed`／`skipped`）。
+  - `/cashflow` 新增 `fx_plan {used, stale, revision, risk_profile, step_count}` 與 `rates`。
+  - 都只是新增欄位，相容既有前端。
+- **一致性：** C 的計畫版本（A 款項 revision）和目前不同時，B 不採用舊步驟。重規劃失敗不回滾帳戶變更，前端提示到 AI 通知重新規劃。C 的 `replan` 是同步呼叫（ARCHITECTURE：MVP 同步即可），因此帳戶寫入回應會多花一次重規劃的時間。
+- **驗證：** `tests/integration/test_funding_api.py` 新增 7 項。C 原有的測試沒有修改，全部通過。
+- **選定方案與資金版本（給 A）：** A 的 `latest_send_date` 會在 `selection.funding_revision` 和目前版本不同時，退回預設 5 天。為了讓新增帳戶這類不影響到帳日的變更不會讓選擇失效，B 在通知 C 之前先跑 `refresh_selections`：方案仍可用就更新快照的 `funding_revision`，不可用就維持過期。A 的程式不必修改。測試：`test_selection_survives_unrelated_funding_change`。
+- **待 C（Rita）確認：** `funding_changed` 的通知文案；B 改在 C 前端「重新規劃」之外自動觸發，是否需要合併短時間內的多次變更（目前每次變更送一次）。
+
+## 提案：B 公開銀行參考資料、帳戶細節、華南模擬帳戶 API（待 C、D 審查）
+
+- **變更：**
+  - 新增 migration `0007_reference_accounts`（接在 C 的 `0006_fx_agent` 後）：
+    - `financial_accounts` 加帳戶細節欄位：卡片、結帳日與繳款日、定存起存日與到期日、利率、保留金額。
+    - 新表 `bank_rate_snapshots`（官網牌告）與 `reference_source_checks`（來源頁變動偵測）。
+  - 新增 `GET /reference/banks`、`GET /reference/cards`、`POST /reference/refresh`。
+  - 付款比較改成每家有牌告的銀行各一個電匯方案，用該行的真實牌告與收費。
+  - `MOCK_BANKS` 新增 `HNCB`（華南模擬帳戶 API）。
+- **資料來源與限制：**
+  - 自動讀取元大、玉山的公開牌告頁，以及郵局「外匯匯率查詢」頁本身送出的公開查詢（JSON，無需登入）：低頻（TTL 15 分鐘），User-Agent 可辨識，失敗就沿用上一筆。
+  - 國泰世華拒絕非瀏覽器讀取（HTTP 400）、臺灣銀行牌告頁與 CSV 都有機器人驗證，都不偽裝也不繞過。華南的頁面用網頁程式載入，尚未接。
+  - 臺灣銀行的電匯收費改用政府開放資料 API（`govdata.bot.com.tw/24936/1`），列為官方資料；臺銀開放資料的「年度即期收盤匯率」查不到近年資料，所以仍沒有臺銀牌告。
+  - 郵局有牌告但沒有整理匯出收費，只顯示在參考表，不列入付款比較（避免真實匯率配模擬手續費）。
+  - 收費與信用卡由人工整理，附來源、核對等級與日期；元大、臺銀收費為官方資料，其他多為第三方整理、待核對。
+  - 來源頁檢查：有設定佐證文字（`source_evidence`）的頁面只檢查那幾句還在不在，新聞頁的廣告與相關文章變動不會誤報；缺任何一句就標示「來源頁已變動，待重新核對」。
+  - 不符合 AWS 規範所說的「大量網路爬取」。
+- **給 C（Rita）：**
+  - 目前 C 的 `get_rates` 仍以 fixture 為基準（USD 32.0），比真實牌告低，所以「示範匯率」方案常排第一。建議 C 的基準匯率改用 B 的 `bank_rates.current_rates`（例如各行即期賣出的中位數），示範匯率事件再在上面覆寫；資金分配、現金流、換匯計畫也就都用真實基準。
+  - B 已把 fixture 方案標成「示範匯率（非真實報價）」。
+  - 智慧換匯頁也可以列出各行牌告。
+- **給 D（Annie）：**
+  - `HNCB` 模擬連結與 D 的「連結華南」（`customer_status`）目前是兩件事。建議 D 的連結流程同時呼叫 B 的 `connect_mock_bank(..., "HNCB")`，讓使用者連結華南後，帳戶就自動帶入。
+  - 華南的官網牌告尚未接上，H1 仍用 D 的模擬優惠。
+  - 新增共用 `tests/conftest.py`（測試不連網）與 `.env.example` 的 `BANK_RATES_MODE`、`BANK_RATES_TTL_SECONDS`。
+- **驗證：** `tests/unit/test_b_reference.py` 8 項（兩家解析、TTL 與失敗沿用、off 模式、各行收費、來源變動、帳單週期、定存與保留規則、定存到期進現金流）；整合測試新增 5 項。PostgreSQL 的 upgrade、downgrade、upgrade 都成功；容器內實際抓到元大 11 個幣別、玉山 10 個。
+
+## 提案：B 付款比較改版、六家即時牌告、華南模擬 API 補完（2026-12-02，待 C、D 審查）
+
+- **銀行資料：**
+  - 自動更新牌告的銀行改為 6 家：華南、元大、玉山、永豐、星展、郵局。
+    - 華南、永豐、星展各自讀官網匯率頁自己呼叫的公開資料：華南 `/hncb/rest/exRate/all`、永豐 JSONP、星展 `latestForexRates`。不需登入，也沒有機器人驗證。
+  - 電匯收費都有官方文件：
+    - 華南：數位通路 0.05%，最低 100、最高 800，郵電費 300。
+    - 永豐：網銀手續費 100，郵電費 400。
+    - 星展：手續費 600，郵電費 300。
+  - 國泰世華、臺銀抓不到牌告，從參考表移除。帳戶與信用卡選單仍保留這兩家。
+- **付款比較邏輯（B 的 `compare_options`）：**
+  - **既有外幣統一估值：**所有方案用同一個價值，不再用每家電匯銀行的賣出價各算一次，避免既有外幣因為選了哪家銀行而變貴。
+    - 之後還要付的總額大於目前持有：用「買回成本」，即各行最低賣出價。
+    - 用不完：用「賣回台幣」的價值，即各行最高買入價。
+    - 平均買入成本（新欄位 `avg_cost_rate`）是沉沒成本，只顯示匯差，不影響排名。
+  - **有官網牌告時不再列 C 的示範匯率電匯方案。**示範價 32.0 比真實便宜，原本常排第一。離線或測試時才退回 C 的報價。
+  - **華南優惠的基準：**抓得到華南牌告時，D 的華南優惠改以華南牌告為基準（減碼 0.03、手續費五折）。原本以示範匯率為基準。
+  - **信用卡：**
+    - 匯率用各行牌告中價平均，估算國際組織清算日匯率，並說明實際以清算（入帳）日匯率為準、要避免 DCC。
+    - 新欄位 `foreign_txn_enabled`：未開啟國外交易的卡不列入比較。
+    - 參考卡片標示海外回饋是否限實體；限實體的卡，線上繳費回饋以 0 計。
+    - 顯示活動期限。
+  - **外幣定存：**還沒到期的定存仍不算可用。新增 `locked_fx`，列出提前解約的估計利息損失：存滿一個月打八折，未滿一個月不計息，以銀行規定為準。
+  - 回應新增 `existing_fx`、`locked_fx`、方案的 `notes` 與 `rate_source`；原有欄位不變。
+- **信用卡參考資料：**新增永豐、星展、滙豐、台新、聯邦、兆豐、富邦、中信的常見海外卡，共 13 張。資料多為 2026 年 10–11 月的第三方整理，標示「待核對」；學費是否回饋，各來源都沒寫。
+- **華南模擬 API（`funding/huanan_mock.py`）：**
+  - 帳戶：
+    - 台幣活存，含保留金額。
+    - 美元活存，平均成本由換匯紀錄算出。
+    - 美元一年期定存（未到期）、台幣定存。
+    - 信用卡（已開啟國外交易）。
+  - 交易明細：`GET /accounts/{id}/transactions`。
+  - 連結時回傳 `profile`，說明這次取得哪些資料。
+- **共用變更：**
+  - migration `0008_card_fx_details`，加 `foreign_txn_enabled`、`avg_cost_rate`。
+  - **D 的 `POST /demo/link-huanan` 加了一行：**同意連結時一併呼叫 B 的 `connect_mock_bank(..., "HNCB")`，使用者連結華南後帳戶就自動帶入。之前在這裡提過這個建議，因為 demo 需要，B 先加上，**請 D 確認或改成自己的寫法**。
+- **給 C（Rita）：**
+  - C 的 `get_rates` 仍是單一示範匯率，換匯計畫和 AI 通知也用它。建議改以 B 的 `bank_rates.current_rates` 為基準，例如各行即期賣出的中位數，示範匯率事件再覆寫在上面。
+  - B 的付款比較已不受示範價影響。
+- **驗證：**
+  - 後端全部通過。新增測試涵蓋：
+    - 三家新銀行的解析。
+    - 既有外幣統一估值與匯差。
+    - 買回與賣回兩種估值。
+    - 信用卡國外交易開關與限實體回饋。
+    - 定存提前解約估算。
+    - 華南優惠改用華南牌告。
+    - 華南模擬 API 與交易明細。
+    - 連結華南自動帶入帳戶。
+  - 容器內 6 家都抓到（華南、元大、永豐、星展各 11 個幣別，玉山 10，郵局 4）。
+
 ## 待確認
 - Confirm Bedrock model access/quotas in A's new Sandbox profile and whether a bank sandbox exists.
 - Confirm deployment target and runtime dependency upgrade strategy.
@@ -137,6 +230,36 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 - **安全界線：**主辦方對合成資料的許可不等於任意上傳皆為合成。A 的一般 HTTP upload 無法建立可信 provenance，AWS 模式仍採手動輸入。建議由 A 提供固定、版本控管的 synthetic fixtures，由 D 在 server-side 驗證 fixture 身分後，透過共用 Gateway 傳送；不可把 client 傳來的 `synthetic=true` 當可信標記。
 - **影響範圍：**A `documents/extractor.py`、文件匯入 tests、Compose provider default、`.env.example`、README、A 任務、AWS 設定與進度。模型 ID、新 `hackathon` profile 身分及可用性尚未驗證。舊的 Gemini live test 與 Nova Lite quota 記錄保留為歷史，不代表目前 Sandbox 狀態。
 - **待審查／驗收：**D 審查 Gateway multimodal/fixture provenance 改動及單一程序排程；A/D 以合成 fixture 驗證 JSON、錯誤與手動 fallback。取得新 profile 後，先驗證 caller identity、Region、模型權限與配額，再由 D 協調一次受控推論；目前沒有 AWS 呼叫。
+
+### D H2 資料接線（唯讀）
+
+D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C 當前同幣別換匯計畫的 ID 和 revision。草稿使用伺服器重新取得的 H1 報價、Decimal 應繳淨額及 B 的新增台幣需求。收款帳號只用來比對是否變更，快照保留雜湊而非帳號明文。仍需換匯時要求符合目前款項版本的 C 計畫；已分配足額外幣時可無計畫。使用既有 A/B/C 服務，未變更公開 API、共用 schema、既有 fixtures 或計價規則。持久化階段仍須審查與驗證 A/B/C 跨寫入一致性。
+
+### D H2 PostgreSQL 儲存原型（待審查）
+
+以 D 模組獨立 metadata 驗證草稿與確認紀錄，不接入共用 Alembic 或 API。確認交易使用使用者範圍的 PostgreSQL advisory lock，並以同草稿及同使用者冪等鍵的唯一約束作雙重保障。A/B/C 可在同一 session 的輸入接線會另行審查，其中 B 使用既有 `lock_funding_snapshot`。原型測試只在隔離 PostgreSQL 建表，涵蓋併發重送、鍵衝突、使用者隔離及保存後交易回滾。
+
+### D H2 交易內接線
+
+建立草稿時使用 B 的唯讀資金快照；確認時在 D 使用者鎖取得後呼叫 `lock_funding_snapshot`，於同一 PostgreSQL session 重算 A/B/C 快照、驗證並寫入模擬確認紀錄。沿用 B 已審查的資金鎖介面。A 的款項與收款資料、B 選定方案及 C 的計畫仍比對版本和內容；這些資料的跨寫入鎖定仍待 owner 確認。共用 migration 與 HTTP／前端接線仍待審查。
+
+### D H2 HTTP 接線（測試路由）
+
+實作 API.md 既有建立／確認路徑，只在測試 app 掛載。身分沿用 D 的 session，請求不接收使用者 ID 或自行輸入的金額。回應只提供檢視所需的草稿欄位，省略帳號與其雜湊；確認結果以草稿 ID 識別。測試路由一律要求額外核對，正式首筆／高額政策仍待確認。過期、版本變更與冪等衝突回 409，未連結回 403，未知草稿回 404。正式啟用待共用遷移及跨組一致性審查。
+
+### B 合併 D H2 後調整的測試（2026-12-02，請 D 確認）
+
+B 把 `origin/Annie` 合進 `peggy` 後，`tests/integration/test_huanan_draft_inputs.py` 有一項失敗，原因是 B 已有的兩個行為：
+
+- B 新增／修改帳戶後會呼叫 C 重規劃（funding_changed），所以 fixture 建帳戶時就會存一份換匯計畫。
+- B 會在資金變動後重新驗證已選方案（`refresh_selections`）。同一方案仍可用時，會更新快照的 funding_revision，所以新增帳戶後選擇不會過期。
+
+B 只改了測試，D 的程式沒動：
+
+- fixture 建完帳戶後刪掉計畫，讓測試從「沒有換匯計畫」開始。
+- `STALE_SELECTION` 改成在「資金版本變了但選擇快照還沒更新」時觸發（直接 `_bump`），另外加一段驗證新增帳戶後選擇仍有效、只缺計畫。
+
+如果 D 希望資金一變就要求重選，請在這裡提出。
 
 ## 2026-12-01｜A 合成文件 fixture 與 provenance 清單（待 D 審查）
 - **提案：**新增 `fixtures/documents/manifest.json`、`synthetic/*.pdf`（6 份虛構 PDF）與 `expected/*.json`（預期抽取結果）。D 在 server-side 以收到檔案的 SHA-256 比對 manifest（自 repo 載入，非來自 request），相符才可經共用 Gateway 送 AWS；不相符維持手動輸入。不信任 client 傳入的任何 synthetic 旗標。

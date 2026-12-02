@@ -77,6 +77,9 @@ def link_huanan(
         raise HTTPException(400, "Consent is required.")
     user.customer_status = "huanan_linked"
     database.commit()
+    # 同一次同意也授權 B 讀取華南帳戶（模擬 API），使用者不用再到資金頁連結一次
+    from app.modules.funding.service import connect_mock_bank
+    connect_mock_bank(database, user.id, "HNCB", True)
     return session_response(user, response)
 
 

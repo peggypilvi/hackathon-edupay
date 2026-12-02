@@ -19,6 +19,15 @@ fx/agent 模組、exchange_rates/fx_plans/notifications/agent_runs；至少兩�
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、B `allocation`／`options` 與 D `quote` 開發，再用 C `rates`、`replan`、`replan_stale` 跑接收端。B 持有資金缺口及成本公式；C 使用結果並回傳換匯步驟給 B。逐項更新 [進度](../PROGRESS.md) 的 F6、F7。
 
 
+## 待辦（B 提出，2026-12-01）
+
+- [ ] F6「智慧換匯」匯率趨勢圖（`frontend/src/features/fx/FxPage.tsx` 的 `Chart`）：
+  - 一直顯示橫軸（日期刻度）與縱軸（匯率刻度）。
+  - 滑鼠移到線上時，出現垂直參考線與該點圓點，並顯示日期與買入／賣出價。觸控裝置也要能點選。
+  - 區間切換按鈕：1 週、1 個月、3 個月、6 個月。後端 `GET /fx/history?days=` 已支援 5–260 天。
+  - 合成歷史只有約 130 個交易日的日收盤，沒有日內資料，所以**不提供 1 日**。若要 1 年區間，需延長 `history_usd.json`。
+  - 鍵盤可操作，圖下保留「歷史區間不是預測」的說明。
+
 ## 實作狀態（feat/fx-agent）
 
 - 已完成 P0：見 `backend/app/modules/fx/README.md`、`backend/app/modules/agent/README.md`。

@@ -1,19 +1,36 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { AccountForm } from './AccountForm'
 import {
-  accountTypeNames, api, isPositive, localDate, money,
-  type Account, type AccountType, type AllocationData, type Cashflow, type FundingSummary, type Obligation,
+  accountTypeNames, api, isPositive, localDate, money, rateToPercent,
+  type Account, type AllocationData, type BankRef, type Cashflow, type CardRef, type FundingSummary,
+  type Obligation, type PlanUpdate, type ReferenceBanks, type Transaction,
 } from './api'
 import './funding.css'
 
 type Load<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T }
 
 const MOCK_BANKS = [
-  { code: 'MOCK_BANK_A', name: '模擬銀行 A（台幣＋美元存款）' },
-  { code: 'MOCK_BANK_B', name: '模擬銀行 B（台幣存款＋信用卡）' },
+  { code: 'HNCB', name: '華南銀行（模擬 API：台幣／美元活存、美元與台幣定存、信用卡、交易明細）' },
+  { code: 'MOCK_BANK_A', name: '其他模擬銀行 A（台幣＋美元存款）' },
+  { code: 'MOCK_BANK_B', name: '其他模擬銀行 B（台幣存款＋信用卡）' },
 ]
 
 function errorText(caught: unknown) {
   return caught instanceof Error ? caught.message : '發生未預期的錯誤。'
+}
+
+type Changed = (update?: PlanUpdate) => void
+
+/** 帳戶變更會送 funding_changed 給 C；顯示換匯計畫有沒有跟著更新。 */
+function PlanUpdateBanner({ update, onClose }: { update: PlanUpdate; onClose: () => void }) {
+  if (update.status === 'skipped') return null
+  return <div className={`b-banner ${update.status === 'updated' ? 'b-banner-ok' : 'b-banner-warn'}`} role="status">
+    {update.status === 'updated'
+      ? <>資金已更新，換匯計畫與通知已依新資金重新規劃。<Link to="/notifications">查看 AI 通知</Link></>
+      : <>帳戶已儲存，但換匯計畫暫時沒有更新（{update.error_code}）。下方現金流仍可參考，可到 <Link to="/notifications">AI 通知</Link> 重新規劃。</>}
+    {' '}<button type="button" className="b-link" onClick={onClose}>關閉</button>
+  </div>
 }
 
 function Retry({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -31,74 +48,92 @@ function SummaryTiles({ summary }: { summary: FundingSummary }) {
       <span>{currency} 可用存款</span><strong>{money(amount)}</strong></div>)}
     {summary.credit_limits.map((card) => <div className="b-tile b-tile-credit" key={card.account_id}>
       <span>信用卡可用額度（不算資產）</span><strong>{money(card.available_amount, card.currency)}</strong></div>)}
+    {(summary.locked_deposits ?? []).map((d) => <div className="b-tile b-tile-credit" key={d.account_id}>
+      <span>定存 {d.maturity_date} 到期（尚不可用）</span><strong>{money(d.amount, d.currency)}</strong></div>)}
+    {Object.entries(summary.reserved_by_currency ?? {}).map(([currency, amount]) => <div className="b-tile b-tile-credit" key={`r-${currency}`}>
+      <span>{currency} 保留不動用</span><strong>{money(amount)}</strong></div>)}
   </div>
 }
 
-function AccountRow({ account, onDelete, busy }: { account: Account; onDelete: (a: Account) => void; busy: boolean }) {
+const STALE_DAYS = 30
+
+function accountDetails(account: Account, cards: CardRef[]): string[] {
+  const out: string[] = []
+  if (account.type === 'credit_card') {
+    const card = cards.find((c) => c.id === account.card_product_id)
+    if (card) out.push(card.name)
+    if (account.card_fee_rate) out.push(`海外手續費 ${rateToPercent(account.card_fee_rate)}%`)
+    out.push(account.card_reward_rate ? `回饋 ${rateToPercent(account.card_reward_rate)}%` : '回饋未設定')
+    if (account.statement_day && account.payment_due_day) out.push(`每月 ${account.statement_day} 日結帳、${account.payment_due_day} 日繳款`)
+    if (account.foreign_txn_enabled === true) out.push('國外交易已開啟')
+    if (account.foreign_txn_enabled === false) out.push('國外交易未開啟（不列入付款比較）')
+  }
+  if (account.type === 'savings') {
+    if (account.start_date || account.maturity_date) out.push(`${account.start_date ?? '?'} 起存 → ${account.maturity_date ?? '未填到期日'}`)
+    if (account.interest_rate) out.push(`年利率 ${rateToPercent(account.interest_rate)}%`)
+    if (account.auto_renew) out.push('到期自動續存')
+  }
+  if (isPositive(account.reserved_amount)) out.push(`保留 ${money(account.reserved_amount, account.currency)} 不動用`)
+  if (account.avg_cost_rate) out.push(`平均買入匯率 ${account.avg_cost_rate}`)
+  return out
+}
+
+/** 華南模擬 API 的交易明細：展開時才讀取。 */
+function Transactions({ account }: { account: Account }) {
+  const [items, setItems] = useState<Transaction[] | null>(null)
+  const [error, setError] = useState('')
+  function load(open: boolean) {
+    if (!open || items) return
+    api<{ transactions: Transaction[] }>(`/accounts/${account.id}/transactions`)
+      .then((r) => setItems(r.data.transactions)).catch((caught) => setError(errorText(caught)))
+  }
+  return <details onToggle={(e) => load((e.target as HTMLDetailsElement).open)}>
+    <summary className="b-muted">交易明細（華南模擬 API）</summary>
+    {error && <p role="alert" className="b-error-text">{error}</p>}
+    {!items ? !error && <p role="status" className="b-muted">載入中…</p>
+      : <ul className="b-tx">{items.map((t, i) => <li key={`${t.date}-${i}`}>
+          <span>{t.date} {t.description}</span><span>{money(t.amount, t.currency)}</span></li>)}</ul>}
+  </details>
+}
+
+function AccountRow({ account, cards, onDelete, onEdit, busy }: {
+  account: Account; cards: CardRef[]; onDelete: (a: Account) => void; onEdit: (a: Account) => void; busy: boolean
+}) {
   const inactive = account.status !== 'active'
+  const details = accountDetails(account, cards)
+  const ageDays = account.as_of ? (Date.now() - new Date(account.as_of).getTime()) / 86_400_000 : 0
   return <li className={inactive ? 'b-inactive' : undefined}>
     <div className="b-row-main">
       <strong>{account.nickname || account.bank_code}</strong>
-      <span>{accountTypeNames[account.type]} · {account.source === 'manual' ? '手動輸入' : '模擬連結'}
+      <span>{account.nickname ? `${account.bank_code} · ` : ''}{accountTypeNames[account.type]} · {account.source === 'manual' ? '手動輸入' : '模擬連結'}
         {account.as_of && ` · 更新於 ${localDate(account.as_of)}`}</span>
+      {details.length > 0 && <span>{details.join(' · ')}</span>}
       {inactive && <span className="b-tag b-tag-warn">授權{account.status === 'revoked' ? '已撤銷' : '已過期'}，不計入資金</span>}
+      {account.source === 'manual' && ageDays > STALE_DAYS && <span className="b-tag b-tag-warn">餘額超過 {STALE_DAYS} 天未更新，請確認</span>}
+      {account.source === 'mock' && account.bank_code === 'HNCB' && <Transactions account={account} />}
     </div>
     <div className="b-row-side">
       <strong>{money(account.type === 'credit_card' ? account.available_amount : account.balance, account.currency)}</strong>
       {account.type === 'credit_card' && <span>可用額度</span>}
-      {account.source === 'manual' && <button type="button" className="b-link" disabled={busy}
-        onClick={() => onDelete(account)}>刪除</button>}
+      {account.source === 'manual' && <span className="b-actions">
+        <button type="button" className="b-link" disabled={busy} onClick={() => onEdit(account)}>編輯</button>
+        <button type="button" className="b-link" disabled={busy} onClick={() => onDelete(account)}>刪除</button>
+      </span>}
     </div>
   </li>
 }
 
-function ManualAccountForm({ onCreated }: { onCreated: () => void }) {
-  const [form, setForm] = useState({ bank_code: '', type: 'deposit' as AccountType, currency: 'TWD', balance: '' })
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!/^\d+(\.\d+)?$/.test(form.balance)) { setError('金額請輸入非負數字，例如 50000 或 1234.56。'); return }
-    setBusy(true); setError('')
-    try {
-      const body = form.type === 'credit_card'
-        ? { ...form, balance: '0', available_amount: form.balance }
-        : form
-      await api('/accounts', { method: 'POST', body: JSON.stringify(body) })
-      setForm({ ...form, bank_code: '', balance: '' })
-      onCreated()
-    } catch (caught) { setError(errorText(caught)) } finally { setBusy(false) }
-  }
-
-  return <form className="b-form" onSubmit={submit}>
-    <h3>手動新增帳戶</h3>
-    <div className="b-fields">
-      <label>銀行／名稱<input required maxLength={32} value={form.bank_code}
-        onChange={(e) => setForm({ ...form, bank_code: e.target.value })} placeholder="例如 我的郵局" /></label>
-      <label>類型<select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as AccountType })}>
-        {Object.entries(accountTypeNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-      </select></label>
-      <label>幣別<select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
-        {['TWD', 'USD', 'CAD', 'GBP', 'EUR', 'AUD', 'JPY'].map((c) => <option key={c}>{c}</option>)}
-      </select></label>
-      <label>{form.type === 'credit_card' ? '可用額度' : '餘額'}<input required inputMode="decimal" value={form.balance}
-        onChange={(e) => setForm({ ...form, balance: e.target.value.trim() })} placeholder="0" /></label>
-    </div>
-    {error && <p role="alert" className="b-error-text">{error}</p>}
-    <button type="submit" disabled={busy}>{busy ? '新增中…' : '新增帳戶'}</button>
-  </form>
-}
-
-function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChanged: () => void }) {
+function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChanged: Changed }) {
   const [bank, setBank] = useState(MOCK_BANKS[0].code)
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [profile, setProfile] = useState<HuananProfile | null>(null)
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<{ data: { plan_update?: PlanUpdate } }>) {
     setBusy(true); setError('')
-    try { await action(); onChanged() } catch (caught) { setError(errorText(caught)) } finally { setBusy(false) }
+    try { const result = await action(); onChanged(result.data.plan_update) }
+    catch (caught) { setError(errorText(caught)) } finally { setBusy(false) }
   }
 
   return <div className="b-form">
@@ -125,11 +160,21 @@ function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChange
       我同意 EduPay 讀取此模擬銀行的帳戶與餘額（唯讀）</label>
     {error && <p role="alert" className="b-error-text">{error}</p>}
     <button type="button" disabled={!consent || busy} onClick={() => run(async () => {
-      await api('/connections/mock', { method: 'POST', body: JSON.stringify({ bank_code: bank, consent: true }) })
+      const result = await api<{ plan_update?: PlanUpdate; profile?: HuananProfile | null }>('/connections/mock',
+        { method: 'POST', body: JSON.stringify({ bank_code: bank, consent: true }) })
       setConsent(false)
+      setProfile(result.data.profile ?? null)
+      return result
     })}>{busy ? '處理中…' : '連結（或重新授權）'}</button>
+    {profile && <div className="b-profile" role="status">
+      <strong>已從{profile.provider}取得：</strong>
+      <ul>{profile.items.map((item) => <li key={item}>{item}</li>)}</ul>
+      <p className="b-muted">{profile.note}</p>
+    </div>}
   </div>
 }
+
+type HuananProfile = { provider: string; scopes: string[]; items: string[]; note: string; is_mock: boolean }
 
 // ---------------------------------------------------------------- 資金分配與缺口
 
@@ -242,9 +287,14 @@ function CashflowBody({ flow }: { flow: Cashflow }) {
     {flow.unscheduled_incomes.length > 0 && <p className="b-muted">
       尚未填入帳日期、未計入任何月份的收入：{flow.unscheduled_incomes.map((i) => `${i.name}（${money(i.amount, i.currency)}）`).join('、')}</p>}
     {flow.beyond_window.length > 0 && <p className="b-muted">超出 12 個月的項目 {flow.beyond_window.length} 筆，未列入表格。</p>}
+    {flow.fx_plan?.used && <p className="b-muted">「換匯」列來自 <Link to="/fx">智慧換匯</Link> 已儲存的計畫，台幣在各換匯日付出。</p>}
+    {flow.fx_plan?.stale && <div className="b-banner b-banner-warn" role="status">
+      換匯計畫是依舊的款項資料排的，暫以匯出月一次換匯估算。請到 <Link to="/notifications">AI 通知</Link> 重新規劃。</div>}
     <details className="b-assumptions"><summary>計算假設</summary>
       <ul>{flow.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
-      <p>匯率暫用示範資料（模擬），換匯模組完成後會改用即時區間。</p></details>
+      {flow.rates && flow.rates.length > 0 && <p>匯率（模擬）：{flow.rates.map((r) =>
+        `${r.currency}/TWD 賣出 ${r.ask}${r.source === 'demo_event' ? '（示範匯率事件）' : ''} · ${localDate(r.as_of)}`).join('；')}。
+        台幣區間依換匯模組的合成歷史波動，不是預測。</p>}</details>
   </>
 }
 
@@ -255,6 +305,15 @@ export function FundingPage() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
+  const [planUpdate, setPlanUpdate] = useState<PlanUpdate | null>(null)
+  const [reference, setReference] = useState<{ banks: BankRef[]; cards: CardRef[] }>({ banks: [], cards: [] })
+  const [editing, setEditing] = useState<Account | null>(null)
+
+  useEffect(() => {
+    Promise.all([api<ReferenceBanks>('/reference/banks'), api<CardRef[]>('/reference/cards')])
+      .then(([b, c]) => setReference({ banks: b.data.banks, cards: c.data }))
+      .catch(() => setReference({ banks: [], cards: [] }))  // 參考資料失敗時仍可自行輸入
+  }, [])
 
   const load = useCallback(() => {
     api<FundingSummary>('/funding/summary')
@@ -264,11 +323,15 @@ export function FundingPage() {
 
   useEffect(() => { load() }, [load, refreshKey])
   const refresh = () => setRefreshKey((k) => k + 1)
+  const changed: Changed = (update) => { setPlanUpdate(update ?? null); setEditing(null); refresh() }
 
   async function remove(account: Account) {
     if (!window.confirm(`刪除「${account.nickname || account.bank_code}」這個手動帳戶？`)) return
     setBusy(true); setActionError('')
-    try { await api(`/accounts/${account.id}`, { method: 'DELETE' }); refresh() }
+    try {
+      const removed = await api<{ plan_update?: PlanUpdate }>(`/accounts/${account.id}`, { method: 'DELETE' })
+      changed(removed.data.plan_update)
+    }
     catch (caught) { setActionError(errorText(caught)) } finally { setBusy(false) }
   }
 
@@ -277,6 +340,7 @@ export function FundingPage() {
   const summary = state.data
 
   return <div className="b-page">
+    {planUpdate && <PlanUpdateBanner update={planUpdate} onClose={() => setPlanUpdate(null)} />}
     <section className="b-panel" aria-labelledby="b-funds">
       <h2 id="b-funds">可用資金</h2>
       <SummaryTiles summary={summary} />
@@ -287,12 +351,16 @@ export function FundingPage() {
         <h2 id="b-accounts">帳戶</h2>
         {actionError && <p role="alert" className="b-error-text">{actionError}</p>}
         {summary.accounts.length === 0 ? <p className="b-muted">尚無帳戶。</p>
-          : <ul className="b-list">{summary.accounts.map((a) => <AccountRow key={a.id} account={a} onDelete={remove} busy={busy} />)}</ul>}
-        <ManualAccountForm onCreated={refresh} />
+          : <ul className="b-list">{summary.accounts.map((a) => <AccountRow key={a.id} account={a} cards={reference.cards}
+              onDelete={remove} onEdit={setEditing} busy={busy} />)}</ul>}
+        {editing
+          ? <AccountForm key={editing.id} banks={reference.banks} cards={reference.cards} account={editing}
+              onSaved={changed} onCancel={() => setEditing(null)} />
+          : <AccountForm key={`new-${reference.banks.length}`} banks={reference.banks} cards={reference.cards} onSaved={changed} />}
       </section>
       <section className="b-panel" aria-labelledby="b-open-finance">
         <h2 id="b-open-finance">跨行帳戶（Open Finance 模擬）</h2>
-        <MockConnect summary={summary} onChanged={refresh} />
+        <MockConnect summary={summary} onChanged={changed} />
       </section>
     </div>
 

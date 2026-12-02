@@ -98,6 +98,10 @@ def test_mock_quote_visible_to_guest_and_private_to_owner(clients, monkeypatch):
     assert second.get(path).status_code == 404
     assert first.post("/api/v1/demo/link-huanan", json={"consent": True}).status_code == 200
     assert first.get(path).json()["data"]["eligibility"] is True
+    # 連結華南時一併取得 B 的華南模擬帳戶；另一位使用者看不到
+    accounts = first.get("/api/v1/accounts").json()["data"]
+    assert {a["bank_code"] for a in accounts} == {"HNCB"} and len(accounts) == 5
+    assert second.get("/api/v1/accounts").json()["data"] == []
 
 
 def test_huanan_offer_expiry_and_higher_cost():
