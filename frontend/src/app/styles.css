@@ -159,8 +159,8 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
 .hncb-panel-new span { margin-left: auto; padding: .1rem .5rem; border-radius: 20rem; background: var(--accent); color: #fff; font-size: .7rem; letter-spacing: .08em; }
 .hncb-panel-new:hover { background: var(--accent-soft); }
 /* 官網頁面標題：置中紅色大字，下面接分隔線與麵包屑 */
-.hncb-page-title { max-width: 80rem; margin: 0 auto; padding: 2.2rem 0 1.4rem; text-align: center; color: var(--accent); font-size: clamp(1.9rem, 4vw, 2.9rem); font-weight: 800; letter-spacing: .06em; }
-.hncb-crumb { max-width: 80rem; margin: 0 auto; padding: 2rem 0 1.5rem; font-size: 1.05rem; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .55rem; font-size: 1rem; color: var(--accent); position: relative; }
+.hncb-page-title { max-width: 80rem; margin: 0 auto; padding: 36px 0 22px; text-align: center; color: var(--accent); font-size: clamp(28px, 4vw, 36px); font-weight: 800; letter-spacing: .06em; }
+.hncb-crumb { max-width: 80rem; margin: 0 auto; padding: 28px 0 26px; font-size: 16px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .55rem; font-size: 1rem; color: var(--accent); position: relative; }
 .hncb-crumb::before { content: ""; position: absolute; top: 0; left: 50%; width: min(60%, 46rem); height: 1px; transform: translateX(-50%); background: #c9ced4; }
 .hncb-crumb span { cursor: default; }
 .hncb-crumb-home { display: inline-flex; align-items: center; gap: .3rem; }
