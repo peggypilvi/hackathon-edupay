@@ -29,7 +29,10 @@ def create_huanan_draft(
     *, expected_revision: int, requires_extra_confirmation: bool, clock: Callable[[], datetime] = _now,
 ) -> tuple[UUID, MockDraft]:
     with store.locked_user(user_id) as drafts:
-        inputs = load_draft_inputs(drafts.session, _linked_user(drafts), obligation_id, option_id, now=clock())
+        user = _linked_user(drafts)
+        if drafts.has_confirmed_obligation(str(obligation_id)):
+            raise DraftRejected("OBLIGATION_ALREADY_CONFIRMED")
+        inputs = load_draft_inputs(drafts.session, user, obligation_id, option_id, now=clock())
         draft = prepare_mock_draft(
             inputs.snapshot, linked=inputs.linked, expected_revision=expected_revision,
             available_twd=inputs.available_twd, now=clock(),

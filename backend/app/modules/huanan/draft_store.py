@@ -31,6 +31,7 @@ confirmation_rows = Table(
     Column("user_id", Uuid(), primary_key=True),
     Column("draft_id", Uuid(), primary_key=True),
     Column("idempotency_key", String(), nullable=False),
+    Column("obligation_id", String(36), nullable=False),
     Column("expected_revision", Integer(), nullable=False),
     Column("reviewed", Boolean(), nullable=False),
     Column("extra_confirmed", Boolean(), nullable=False),
@@ -39,6 +40,7 @@ confirmation_rows = Table(
         ["user_id", "draft_id"], [draft_rows.c.user_id, draft_rows.c.draft_id],
     ),
     UniqueConstraint("user_id", "idempotency_key", name="uq_huanan_mock_confirmation_key"),
+    UniqueConstraint("user_id", "obligation_id", name="uq_huanan_mock_confirmation_obligation"),
 )
 
 
@@ -104,9 +106,16 @@ class PostgresUserDrafts:
     def find_by_draft(self, draft_id: UUID) -> ConfirmedMockTransaction | None:
         return self._find_confirmation(confirmation_rows.c.draft_id == draft_id)
 
+    def has_confirmed_obligation(self, obligation_id: str) -> bool:
+        return bool(self.session.scalar(select(select(confirmation_rows.c.draft_id).where(
+            confirmation_rows.c.user_id == self.user_id,
+            confirmation_rows.c.obligation_id == obligation_id,
+        ).exists())))
+
     def save_confirmation(self, transaction: ConfirmedMockTransaction) -> None:
         self.session.execute(confirmation_rows.insert().values(
-            user_id=self.user_id, **asdict(transaction.request),
+            user_id=self.user_id, obligation_id=transaction.snapshot.obligation_id,
+            **asdict(transaction.request),
             confirmed_at=transaction.confirmed_at,
         ))
 

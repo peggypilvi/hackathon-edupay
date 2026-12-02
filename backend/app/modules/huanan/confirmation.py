@@ -41,6 +41,7 @@ class UserDrafts(Protocol):
 
     def find_by_key(self, key: str) -> ConfirmedMockTransaction | None: ...
     def find_by_draft(self, draft_id: UUID) -> ConfirmedMockTransaction | None: ...
+    def has_confirmed_obligation(self, obligation_id: str) -> bool: ...
     def get_draft(self, draft_id: UUID) -> MockDraft | None: ...
     def save_confirmation(self, transaction: ConfirmedMockTransaction) -> None: ...
 
@@ -81,6 +82,8 @@ def confirm_mock_draft(
             available_twd=inputs.available_twd, now=now,
             reviewed=request.reviewed, extra_confirmed=request.extra_confirmed,
         )
+        if drafts.has_confirmed_obligation(draft.snapshot.obligation_id):
+            raise DraftRejected("OBLIGATION_ALREADY_CONFIRMED")
         transaction = ConfirmedMockTransaction(request, draft.snapshot, now)
         drafts.save_confirmation(transaction)
         return transaction

@@ -54,3 +54,10 @@ test('confirmation retries keep exactly the same request and reject an invalid r
   assert.deepEqual(await confirmDraft(preview), { status: 'confirmed_mock', is_mock: true })
   assert.equal(fetch.mock.callCount(), 3)
 })
+
+test('confirmation preserves the rejection reason so duplicate and stale can be handled separately', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => response({
+    error: { code: 'OBLIGATION_ALREADY_CONFIRMED', message: '這筆款項已有模擬確認紀錄。' },
+  }, 409))
+  await assert.rejects(confirmDraft(preview), { status: 409, code: 'OBLIGATION_ALREADY_CONFIRMED' })
+})

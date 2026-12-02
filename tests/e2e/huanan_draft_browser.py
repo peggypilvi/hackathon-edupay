@@ -66,6 +66,20 @@ def verify_browser(base_url, executable):
             return button
 
         confirm = preview_and_review()
+        ok(http.post("/api/v1/accounts", data=account))
+        confirm.click()
+        expect(page.get_by_role("alert").filter(has_text="付款方案或資金已更新")).to_be_visible()
+        expect(page.get_by_role("button", name="返回並重新取得草稿")).to_be_visible()
+
+        obligation_id = ok(http.get("/api/v1/obligations"))["data"][0]["id"]
+        option_path = f"/api/v1/obligations/{obligation_id}"
+        current = ok(http.get(option_path + "/options"))
+        huanan = next(item for item in current["data"]["eligible_options"] if item["offer_applied"])
+        ok(http.put(option_path + "/selected-option", data={
+            "option_id": huanan["id"], "expected_revision": current["revision"],
+        }))
+        page.get_by_role("button", name="返回並重新取得草稿").click()
+        confirm = preview_and_review()
         sent = []
         stored = []
 
@@ -89,11 +103,9 @@ def verify_browser(base_url, executable):
         page.unroute(pattern)
 
         page.reload()
-        confirm = preview_and_review()
-        ok(http.post("/api/v1/accounts", data=account))
-        confirm.click()
-        expect(page.get_by_role("alert").filter(has_text="付款方案或資金已更新")).to_be_visible()
-        expect(page.get_by_role("button", name="返回並重新取得草稿")).to_be_visible()
+        page.get_by_role("button", name="建立模擬草稿").click()
+        expect(page.get_by_role("alert").filter(has_text="這筆款項已有模擬確認紀錄")).to_be_visible()
+        expect(page.get_by_role("button", name="確認模擬交易")).to_have_count(0)
         browser.close()
 
 
@@ -103,4 +115,4 @@ if __name__ == "__main__":
     parser.add_argument("--chrome")
     args = parser.parse_args()
     verify_browser(args.base_url, args.chrome)
-    print("H2 browser flow passed: two reviews, same-key retry, stale funding rejection.")
+    print("H2 browser flow passed: two reviews, same-key retry, stale funding rejection, duplicate obligation rejection.")

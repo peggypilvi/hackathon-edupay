@@ -1,14 +1,22 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, money } from '../funding/api'
-import { confirmDraft, createSelectedDraft, type DraftPreview } from './draftApi'
+import { confirmDraft, createSelectedDraft, DraftConfirmationError, type DraftPreview } from './draftApi'
 import './draft-demo.css'
+
+const staleCodes = new Set([
+  'QUOTE_EXPIRED', 'STALE_REVISION', 'STALE_SELECTION', 'DRAFT_CHANGED', 'OPTION_UNAVAILABLE',
+  'RECIPIENT_UNVERIFIED', 'HUANAN_OPTION_NOT_SELECTED', 'FX_PLAN_REQUIRED',
+])
+const duplicateCodes = new Set([
+  'DRAFT_ALREADY_CONFIRMED', 'OBLIGATION_ALREADY_CONFIRMED', 'IDEMPOTENCY_CONFLICT',
+])
 
 export function DraftFlow({ obligationId, linked }: { obligationId: string; linked: boolean }) {
   const [preview, setPreview] = useState<DraftPreview>()
   const [reviewed, setReviewed] = useState(false)
   const [extra, setExtra] = useState(false)
-  const [status, setStatus] = useState<'ready' | 'busy' | 'confirmed' | 'stale'>('ready')
+  const [status, setStatus] = useState<'ready' | 'busy' | 'confirmed' | 'stale' | 'blocked'>('ready')
   const [error, setError] = useState('')
   const draft = preview?.draft
   const busy = status === 'busy'
@@ -42,9 +50,9 @@ export function DraftFlow({ obligationId, linked }: { obligationId: string; link
       await confirmDraft(preview)
       setStatus('confirmed')
     } catch (error) {
-      const stale = error instanceof ApiError && error.status === 409
+      const code = error instanceof DraftConfirmationError ? error.code : ''
       setError(error instanceof ApiError ? error.message : '未收到確認結果，請重試確認同一筆草稿。')
-      setStatus(stale ? 'stale' : 'ready')
+      setStatus(duplicateCodes.has(code) ? 'blocked' : staleCodes.has(code) ? 'stale' : 'ready')
     }
   }
 
@@ -65,7 +73,7 @@ export function DraftFlow({ obligationId, linked }: { obligationId: string; link
         </dl>
         {status === 'confirmed' && <p className="huanan-draft-result" role="status">模擬交易已確認</p>}
         {status === 'stale' ? <button type="button" onClick={reset}>返回並重新取得草稿</button> :
-          status !== 'confirmed' && <form onSubmit={(event) => void confirm(event)}>
+          status !== 'confirmed' && status !== 'blocked' && <form onSubmit={(event) => void confirm(event)}>
             <fieldset className="huanan-draft-review" disabled={busy}>
               <legend>確認前核對</legend>
               <label><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} /> 已核對收款資訊和金額</label>

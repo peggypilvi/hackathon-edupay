@@ -91,6 +91,7 @@ _ERRORS = {
     "DRAFT_CHANGED": (409, "付款資料已更新，請重新建立草稿。"),
     "IDEMPOTENCY_CONFLICT": (409, "這個確認請求識別碼已用於不同請求。"),
     "DRAFT_ALREADY_CONFIRMED": (409, "這筆草稿已確認。"),
+    "OBLIGATION_ALREADY_CONFIRMED": (409, "這筆款項已有模擬確認紀錄。"),
     "HUANAN_OPTION_NOT_SELECTED": (409, "請先選定華南付款方案。"),
     "OPTION_UNAVAILABLE": (409, "這個付款方案目前不可用。"),
     "RECIPIENT_UNVERIFIED": (409, "缺少已確認的收款資訊或文件來源。"),

@@ -22,6 +22,7 @@ def upgrade():
         sa.Column("user_id", sa.Uuid(), primary_key=True),
         sa.Column("draft_id", sa.Uuid(), primary_key=True),
         sa.Column("idempotency_key", sa.String(), nullable=False),
+        sa.Column("obligation_id", sa.String(36), nullable=False),
         sa.Column("expected_revision", sa.Integer(), nullable=False),
         sa.Column("reviewed", sa.Boolean(), nullable=False),
         sa.Column("extra_confirmed", sa.Boolean(), nullable=False),
@@ -31,6 +32,7 @@ def upgrade():
             ["huanan_mock_drafts.user_id", "huanan_mock_drafts.draft_id"],
         ),
         sa.UniqueConstraint("user_id", "idempotency_key", name="uq_huanan_mock_confirmation_key"),
+        sa.UniqueConstraint("user_id", "obligation_id", name="uq_huanan_mock_confirmation_obligation"),
     )
 
 

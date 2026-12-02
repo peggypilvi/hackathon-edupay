@@ -74,8 +74,9 @@ def test_h2_migration_review_upgrade_and_downgrade(tmp_path):
         assert {"user_id", "draft_id"} == set(tables.get_pk_constraint(
             "huanan_mock_confirmations",
         )["constrained_columns"])
-        assert any(item["column_names"] == ["user_id", "idempotency_key"]
-                   for item in tables.get_unique_constraints("huanan_mock_confirmations"))
+        unique_columns = {tuple(item["column_names"])
+                          for item in tables.get_unique_constraints("huanan_mock_confirmations")}
+        assert {("user_id", "idempotency_key"), ("user_id", "obligation_id")} <= unique_columns
 
         now = datetime.now(timezone.utc)
         snapshot = RemittanceSnapshot(

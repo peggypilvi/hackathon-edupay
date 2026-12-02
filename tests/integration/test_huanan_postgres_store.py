@@ -164,6 +164,7 @@ def test_application_service_locks_funding_and_rejects_later_funding_revision(wo
         )
 
     draft_id, draft = create()
+    stale_id, _ = create()
     request = ConfirmationRequest(draft_id, "real-db-mock-key", revision, True, True)
     load = draft_service.load_draft_inputs
     observed_locks = []
@@ -186,7 +187,6 @@ def test_application_service_locks_funding_and_rejects_later_funding_revision(wo
     assert observed_locks == [True]
     assert draft_service.confirm_huanan_draft(store, user, request, clock=clock) == confirmed
 
-    stale_id, _ = create()
     with sessions() as db:
         create_account(db, user, AccountCreate(bank_code="MOCK", currency="TWD", balance="100"))
     stale = replace(request, draft_id=stale_id, idempotency_key="stale-key")
@@ -293,6 +293,9 @@ def test_http_flow_import_select_plan_review_confirm_and_retry(workspace, monkey
         assert draft["payment_reference"] == "DEMO-01"
         assert "0000000000" not in created.text
 
+        second = browser.post(draft_path, json=draft_request)
+        assert second.status_code == 200, second.json()
+        second_id = second.json()["data"]["draft"]["id"]
         confirm_path = f"{draft_path}/{draft['id']}/confirm"
         confirmation = {"reviewed": True, "extra_confirmed": True,
                         "idempotency_key": draft["id"], "expected_revision": draft["plan_revision"]}
@@ -303,9 +306,9 @@ def test_http_flow_import_select_plan_review_confirm_and_retry(workspace, monkey
         assert first.json()["data"]["status"] == "confirmed_mock"
         assert browser.post(confirm_path, json=confirmation).json() == first.json()
 
-        second = browser.post(draft_path, json=draft_request)
-        assert second.status_code == 200, second.json()
-        second_id = second.json()["data"]["draft"]["id"]
+        rejected = browser.post(draft_path, json=draft_request)
+        assert rejected.status_code == 409
+        assert rejected.json()["error"]["code"] == "OBLIGATION_ALREADY_CONFIRMED"
         assert browser.post("/api/v1/accounts", json=account).status_code == 201
         stale = browser.post(f"{draft_path}/{second_id}/confirm", json={
             **confirmation, "idempotency_key": second_id,
@@ -315,3 +318,29 @@ def test_http_flow_import_select_plan_review_confirm_and_retry(workspace, monkey
 
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(confirmation_rows)) == 1
+
+
+def test_concurrent_different_drafts_of_one_obligation_store_only_one_confirmation(workspace):
+    store, sessions, user, clock, snapshot, first = workspace
+    with store.locked_user(user) as drafts:
+        second = replace(first, draft_id=drafts.add_draft(MockDraft(snapshot, True)),
+                         idempotency_key="second-key")
+    simultaneous = Barrier(2, timeout=5)
+
+    def submit(request):
+        simultaneous.wait()
+        try:
+            return confirm_mock_draft(
+                store, user, request, clock=lambda: clock,
+                load_inputs=lambda drafts, saved: ConfirmationInputs(saved, True, Decimal("50000")),
+            ).status
+        except DraftRejected as error:
+            return error.code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(submit, request) for request in (first, second)]
+        assert sorted(task.result(timeout=10) for task in pending) == [
+            "OBLIGATION_ALREADY_CONFIRMED", "confirmed_mock",
+        ]
+    with sessions() as session:
+        assert session.scalar(select(func.count()).select_from(confirmation_rows)) == 1

@@ -21,6 +21,9 @@ class MemoryDrafts:
         return next((item for item in self.confirmations.values()
                      if item.request.draft_id == draft_id), None)
 
+    def has_confirmed_obligation(self, obligation_id):
+        return any(item.snapshot.obligation_id == obligation_id for item in self.confirmations.values())
+
     def get_draft(self, draft_id):
         return self.drafts.get(draft_id)
 

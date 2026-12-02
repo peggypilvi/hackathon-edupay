@@ -40,22 +40,32 @@ export async function createSelectedDraft(obligationId: string): Promise<DraftPr
   return response.data
 }
 
+export class DraftConfirmationError extends ApiError {
+  constructor(message: string, status: number, readonly code: string) { super(message, status) }
+}
+
 export async function confirmDraft(preview: DraftPreview) {
   const { draft } = preview
-  const response = await api<{ status: 'confirmed_mock'; is_mock: true }>(
-    '/huanan/drafts/' + encodeURIComponent(draft.id) + '/confirm',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        reviewed: true,
-        extra_confirmed: preview.requires_extra_confirmation,
-        expected_revision: draft.plan_revision,
-        idempotency_key: draft.id,
-      }),
-    },
-  )
-  if (response?.data?.status !== 'confirmed_mock' || response.data.is_mock !== true) {
+  const response = await fetch('/api/v1/huanan/drafts/' + encodeURIComponent(draft.id) + '/confirm', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      reviewed: true,
+      extra_confirmed: preview.requires_extra_confirmation,
+      expected_revision: draft.plan_revision,
+      idempotency_key: draft.id,
+    }),
+  })
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new DraftConfirmationError(
+      payload?.error?.message ?? '未收到確認結果，請重試同一筆草稿。',
+      response.status, payload?.error?.code ?? '',
+    )
+  }
+  if (payload?.data?.status !== 'confirmed_mock' || payload.data.is_mock !== true) {
     throw new ApiError('沒有收到有效的模擬確認結果，請重試同一筆草稿。', 502)
   }
-  return response.data
+  return payload.data as { status: 'confirmed_mock'; is_mock: true }
 }
