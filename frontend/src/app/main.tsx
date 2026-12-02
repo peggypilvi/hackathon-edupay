@@ -17,6 +17,7 @@ import comparisonIcon from '../assets/icons/comparison.webp'
 import fxIcon from '../assets/icons/fx.webp'
 import notificationsIcon from '../assets/icons/notifications.webp'
 import huananIcon from '../assets/icons/huanan.webp'
+import logo from '../assets/paypilot-logo.webp'
 import './styles.css'
 
 type View = typeof views[number]
@@ -122,12 +123,11 @@ const featureCopy: Record<View['path'], { icon: string; text: string }> = {
 function Landing() {
   return <div className="landing-page">
     <header className="landing-top"><div>
-      <span className="brand"><span className="brand-mark">E</span>EduPay AI<small>海外繳費</small></span>
-      <span className="badge">模擬模式</span>
+      <span className="brand"><img className="brand-logo" src={logo} alt="" width={40} height={40} />PayPilot AI<small>海外繳費</small></span>
     </div></header>
     <section className="hero"><div className="hero-inner">
       <span className="eyebrow">AI Banking Agent × Open Finance</span>
-      <h1>海外繳費，交給 AI 幫你規劃</h1>
+      <h1 className="hero-title"><span className="hero-logo"><img src={logo} alt="" width={96} height={96} /></span>PayPilot AI</h1>
       <p>要付多少、何時付、怎麼付、用哪個帳戶付，一個工作區整理繳費文件、比較付款方式並規劃換匯。不需華南帳戶即可使用示範。</p>
       <Link className="button" to="/dashboard">開始規劃海外繳費</Link>
     </div></section>
@@ -137,7 +137,7 @@ function Landing() {
         <h2>{view.title}</h2><p>{featureCopy[view.path].text}</p>
       </Link>)}
     </section>
-    <footer className="site-footer"><div>EduPay AI 黑客松原型 · 銀行帳戶、匯率、優惠與交易皆為模擬資料，不代表真實金融服務。</div></footer>
+    <footer className="site-footer"><div>PayPilot AI 黑客松原型 · 銀行帳戶、匯率、優惠與交易皆為模擬資料，不代表真實金融服務。</div></footer>
   </div>
 }
 

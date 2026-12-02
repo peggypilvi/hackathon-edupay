@@ -138,4 +138,5 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 - **相容性**：各模組沿用 `--accent`、`--line`、`--muted`，會自動換成新色。全域按鈕規則用 `:where()`（優先度 0），模組自訂的按鈕 class（`.b-link`、`.b-secondary`、`.a-secondary`、`.draft-secondary`）維持原樣，只有沒有 class 的主要按鈕會有 hover 陰影。舊的全域 `aside`／`nav`／`header` 選擇器已移除，`ComparisonPage` 的 `<aside>` 不再被套上側欄樣式。
 - **字級**：`html { font-size: 112.5% }`（基準 16px → 18px）。各模組都用 rem，所有頁面文字與間距會一起放大，請 A/B/D 確認版面沒有擠壓。
 - **首頁卡片**：7 張，標題直接取導覽列 `views` 的頁面名稱，圖示放在 `frontend/src/assets/icons/`（每張約 5KB）。
+- **品牌更名（2026-12-02）**：前端顯示名稱改為 **PayPilot AI**（導覽列、首頁主標、頁尾、瀏覽器分頁標題與 favicon），使用自製指南針＋信用卡標誌 `frontend/src/assets/paypilot-logo.webp`。移除頁首「模擬模式」標籤；模擬標示改由頁尾及各頁的「模擬資料」標籤呈現。B 的 `FundingPage.tsx` 同意文字與 docs 內的 EduPay 名稱尚未更改，需 owner 決定。
 - **驗證**：`npm run build` 通過；以 headless Chrome 截圖檢查首頁、智慧換匯、付款方案（1400px）與 500px 窄螢幕版面，無水平溢出。A/B/D 有資料時的頁面請 owner 在 PR 中確認。

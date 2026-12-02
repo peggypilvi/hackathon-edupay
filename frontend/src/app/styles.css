@@ -1,4 +1,4 @@
-/* 共用主題（D 維護）。視覺參考華南銀行官網的配色與元件風格；只用 EduPay 自有標誌，不使用華南商標或圖片。
+/* 共用主題（D 維護）。視覺參考華南銀行官網的配色與元件風格；只用 PayPilot AI 自有標誌，不使用華南商標或圖片。
    各模組 CSS 透過下列 token 取得一致外觀：--accent、--line、--muted 等。 */
 :root {
   font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
@@ -29,7 +29,7 @@ a { color: inherit; }
 .site-header { position: sticky; top: 0; z-index: 10; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .06); }
 .site-header-inner { max-width: 80rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem); height: 84px; display: flex; align-items: center; gap: 2rem; }
 .brand { display: flex; align-items: center; gap: .65rem; font-weight: 700; font-size: 1.2rem; text-decoration: none; color: var(--ink); white-space: nowrap; }
-.brand-mark { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 50%; color: #fff; background: var(--accent); font-weight: 800; }
+.brand-logo { display: block; width: 2.4rem; height: 2.4rem; object-fit: contain; }
 .brand small { display: inline; margin: 0 0 0 .1rem; font-size: .78rem; font-weight: 500; color: var(--muted); }
 .main-nav { display: flex; align-items: stretch; gap: 1.6rem; height: 100%; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .main-nav::-webkit-scrollbar { display: none; }
@@ -37,8 +37,6 @@ a { color: inherit; }
 .main-nav a:hover { color: var(--accent); }
 .main-nav a.active { color: var(--accent); }
 .main-nav a.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 20px; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent); }
-.badge { display: inline-flex; align-items: center; gap: .35rem; color: var(--accent); background: var(--accent-soft); border-radius: 20rem; padding: .35rem .85rem; font-size: .85rem; font-weight: 600; white-space: nowrap; }
-.badge::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: var(--accent); }
 
 /* ---------------------------------------------------------------- 內容區 */
 .page-band { background: linear-gradient(180deg, #fff 0%, var(--surface) 100%); border-bottom: 1px solid var(--line); }
@@ -82,6 +80,9 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
 .hero .eyebrow { display: inline-block; padding: .3rem .8rem; border-radius: 20rem; background: rgba(255, 255, 255, .16); font-size: .85rem; font-weight: 600; }
 .hero h1 { margin: 1.1rem 0 1rem; font-size: clamp(2rem, 5vw, 3.2rem); color: #fff; line-height: 1.25; }
 .hero h1::before { display: none; }
+.hero-title { display: flex; align-items: center; gap: clamp(.9rem, 2.5vw, 1.4rem); }
+.hero-logo { display: grid; place-items: center; flex: none; width: clamp(4.5rem, 9vw, 6.5rem); height: clamp(4.5rem, 9vw, 6.5rem); border-radius: 1.4rem; background: #fff; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.hero-logo img { width: 86%; height: 86%; object-fit: contain; }
 .hero p { max-width: 40rem; margin: 0 0 2rem; font-size: 1.08rem; line-height: 1.8; color: rgba(255, 255, 255, .92); }
 .hero .button { color: var(--accent); background: #fff; border-color: #fff; font-size: 1.05rem; padding: .8rem 1.6rem; }
 .hero .button:hover { color: var(--accent-hover); background: #fff; }
@@ -100,5 +101,4 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
   .site-header-inner { height: auto; flex-wrap: wrap; gap: .25rem 1rem; padding-top: .75rem; }
   .main-nav { order: 3; flex-basis: 100%; height: 48px; gap: 1.25rem; }
   .main-nav a.active::after { bottom: 4px; }
-  .site-header-inner .badge { margin-left: auto; }
 }
