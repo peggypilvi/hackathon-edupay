@@ -81,6 +81,29 @@ def test_bedrock_extractor_rejects_non_json_output() -> None:
         asyncio.run(extractor.extract(content=b"synthetic", mime_type="image/png"))
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        '```json\n{"proposed_obligations": []}\n```',
+        '```\n{"proposed_obligations": []}\n```',
+        'Here is the result:\n{"proposed_obligations": []}\nLet me know if you need more.',
+        '  {"proposed_obligations": []}  ',
+    ],
+)
+def test_json_parser_accepts_code_fence_and_surrounding_prose(text: str) -> None:
+    from app.modules.documents.extractor import _parse_json_payload
+
+    assert _parse_json_payload(text) == {"proposed_obligations": []}
+
+
+@pytest.mark.parametrize("text", ["no json here", '{"a": ', "[1, 2]", "```json\n[1]\n```", ""])
+def test_json_parser_still_rejects_non_objects_and_broken_json(text: str) -> None:
+    from app.modules.documents.extractor import _parse_json_payload
+
+    with pytest.raises(DocumentExtractionOutputError):
+        _parse_json_payload(text)
+
+
 def test_bedrock_extractor_surfaces_provider_errors() -> None:
     class FailingClient:
         def converse(self, **request: object) -> dict[str, object]:

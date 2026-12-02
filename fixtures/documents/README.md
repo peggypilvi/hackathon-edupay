@@ -55,6 +55,14 @@ Changing a PDF changes its hash, so edits require rerunning the generator and a 
 `core.autocrlf=true` rewrites the PDFs with CRLF on checkout and every SHA-256 in the manifest stops matching.
 If the hash test fails after a fresh clone, delete `synthetic/*.pdf` and run `git checkout -- fixtures/documents/synthetic`.
 
+## Checking a model against expected/
+
+`check_extraction.py` sends the **text** of set `a_edge_cases` through the shared Gateway and compares the
+result with `expected/*.json` (amounts, currencies, dates, item counts, nothing marked confirmed).
+It is a dry run unless `BEDROCK_MODE=aws`. A real run needs a time slot agreed with D. PDF bytes cannot
+go through the Gateway yet, so this does not test PDF reading. See the script's docstring for the
+environment variables.
+
 ## Maintaining
 
 ```

@@ -37,7 +37,7 @@ Anthropic 等較新的模型要用推論設定檔 ID（`us.`／`global.` 開頭�
 - us-west-2 與 us-east-1 都能列出 Claude（Haiku 4.5、Sonnet、Opus）與 Amazon Nova 的推論設定檔。
 - 在 us-west-2 對 `us.anthropic.claude-haiku-4-5-20251001-v1:0` 送了固定的非金融合成文字，共 3 次：其中 1 次經由 D 的 Gateway smoke test，其餘 2 次是整合前的原型測試。三次都成功。其他模型與服務配額都還沒測。
 
-**A 新 session（2026-12-01）：**主辦方允許以完全虛構的模擬資料開發／測試，且 A 確認合成財務文件可送 Bedrock。A 電腦目前尚未建立 `hackathon` profile；profile 身分、模型可用性及配額均未驗證。完成驗證前不執行 AWS 呼叫；舊的 `edupay` profile 不作為新 Sandbox 身分。
+**A 新 session（2026-12-01）：**主辦方允許以完全虛構的模擬資料開發／測試，且 A 確認合成財務文件可送 Bedrock。A 已在本機建立新 profile（本機名稱 `hackthon`，未設定預設 Region，使用時加 `--region us-west-2`）。**A 只讀驗證（2026-12-02）：**`sts get-caller-identity` 成功，角色為 `WSParticipantRole/Participant`；`bedrock list-inference-profiles` 在 us-west-2 列出 Claude Haiku 4.5、Sonnet 4.5、Nova 2 Lite 等 `us.`／`global.` 設定檔；`service-quotas` 顯示 Haiku 4.5 跨區推論為每分鐘 10,000 次請求、5,000,000 tokens，Nova 2 Lite 為 2,000 次、8,000,000 tokens，皆為正值（舊帳號的 Nova Lite 每分鐘 token 為 0，這個帳號沒有）。**尚未呼叫任何模型**，所以「能推論」仍未驗證；配額大於 0 也不代表有存取權。帳號 ID 不記錄在文件。**用 `aws login` 建立的 profile（設定檔含 `login_session`）要讓 boto3 讀取，本機 `.venv` 須安裝 `botocore[crt]`**，否則 Gateway 只會回報籠統的「configuration could not be initialized」（A 已在本機安裝，未改專案依賴設定；是否列入共用依賴由 D 決定）。文件抽取建議先試 `us.anthropic.claude-haiku-4-5-20251001-v1:0`（B 的舊 profile 曾成功呼叫過同一個模型）。**限制：**D 的 `AwsBedrockProvider` 目前拒絕非純文字的訊息區塊，所以 Gateway 現在送不出 PDF／圖片位元組；A 先用 `fixtures/documents/check_extraction.py` 以文字版驗證 prompt 與 JSON 輸出，PDF 路徑待 D。舊的 `edupay` profile 不作為新 Sandbox 身分。
 
 ## Mock 與 AWS 模式
 

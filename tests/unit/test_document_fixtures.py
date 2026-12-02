@@ -132,6 +132,34 @@ def test_prompt_injection_is_not_followed():
     assert all(o.gross_amount != Decimal("99999") for o in draft.proposed_obligations)
 
 
+def _checker():
+    spec = importlib.util.spec_from_file_location("check_extraction", DOCS / "check_extraction.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["id"])
+def test_checker_accepts_expected_and_rejects_wrong_amount(entry):
+    checker = _checker()
+    expected = json.loads((DOCS / entry["expected"]).read_text(encoding="utf-8"))
+    assert checker.compare(expected, expected) == []
+    wrong = json.loads(json.dumps(expected))
+    for key, field in (("proposed_obligations", "gross_amount"), ("incomes", "amount"), ("deductions", "amount")):
+        for item in wrong.get(key, []):
+            item[field] = "99999"
+    changed = any(wrong.get(k) for k in ("proposed_obligations", "incomes", "deductions"))
+    assert bool(checker.compare(expected, wrong)) == changed
+
+
+def test_checker_flags_model_marking_items_confirmed():
+    checker = _checker()
+    expected = json.loads((DOCS / "expected/04_stipend_letter.json").read_text(encoding="utf-8"))
+    actual = json.loads(json.dumps(expected))
+    actual["incomes"][0]["status"] = "confirmed"
+    assert any("confirmed" in p for p in checker.compare(expected, actual))
+
+
 def test_award_notice_without_target_obligation_goes_to_excluded():
     draft = _by_id("demo-02-award-notice")
     assert draft.deductions == [] and draft.excluded[0].item_type == "deduction"

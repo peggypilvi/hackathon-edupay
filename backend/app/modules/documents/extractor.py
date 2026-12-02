@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 from collections.abc import Mapping
 from functools import lru_cache
 from typing import Protocol, cast
@@ -49,13 +50,33 @@ class DocumentExtractionOutputError(Exception):
     """Raised when the extraction service does not return a JSON object."""
 
 
+_FENCE = re.compile(r"^\s*```[A-Za-z0-9_-]*\s*\n(.*?)\n\s*```\s*$", re.DOTALL)
+
+
+def _json_candidates(text: str) -> list[str]:
+    """Candidate JSON strings: the raw text, then text without a markdown code fence,
+    then the outermost braces (models sometimes add a sentence before or after)."""
+    candidates = [text]
+    fenced = _FENCE.match(text)
+    if fenced:
+        candidates.append(fenced.group(1))
+    start, end = text.find("{"), text.rfind("}")
+    if 0 <= start < end:
+        candidates.append(text[start : end + 1])
+    return candidates
+
+
 def _parse_json_payload(text: str) -> dict[str, object]:
-    try:
-        payload = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise DocumentExtractionOutputError(
-            "The extraction provider returned invalid JSON."
-        ) from error
+    # Output is still untrusted: the caller validates the result with ImportDraft.
+    payload: object = None
+    for candidate in _json_candidates(text):
+        try:
+            payload = json.loads(candidate)
+            break
+        except json.JSONDecodeError:
+            continue
+    else:
+        raise DocumentExtractionOutputError("The extraction provider returned invalid JSON.")
     if not isinstance(payload, dict):
         raise DocumentExtractionOutputError(
             "The extraction provider response must be a JSON object."

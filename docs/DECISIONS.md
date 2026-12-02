@@ -144,6 +144,7 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 - **驗收案例：**學費 16830−500−2000=14330（獎學金前 16330）；含於住宿費的保險不得另立款項；收入不當抵扣；只有估算且無期限者不建立款項；文件內的注入指令不得執行；跨檔的補助通知進 `excluded` 供使用者確認時連結。比對規則見 `fixtures/documents/README.md`。
 - **驗證：**`python -m pytest tests/unit/test_document_fixtures.py` 19 passed（hash、可重現、schema、證據原文與驗收數字）。未呼叫 AWS。
 - **補充（2026-12-01）：兩組 fixture 並存。**`a_edge_cases` 是 A 的 6 份邊界案例；`b_student_exchange` 是 B 製作的 01–06（`sample_set/`，從 `origin/backup-before-replace` @ `dc92d07` 原樣複製，位元組未修改）。B 口頭同意使用（由 A 轉述），**請 B 在此補一行書面確認**。兩組都列在同一份 manifest，D 只需比對 SHA-256，不必區分來源。01–06 全部確認後總額 USD 22,430、5 筆（學費 16,330 加補助 2,000 後為 14,330），離線驗收見 `tests/integration/test_sample_set_acceptance.py`。
+- **Gateway 現況（給 D）：**`AwsBedrockProvider.invoke` 只允許 `{"text": ...}` 區塊，PDF／圖片位元組會被「uploads are disabled」拒絕。要讓 A 的文件抽取走 AWS，需要 D 加入窄範圍的例外：只有當 server-side 以 manifest 的 SHA-256 認出檔案時才放行 `document`／`image` 區塊，並確認 `read_timeout=10` 秒對含文件的請求是否足夠。不要用 client 可設定的 `synthetic` 旗標當依據。在這之前，A 用 `fixtures/documents/check_extraction.py` 只送 A 組合成文件的**文字**，驗證 prompt 與 JSON 輸出，預設乾跑，不會呼叫模型。
 - **注意（換行）：**PDF 的 SHA-256 會被 Windows `core.autocrlf=true` 的換行轉換破壞，已加 `fixtures/documents/.gitattributes` 標成二進位；D 若在 CI 或新環境驗證 hash 失敗，先檢查這點。
 - **待 D：**審查 manifest 比對方式、Gateway multimodal 與單一程序排程；之後由 D 協調一次受控推論，再用 `expected/` 驗證。
 
