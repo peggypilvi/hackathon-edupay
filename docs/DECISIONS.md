@@ -187,3 +187,17 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 - **驗證：**`tests/unit/test_document_extractor.py` 新增清理規則測試；後端全套 204 passed。實測 A 組 6 份合成文件文字（累計約 14 次請求抵達模型），6 份都曾通過 `fixtures/documents/check_extraction.py` 的比對，但不是同一版程式整批跑出的結果，最終版整批重跑尚未做。
 - **未驗證：**PDF／圖片位元組（Gateway 目前拒絕非文字區塊）、B 的 01–06、模型輸出的穩定度（每份只跑過一次）。
 - **狀態：**A 已實作，待 D 審查。
+
+## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
+各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
+
+| 對象 | 請求 | 細節在哪一節 | 狀態 |
+|---|---|---|---|
+| D | 審查 A 抽取層的 6 條清理規則（只改 `documents/extractor.py`，不改 API、schema、Gateway） | 「A 文件抽取層：模型輸出的清理規則」 | 待回覆 |
+| D | 讓 Gateway 能送出 PDF／圖片：只有 server-side 以 manifest 的 SHA-256 認出檔案時，才放行 `document`／`image` 區塊；並確認 `read_timeout=10` 秒對含文件的請求是否足夠。目前 `AwsBedrockProvider` 會拒絕所有非文字區塊 | 「A 合成文件 fixture 與 provenance 清單」的「Gateway 現況（給 D）」 | 待回覆 |
+| D | 確認 A 的回覆：只提供使用者已確認的收款資料（`get_obligations` 的 `recipient_details`），不附來源證據；確認頁目前沒有收款帳號欄位，H2 demo 需要哪些必要欄位請告知 | 「A 回覆 D：H2 收款資料來源」 | 待回覆 |
+| D | Gateway 錯誤訊息帶出底層例外類型（不含憑證），並在啟動時把 `AWS_REGION` 同步給 `AWS_DEFAULT_REGION`；`aws login` 的 profile 需要 `botocore[crt]`，是否列入共用依賴請決定 | `docs/AWS_SETUP.md` 的 A 驗證段落 | 待回覆 |
+| D | 排一個 Bedrock 時段，用 PDF 做受控推論，比對 `fixtures/documents/expected/` | 「A 合成文件 fixture 與 provenance 清單」 | 待 PDF 路徑完成 |
+| C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | 待回覆，C 同意前 A 不實作 |
+| B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 待回覆 |
+| B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`peggy` 尚未合併進 `Tina` 或 `main`，何時合併請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |
