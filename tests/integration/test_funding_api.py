@@ -582,6 +582,12 @@ def test_options_include_bank_board_rates(planned):
     bank_rates.refresh(session, fetch=lambda url, body=None: pages.get(url, "[]"), force=True)
     gen.close()
     data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
+    assert not [o for o in data["eligible_options"] if o["method"] == "wire"]  # 在這兩家都沒有帳戶
+    assert any(o["method"] == "wire" and "沒有帳戶" in (o["reason"] or "") for o in data["ineligible_options"])
+    for bank_id in ("yuanta", "esun"):
+        client.post("/api/v1/accounts", json={"type": "deposit", "currency": "TWD", "balance": "1000000",
+                                              "bank_code": bank_id, "bank_id": bank_id})
+    data = client.get(f"/api/v1/obligations/{obligation_id}/options").json()["data"]
     providers = {o["provider"] for o in data["eligible_options"] if o["method"] == "wire"}
     assert providers == {"元大", "玉山"}  # 有官網牌告時不再列示範匯率
     yuanta = next(o for o in data["eligible_options"] if o["provider"] == "元大")
@@ -598,6 +604,10 @@ def test_huanan_offer_rebased_on_huanan_board_and_existing_fx_summary(planned):
     _, obligation_id, users, _ = planned
     gen, session = _session_for(planned)
     bank_rates.refresh(session, fetch=lambda url, body=None: hncb if "hncb" in url else "[]", force=True)
+    from app.modules.funding.models import FinancialAccount
+    for row in session.query(FinancialAccount).filter(FinancialAccount.currency == "USD"):
+        row.bank_id = "hncb"  # 既有美元在華南：從華南匯出才會用到
+    session.commit()
     data = options(session, users[0], obligation_id, offers=[dict(OFFER)])
     gen.close()
     offer = next(o for o in data["eligible_options"] if o["offer_applied"])

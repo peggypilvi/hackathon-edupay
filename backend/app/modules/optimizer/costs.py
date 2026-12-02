@@ -9,8 +9,9 @@
 - 信用卡以國際組織清算日匯率計價；比較時用各銀行牌告中價估算（card_rate），並檢查卡片是否開啟國外交易、
   回饋是否適用線上／海外、活動是否到期。
 - 尚未到期的外幣定存不算可用；另外列出「提前解約」的估計利息損失供參考（locked_fx）。
-- 錢放在哪：電匯要從該行帳戶扣台幣。該行台幣不夠就加計跨行轉入手續費，並提醒非約定轉帳上限、
-  沒有該行帳戶要先開戶；既有外幣在別家時提醒要先轉過去。
+- 只比較使用者有帳戶的銀行（華南例外：合作銀行，沒有帳戶也列出並標「需先開戶」）。
+- 錢放在哪：電匯要從該行帳戶扣台幣。該行台幣不夠就加計跨行轉入手續費，並提醒非約定轉帳上限。
+  既有外幣只在從持有它的那家銀行匯出時使用；外幣跨行轉帳實務上麻煩，不考慮，其他銀行的方案全額換匯。
 - 機會成本：信用卡到繳款日才扣款，這段期間台幣留在活存的利息算進成本（負值）；電匯提醒最晚匯出日；
   既有外幣另算「留著外幣多領的利息」對比「多付的買賣價差」（只供參考）。
 
@@ -38,6 +39,7 @@ ZERO = Decimal("0")
 INTERBANK_TRANSFER_FEE = Decimal("15")   # 網銀跨行轉帳一般手續費（不少數位帳戶有免費次數）
 NON_DESIGNATED_LIMIT = Decimal("50000")  # 非約定轉帳每筆上限（每日 10 萬、每月 20 萬）
 CARD_POSTING_DAYS = 2                    # 刷卡到入帳（清算）通常 1–3 天
+PARTNER_BANK_ID = "hncb"                 # 華南：沒有帳戶也列入比較（開戶即可用）
 
 
 @dataclass
@@ -118,7 +120,7 @@ def _deadline_reason(send_by: date, today: date | None) -> str | None:
 
 def _wire(obligation, amount, fx_used, rate, fees, today, *, provider, revision,
           fx_discount=ZERO, fee_discount=ZERO, offer=False, existing_rate=None,
-          profile=None, bank_id=None, bank_name=None) -> PaymentOption:
+          profile=None, bank_id=None, bank_name=None, fx_elsewhere=ZERO) -> PaymentOption:
     ask = dec(rate["ask"]) - fx_discount
     currency = obligation["currency"]
     send_by = latest_send_date(obligation["due_date"], fees.wire_business_days)
@@ -153,7 +155,7 @@ def _wire(obligation, amount, fx_used, rate, fees, today, *, provider, revision,
     fees_twd = fee + cable + intermediary
     if profile is not None and bank_id:
         fees_twd += _wire_funding(option, profile, bank_id, bank_name or provider,
-                                  new_fx + fees_twd, fx_used, currency, send_by, today)
+                                  new_fx + fees_twd, fx_used, currency, send_by, today, fx_elsewhere)
     option.cost_twd = round_twd(fx_value + fees_twd)
     option.new_cash_twd = round_twd(new_fx + fees_twd)
     return option
@@ -175,7 +177,7 @@ def _funding_profile(accounts: Sequence[Mapping[str, Any]], currency: str) -> di
         if a.get("type") == "deposit" and a.get("currency") == "TWD":
             if bank:
                 twd_by_bank[bank] = twd_by_bank.get(bank, ZERO) + max(free, ZERO)
-        elif a.get("type") == "fx_deposit" and a.get("currency") == currency:
+        elif a.get("type") in ("deposit", "fx_deposit") and a.get("currency") == currency and currency != "TWD":
             if bank:
                 fx_by_bank[bank] = fx_by_bank.get(bank, ZERO) + max(free, ZERO)
         else:
@@ -199,13 +201,14 @@ def _bank_name(bank_id: str) -> str:
     return info.get("short_name") or bank_id
 
 
-def _wire_funding(option, profile, bank_id, bank_name, need_twd, fx_used, currency, send_by, today) -> Decimal:
+def _wire_funding(option, profile, bank_id, bank_name, need_twd, fx_used, currency, send_by, today,
+                  fx_elsewhere=ZERO) -> Decimal:
     """電匯要從該行帳戶扣款：台幣夠不夠、要不要先轉帳或開戶；回傳要加計的費用。"""
     extra = ZERO
     here = profile["twd_by_bank"].get(bank_id, ZERO)
     if bank_id not in profile["banks"]:
         option.needs_new_account = True
-        option.notes.append(f"你還沒有{bank_name}的帳戶：要先開立台幣與外幣帳戶（多數可線上開戶），"
+        option.notes.append(f"你還沒有{bank_name}的帳戶：要先開立台幣與外幣帳戶（可線上開戶），"
                             "開戶與設定約定轉帳都要預留幾個工作日。")
     if need_twd > 0 and here >= need_twd:
         option.notes.append(f"你在{bank_name}的台幣足夠，直接從該帳戶扣款，不用先轉帳。")
@@ -219,12 +222,9 @@ def _wire_funding(option, profile, bank_id, bank_name, need_twd, fx_used, curren
         if shortfall > NON_DESIGNATED_LIMIT:
             text += "非約定轉帳每筆上限 5 萬、每日 10 萬，這筆要先設定約定轉帳帳戶或臨櫃辦理。"
         option.notes.append(text)
-    if fx_used > 0:
-        elsewhere = [b for b, amt in profile["fx_by_bank"].items() if amt > 0 and b != bank_id]
-        if elsewhere:
-            names = "、".join(_bank_name(b) for b in elsewhere)
-            option.notes.append(f"你的既有 {currency} 在{names}：從{bank_name}匯出要先把外幣轉過去"
-                                f"（外幣跨行匯款另有手續費，這裡未計入），或改從{names}匯出。")
+    if fx_elsewhere > 0:
+        option.notes.append(f"這筆款項可用的既有外幣有 {fmt(fx_elsewhere)} {currency} 不在{bank_name}，不會用在這個方案"
+                            f"（外幣跨行轉帳實務上麻煩，不考慮），這筆外幣保留不動，這裡改用台幣換匯。")
     if today is not None and send_by > today and profile.get("twd_rate"):
         days = (send_by - today).days
         interest = need_twd * profile["twd_rate"] * days / 365
@@ -424,6 +424,25 @@ def compare_options(
                                     connections=connections, revision=revision)
     fx_used = min(amount, allocation.allocated_for(str(obligation["id"])))
     profile = _funding_profile(accounts, currency)
+    bank_of = {str(a["id"]): a.get("bank_id") for a in accounts}
+    taken_by_others: dict[str | None, Decimal] = {}
+    for item in allocation.allocations:
+        if str(item.obligation_id) != str(obligation["id"]):
+            key = bank_of.get(str(item.account_id))
+            taken_by_others[key] = taken_by_others.get(key, ZERO) + item.amount
+
+    def fx_for(bank_id):
+        """從這家銀行匯出能用的既有外幣：同一家銀行的外幣（扣掉已分給其他款項的），上限是這筆分到的額度。
+
+        沒有銀行代號的報價（示範匯率）沿用整體分配。"""
+        if not bank_id:
+            return fx_used, ZERO
+        free = profile["fx_by_bank"].get(bank_id, ZERO) - taken_by_others.get(bank_id, ZERO)
+        here = min(fx_used, max(free, ZERO))
+        return here, fx_used - here
+
+    def has_account(bank_id):
+        return not bank_id or bank_id == PARTNER_BANK_ID or bank_id in profile["banks"]
     existing_rate = dec(existing_fx["rate"]) if existing_fx and existing_fx.get("rate") else None
     merchant_rate = dec(obligation.get("card_merchant_fee_rate",
                                        rules.get("card_merchant_fee_rate", "0")))
@@ -436,13 +455,16 @@ def compare_options(
         options.append(PaymentOption(obligation["id"], "wire", "—", False,
                                      reason=f"沒有 {currency} 匯率", revision=revision))
     for rate in fx_rates:
+        if not has_account(rate.get("bank_id")):
+            continue  # 只在使用者有帳戶的銀行之間比較
         provider = str(rate.get("provider", "bank"))
         bank_fees = (wire_fees or {}).get(provider)
         if bank_fees is not None:
             bank_fees = replace(bank_fees, wire_business_days=fees.wire_business_days)
-        options.append(_wire(obligation, amount, fx_used, rate, bank_fees or fees, today,
+        fx_here, fx_elsewhere = fx_for(rate.get("bank_id"))
+        options.append(_wire(obligation, amount, fx_here, rate, bank_fees or fees, today,
                              provider=provider, revision=revision, existing_rate=existing_rate,
-                             profile=profile, bank_id=rate.get("bank_id")))
+                             profile=profile, bank_id=rate.get("bank_id"), fx_elsewhere=fx_elsewhere))
     if fx_rates:
         primary = fx_rates[0]
         if card_rate and card_rate.get("mid"):
@@ -458,12 +480,18 @@ def compare_options(
                 continue
             base = next((r for r in fx_rates if r.get("provider") == offer.get("base_provider")),
                         primary)
-            options.append(_wire(obligation, amount, fx_used, base, fees, today,
+            fx_here, fx_elsewhere = fx_for(base.get("bank_id"))
+            options.append(_wire(obligation, amount, fx_here, base, fees, today,
                                  provider=str(offer.get("provider", "offer")), revision=revision,
                                  fx_discount=dec(offer.get("fx_discount") or 0),
                                  fee_discount=dec(offer.get("fee_discount") or 0), offer=True,
                                  existing_rate=existing_rate, profile=profile,
-                                 bank_id=base.get("bank_id"), bank_name=base.get("provider")))
+                                 bank_id=base.get("bank_id"), bank_name=base.get("provider"),
+                                 fx_elsewhere=fx_elsewhere))
+    skipped = [r for r in fx_rates if not has_account(r.get("bank_id"))]
+    if fx_rates and len(skipped) == len(fx_rates):
+        options.append(PaymentOption(obligation["id"], "wire", "電匯", False, revision=revision,
+                                     reason="你在有官網牌告的銀行都沒有帳戶；可在資金頁新增帳戶並選擇銀行"))
     if ach := _ach(obligation, rules, revision=revision):
         options.append(ach)
 

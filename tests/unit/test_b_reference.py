@@ -140,7 +140,8 @@ def test_each_bank_wire_fees_used_in_comparison(session, monkeypatch):
     fees = {r["provider"]: bank_rates.wire_fee_schedule(r["bank_id"]) for r in rates}
     obligation = {"id": "t", "currency": "USD", "gross_amount": "10000", "due_date": "2027-07-15",
                   "allowed_methods": ["wire"]}
-    result = compare_options(obligation, [], rates, wire_fees=fees, today="2026-12-02")
+    owned = [_acct(b, "TWD", "0", bank_id=b) for b in ("yuanta", "esun", "sinopac", "dbs", "post")]
+    result = compare_options(obligation, owned, rates, wire_fees=fees, today="2026-12-02")
     by = {o.provider: o for o in result.eligible_options}
     assert set(by) == {"元大", "玉山", "華南", "永豐", "星展"}  # 郵局有牌告但沒有電匯收費資料，不列入比較
     # 元大：0.05%（330,110 × 0.0005 = 165 → 最低 200）＋郵電 400；玉山網銀：固定 100＋郵電 300
@@ -308,7 +309,23 @@ def test_wire_checks_where_the_twd_is():
     assert by["華南"].fee_breakdown["transfer_in_twd"] == Decimal("15")  # 華南台幣不夠，要跨行轉入
     assert any("約定轉帳" in n for n in by["華南"].notes)                 # 超過非約定轉帳 5 萬上限
     assert "transfer_in_twd" not in by["玉山"].fee_breakdown and any("直接從該帳戶扣款" in n for n in by["玉山"].notes)
-    assert by["永豐"].needs_new_account and not by["玉山"].needs_new_account
+    assert "永豐" not in by and not by["玉山"].needs_new_account  # 沒有永豐帳戶：不列入比較
+
+
+def test_only_owned_banks_plus_huanan_and_fx_stays_at_its_bank():
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "10000", "due_date": "2027-07-15",
+               "allowed_methods": ["wire"]}
+    es = _acct("e", "TWD", "500000", bank_id="esun")
+    usd = _acct("u", "USD", "3000", type="fx_deposit", bank_id="esun")
+    result = compare_options(tuition, [es, usd], BANK_WIRES, today="2026-12-02",
+                             existing_fx={"rate": "33", "basis": "replacement"})
+    by = {o.provider: o for o in result.eligible_options}
+    assert set(by) == {"華南", "玉山"}                     # 沒有華南帳戶也列出（合作銀行），永豐不列
+    assert by["華南"].needs_new_account
+    assert by["玉山"].fee_breakdown["existing_fx_used"] == Decimal("3000")  # 外幣在玉山，從玉山匯才用得到
+    assert by["華南"].fee_breakdown["existing_fx_used"] == Decimal("0")     # 不考慮外幣跨行轉帳，全額換匯
+    assert by["華南"].fee_breakdown["converted_twd"] == Decimal("330000")
+    assert any("保留不動" in n for n in by["華南"].notes)
 
 
 def test_card_float_interest_until_due_date():

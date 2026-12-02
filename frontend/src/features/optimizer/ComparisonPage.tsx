@@ -76,9 +76,9 @@ function ExistingFxPanel({ fx, locked, currency }: { fx?: ExistingFx | null; loc
   return <aside className="b-panel b-fx-panel" aria-label="既有外幣怎麼算">
     <h3>既有外幣怎麼算</h3>
     {fx && <>
-      <p>這筆款項會先用你已有的 {money(fx.amount, currency)}
+      <p>從持有外幣的銀行匯出時，會先用你已有的 {money(fx.amount, currency)}
         （{fx.sources.map((s) => `${s.name ?? '外幣帳戶'} ${money(s.amount, currency)}`).join('、')}），
-        只有不足的部分才需要換匯。</p>
+        只有不足的部分才需要換匯。從其他銀行匯出則全額用台幣換匯，外幣保留不動（外幣跨行轉帳實務上麻煩，不考慮）。</p>
       <p>所有方案都把這筆外幣算成每 1 {currency} = TWD {fx.value_rate ?? '—'}：{fx.basis_source}。
         這樣比較的是「付款方式」本身的差別，不會因為從哪家銀行匯出而讓既有外幣變貴。</p>
       {fx.avg_cost_rate && <p className="b-muted">你當初的平均買入匯率是 {fx.avg_cost_rate}，
