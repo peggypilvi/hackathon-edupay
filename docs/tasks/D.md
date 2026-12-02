@@ -19,7 +19,8 @@ huanan 模組、users/bank_offers/transactions；共用 UI/DB/registry、部署�
 - [x] H2 華南頁面離線草稿預覽、兩次人工核對及版本失效示範。
 - [x] H2 草稿持久化、唯一約束及併發驗收提案記入 DECISIONS.md，待 A/B/C 審查。
 - [x] H2 讀取 A 的收款欄位、B 的選定方案與資金版本、C 的計畫 ID／revision，組成可測試的唯讀草稿快照。
-- [ ] H2 審查並接入資料庫草稿與冪等紀錄，驗證 A/B/C 併發一致性後接確認端點及前端。
+- [x] H2 PostgreSQL 儲存原型驗證同時重送、唯一性、隔離與交易回滾。
+- [ ] H2 審查並接入共用 migration，驗證 A/B/C 併發一致性後接確認端點及前端。
 - [ ] 跑 A–D 整合 Demo 與 GitHub Actions，記錄測試結果及待整合項目。
 - [ ] P0 通過後再評估 H3 交易同步與 H4 虛擬資金專區。
 
@@ -44,3 +45,5 @@ AWS Gateway 驗證：Mock smoke test、Docker 離線 pytest（82 通過）、`ma
 
 H2 資料接線驗證：Docker Mock 模式下 `python -m pytest -p no:cacheprovider` 128 項通過，含兩項新整合測試。
 `alembic heads` 為單一 `0006_fx_agent`，`alembic upgrade head --sql` 通過；未在 PostgreSQL 執行遷移或寫入草稿。
+
+H2 儲存原型驗證：隔離 PostgreSQL 16 以 `alembic upgrade head` 遷移至 `0006_fx_agent`，使用 `EDUPAY_H2_TEST_DATABASE_URL` 開啟 opt-in 測試，後端 130 項通過。原型表單獨建立於測試 schema，未加入共用 Alembic。

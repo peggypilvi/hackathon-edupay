@@ -133,3 +133,7 @@ D 擁有 Bedrock transport，A 的既有 Bedrock extractor 改走同一入口，
 ### D H2 資料接線（唯讀）
 
 D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C 當前同幣別換匯計畫的 ID 和 revision。草稿使用伺服器重新取得的 H1 報價、Decimal 應繳淨額及 B 的新增台幣需求。收款帳號只用來比對是否變更，快照保留雜湊而非帳號明文。仍需換匯時要求符合目前款項版本的 C 計畫；已分配足額外幣時可無計畫。使用既有 A/B/C 服務，未變更公開 API、共用 schema、既有 fixtures 或計價規則。持久化階段仍須審查與驗證 A/B/C 跨寫入一致性。
+
+### D H2 PostgreSQL 儲存原型（待審查）
+
+以 D 模組獨立 metadata 驗證草稿與確認紀錄，不接入共用 Alembic 或 API。確認交易使用使用者範圍的 PostgreSQL advisory lock，並以同草稿及同使用者冪等鍵的唯一約束作雙重保障。A/B/C 可在同一 session 的輸入接線會另行審查，其中 B 使用既有 `lock_funding_snapshot`。原型測試只在隔離 PostgreSQL 建表，涵蓋併發重送、鍵衝突、使用者隔離及保存後交易回滾。

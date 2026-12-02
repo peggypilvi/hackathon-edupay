@@ -1,4 +1,4 @@
-"""Application service for mock confirmation. No database or HTTP adapter is registered."""
+"""Application service for mock confirmation. The application does not expose an H2 API yet."""
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
