@@ -210,6 +210,7 @@ export function ReplanSummary({ result }: { result: ReplanResult }) {
     {note && note.changes.length > 0 && <ul className="c-changes">{note.changes.map((c) =>
       <li key={c.label}><span>{c.label}</span><span>{c.old ?? '—'} → <strong>{c.new ?? '—'}</strong></span></li>)}</ul>}
     {note && <p>{note.action}</p>}
+    {result.reasoner === 'bedrock' && <p><strong>AI 說明（Bedrock）</strong> {result.explanation}</p>}
     <p className="c-muted">Agent 呼叫：{result.tool_calls.map((t) => t.name).join('、')} · <Link to="/notifications">查看通知</Link></p>
   </div>
 }

@@ -272,6 +272,69 @@ def test_gateway_agent_invented_numbers_or_failure_fall_back(env, monkeypatch):
     assert data["explanation"].startswith("AI 說明暫時無法產生。")
 
 
+def _text(payload) -> dict:
+    text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+    return {"output": {"message": {"role": "assistant", "content": [{"text": text}]}},
+            "stopReason": "end_turn", "usage": {}}
+
+
+def _aws_agent(monkeypatch, replies):
+    from app.integrations.bedrock import client as bedrock_client
+    from app.integrations.bedrock.schemas import BedrockResponse
+
+    requests, queue = [], list(replies)
+
+    class ScriptedGateway:
+        def invoke(self, request, *, timeout):
+            requests.append(request)
+            return BedrockResponse(_text(queue.pop(0)), "aws")
+
+    monkeypatch.setenv("BEDROCK_MODE", "aws")
+    monkeypatch.setenv("C_AGENT_LLM", "enabled")
+    monkeypatch.setattr(bedrock_client, "get_bedrock_gateway", ScriptedGateway)
+    return requests
+
+
+def test_aws_text_tool_loop_calls_tools_and_grounds_explanation(env, monkeypatch):
+    requests = _aws_agent(monkeypatch, [
+        "```json\n" + json.dumps({"call": ["read_payment_obligations", "build_fx_plan",
+                                            "confirm_huanan_draft"]}) + "\n```",
+        {"explanation": "已建立第一份換匯計畫，待換外幣 USD 15330。系統不會自動下單。"},
+    ])
+    client, _, _ = env
+    _, first = _seed(client)
+    data = _replan(client, first["data"]["event_id"], "document_confirmed", first["revision"]).json()["data"]
+    assert data["reasoner"] == "bedrock"
+    assert data["explanation"] == "已建立第一份換匯計畫，待換外幣 USD 15330。系統不會自動下單。"
+    names = [t["name"] for t in data["tool_calls"]]
+    assert names[:2] == ["read_payment_obligations", "build_fx_plan"]
+    assert "confirm_huanan_draft" not in names and {"check_cashflow", "read_funding_allocation"} <= set(names)
+    assert len(requests) == 2 and all(r.synthetic and r.tool_config is None for r in requests)
+    assert all(set(b) == {"text"} for r in requests for m in r.messages for b in m["content"])
+    tool_turn = requests[1].messages[-1]["content"][0]["text"]
+    assert "[read_payment_obligations]" in tool_turn and "unknown tool" in tool_turn
+    assert data["plans"][0]["required_amount"] == "15330"
+
+
+@pytest.mark.parametrize("replies", [
+    [{"explanation": "下個月匯率會到 30.1，保證省 8888 元。"}],
+    ["這不是 JSON"],
+    [{"call": ["read_exchange_rates"]}, {"call": ["compute_fx_range"]}, {"call": ["build_fx_plan"]}],
+])
+def test_aws_text_tool_loop_falls_back(env, monkeypatch, replies):
+    requests = _aws_agent(monkeypatch, replies)
+    client, _, _ = env
+    _, first = _seed(client)
+    data = _replan(client, first["data"]["event_id"], "document_confirmed", first["revision"]).json()["data"]
+    assert data["status"] == "completed" and "8888" not in data["explanation"]
+    assert len(requests) == len(replies) <= 3
+    if "explanation" in replies[0]:
+        assert "已改用模板" in data["reasoner"]
+    else:
+        assert data["explanation"].startswith("AI 說明暫時無法產生。")
+    assert data["plans"][0]["required_amount"] == "15330"
+
+
 HNCB_BOARD = ('[{"DATE":"2026-12-02","BUY_AMT_BOARD":"32.965","SELL_AMT_BOARD":"33.065","TIME":"15:34:30",'
               '"DESC_ENG":"USD","TYPE":""}]')
 

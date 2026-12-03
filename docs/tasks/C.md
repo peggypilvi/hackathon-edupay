@@ -15,6 +15,10 @@ fx/agent 模組、exchange_rates/fx_plans/notifications/agent_runs；至少兩�
 - [x] F7 串接文件、帳戶與匯率事件，注入 A/B/D 服務，驗證去重、 stale revision 及重試。
 - [x] F7 顯示通知中的舊值、新值及建議行動，完成換匯與通知畫面的正常、空白與失敗狀態。
 - [x] 驗證文件補助及匯率變動兩種端到端情境。
+- [x] Agent 改用 Bedrock 純文字工具迴圈（`TextToolReasoner`）：模型以 JSON 選擇唯讀工具、看工具結果後寫說明，所有事件類型都適用。腳本 Gateway 驗證正常迴圈、未知／交易工具被拒、只送 text 區塊，以及亂編數字、非 JSON、用完輪數三種退回結果。提案已記錄於 DECISIONS，待 D 審查。
+- [ ] 由 D 協調共用 Gateway 時段，在實際 Sandbox 驗收「AI 說明（Bedrock）」。本次未呼叫 AWS。
+
+驗證紀錄（2026-12-04）：`PYTHONPATH=backend BANK_RATES_MODE=off python -m pytest tests -q --ignore=tests/e2e`，314 通過、6 略過（本機 Python 3.15 暫存 venv，psycopg 未鎖版本）。先前：以既有 API 映像離線執行 `python -m pytest -q -p no:cacheprovider ../tests/unit/test_c_strategy.py ../tests/integration/test_fx_agent_api.py`，40 通過。前端 `npm run build` 通過。 `PYTHONPATH=backend python3.12 -m unittest discover -s tests/contract -p test_mock_cases.py`，3 通過。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `obligations`、B `allocation`／`options` 與 D `quote` 開發，再用 C `rates`、`replan`、`replan_stale` 跑接收端。B 持有資金缺口及成本公式；C 使用結果並回傳換匯步驟給 B。逐項更新 [進度](../PROGRESS.md) 的 F6、F7。
 
