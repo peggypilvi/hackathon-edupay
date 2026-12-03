@@ -385,6 +385,14 @@ B 只改了測試，D 的程式沒動：
 - **影響範圍：**正式版會影響 A 的 `documents/extractor.py`（新增文字取得、遮罩與假名化）、D 的 Gateway（改走文字路徑）、`docs/AWS_CONSTRAINTS.md` 與 `docs/AGENT_DESIGN.md`。目前沒有任何程式修改。
 - **狀態：**設計紀錄，不實作。若團隊要寫進 `docs/AGENT_DESIGN.md` 作為正式版設計，需 D 同意。
 
+## 2026-12-02｜A 修正 CI：API 映像檔加入 `fixtures/documents/`（A 修改 D 的共用檔案，待 D 確認）
+- **問題：**`Tina` 的 CI 在 `make test` 失敗。CI 在 API 容器裡跑 pytest，`backend/Dockerfile` 只複製 `fixtures/demo.json`，A 的 `tests/unit/test_document_fixtures.py` 收集時讀不到 `/workspace/fixtures/documents/manifest.json`，整個測試階段中斷。A 先前只在本機 `.venv` 驗證，沒有用 CI 的指令跑，所以沒發現。
+- **修改：**`backend/Dockerfile` 在複製 `demo.json` 的下一行加上 `COPY fixtures/documents/ /workspace/fixtures/documents/`。只新增一行，不改其他步驟。
+- **為什麼放進 API 映像檔而不是讓測試略過：**略過會讓 CI 不再驗證 fixture 的 hash 與預期 JSON。之後 D 的 server-side provenance 比對也需要在 API 執行時讀到 `manifest.json`，所以這些檔案本來就要在映像檔裡。
+- **大小與內容：**`fixtures/documents/` 約 517 KB，全為虛構合成文件（A 的 7 份與 B 的 01–06）與 JSON，沒有憑證或真實資料。`.dockerignore` 未排除此目錄。
+- **驗證（與 CI 相同指令）：**`docker compose build api` 後，`docker compose run --rm --no-deps api python -m pytest` 301 passed、6 skipped；映像檔內 13 份文件的 SHA-256 與 manifest 全部一致；`docker compose run --rm --no-deps web npm run build` 成功。
+- **狀態：**A 已在 `Tina` 修改（因 CI 失敗會擋住全隊），待 D 確認；D 若偏好其他做法（例如只在測試映像檔複製），A 配合調整。
+
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
 
@@ -399,6 +407,7 @@ B 只改了測試，D 的程式沒動：
 | D、全隊 | 討論 demo 時是否放寬「只送 manifest 內合成文件」的上傳限制，三個選項見該節；選項三需問主辦方 | 「A 提案：demo 上傳限制是否放寬」 | 待討論 |
 | B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | B 已回覆（不自動重驗）；C、D 待回覆 |
 | D、全隊 | 參考正式版的去識別化設計（只記錄、不實作）；若要寫進 AGENT_DESIGN.md 需 D 同意 | 「A 提案：正式版文件上傳的去識別化設計」 | 僅供參考 |
+| D | 確認 A 修改 `backend/Dockerfile`（多複製 `fixtures/documents/`，修正 CI 失敗） | 「A 修正 CI：API 映像檔加入 fixtures/documents/」 | 待回覆 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |
