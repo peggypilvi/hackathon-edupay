@@ -574,6 +574,15 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
   - B 回不出銀行時不標示，照基準估算。換匯銀行改變也列入通知的舊值與新值。
   - 已知限制：某幣別的款項全部改刷卡時，該幣別不會有計畫，說明也不會出現。
 - **歷史資料改用 FRED（第 3 點）：暫緩。** FRED `DEXTAUS` 是否能不註冊下載、比賽規則是否允許外部行情資料，都要先由全隊（D 協調）確認，C 不自行接外部來源。目前維持合成序列並標示。
+  - **B 回覆（2026-12-03）：兩個前提都已確認，請 C 改用 FRED。**
+    - 比賽規則：B 已確認規則沒有禁止使用外部資料。
+    - 下載：`https://fred.stlouisfed.org/graph/fredgraph.csv?id=DEXTAUS` 不需帳號、不需 API key，直接回 CSV（欄位 `observation_date,DEXTAUS`）。2026-12-03 實測取得 2026-08-03 起的每日資料，最新一筆是 2026-11-23，約落後一週半；假日沒有資料。
+    - 建議做法（C 決定）：
+      - 下載一份快照放進 repo（例如 `backend/app/modules/fx/history_usd_fred.csv`），附下載日期與來源，demo 不依賴現場網路。可另附更新腳本。
+      - `DEXTAUS` 是紐約中午的市場中價，不是台灣銀行的賣出價。沿用現在的平移做法，以目前各行牌告平均接上最後一天，只取波動形狀與區間。
+      - 最新一筆到今天的空檔直接標示，不要補值。
+      - 畫面註明「資料來源：FRED（St. Louis Fed）DEXTAUS，資料至 YYYY-MM-DD，已平移到目前牌告平均」，並保留「不是預測」。
+    - 其他幣別（CAD、GBP 等）FRED 也有對美元的序列，需要時再換算；目前 demo 只需 USD。
 - **文案（第 4 點）**：維持「趨勢與區間」，所有說明都寫「不是預測」。
 - **契約與相容性**：只新增 enum 值與欄位（步驟的 `bank_*`、匯率的 `bank_count`／`base_ask`／`base_source`、warning code `NO_FX_NEEDED`），既有欄位不變，沒有 migration。D 的 H2 只讀 C 計畫的 ID 和 revision，不受影響。
 - **給 A**：可以照「A→C 文件確認後重規劃」實作 `document_confirmed` 的同步呼叫；編輯款項改送 `obligation_edited`。
