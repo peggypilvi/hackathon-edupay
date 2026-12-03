@@ -86,6 +86,8 @@ def verify_browser(base_url, executable):
 
         page.goto("/huanan")
         expect(page.get_by_text("連結模擬華南帳戶後即可建立草稿。")).to_be_visible()
+        expect(page.get_by_role("region", name="華南繳費資金專區")).to_have_count(0)
+        assert http.get("/api/v1/huanan/funding-zone").status == 403
         page.get_by_role("button", name="同意並模擬連結").click()
         expect(page.get_by_text("已連結模擬華南帳戶")).to_be_visible()
         page.goto("/comparison")
@@ -97,7 +99,9 @@ def verify_browser(base_url, executable):
 
         def preview_and_review():
             page.get_by_role("button", name="建立模擬草稿").click()
-            expect(page.locator(".huanan-draft-details").get_by_text("USD 14,330")).to_be_visible()
+            expect(page.locator(".huanan-draft").filter(has=page.get_by_role(
+                "heading", name="匯款草稿", exact=True,
+            )).get_by_text("USD 14,330", exact=True)).to_be_visible()
             expect(page.get_by_text("Synthetic University", exact=True)).to_be_visible()
             button = page.get_by_role("button", name="確認模擬交易")
             expect(button).to_be_disabled()
@@ -107,6 +111,11 @@ def verify_browser(base_url, executable):
             expect(button).to_be_enabled()
             return button
 
+        zone = page.get_by_role("region", name="華南繳費資金專區")
+        tuition_funds = zone.get_by_role("listitem").filter(has_text="Synthetic tuition")
+        expect(tuition_funds.get_by_text("USD 14,330", exact=True)).to_be_visible()
+        expect(tuition_funds.get_by_text("USD 7,500", exact=True)).to_be_visible()
+        expect(tuition_funds.get_by_text("USD 6,830", exact=True)).to_be_visible()
         confirm = preview_and_review()
         ok(http.post("/api/v1/accounts", data=account))
         with page.expect_response(lambda response: "/confirm" in response.url) as stale_response:
@@ -148,14 +157,33 @@ def verify_browser(base_url, executable):
         assert len(stored) == 2 and stored[0] == stored[1]
         page.unroute(pattern)
 
+        expect(page.get_by_text("已模擬匯出", exact=True)).to_be_visible()
+        expect(page.get_by_text("待確認收款", exact=True)).to_be_visible()
         page.reload()
         page.get_by_role("button", name="建立模擬草稿").click()
         expect(page.get_by_role("alert").filter(has_text="這筆款項已有模擬確認紀錄")).to_be_visible()
         expect(page.get_by_role("button", name="確認模擬交易")).to_have_count(0)
+        tuition = next(item for item in ok(http.get("/api/v1/obligations"))["data"] if item["id"] == tuition_id)
+        ok(http.patch(f"/api/v1/obligations/{tuition_id}/status", data={
+            "status": "received", "expected_revision": tuition["revision"],
+        }))
+        expect(page.get_by_text("已確認收款", exact=True)).to_be_visible(timeout=20_000)
+        expect(tuition_funds).to_have_count(0, timeout=20_000)
         clean_context = browser.new_context(base_url=base_url)
         assert ok(clean_context.request.get("/api/v1/session"))["data"]["customer_status"] == "guest"
         assert ok(clean_context.request.get("/api/v1/obligations"))["data"] == []
+        assert clean_context.request.get("/api/v1/huanan/transactions").status == 403
+        ok(clean_context.request.post("/api/v1/demo/link-huanan", data={"consent": True}))
+        assert ok(clean_context.request.get("/api/v1/huanan/transactions"))["data"] == []
+        assert ok(clean_context.request.get("/api/v1/huanan/funding-zone"))["data"]["payments"] == []
         clean_context.close()
+        connections = ok(http.get("/api/v1/connections"))["data"]
+        huanan_connection = next(item for item in connections if item["bank_code"] == "HNCB")
+        ok(http.delete(f"/api/v1/connections/{huanan_connection['id']}"))
+        disconnected = ok(http.get("/api/v1/huanan/funding-zone"))["data"]
+        assert disconnected["connection_active"] is False
+        assert disconnected["payments"]
+        assert all(Decimal(item["allocated"]) == 0 for item in disconnected["payments"])
         browser.close()
 
 

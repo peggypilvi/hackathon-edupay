@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, money } from '../funding/api'
 import { confirmDraft, createSelectedDraft, DraftConfirmationError, type DraftPreview } from './draftApi'
+import { TransactionProgress } from './TransactionProgress'
 import './draft-demo.css'
 
 const staleCodes = new Set([
@@ -56,7 +57,7 @@ export function DraftFlow({ obligationId, linked }: { obligationId: string; link
     }
   }
 
-  return <section className="panel huanan-draft">
+  return <><section className="panel huanan-draft">
     <div className="huanan-draft-heading"><h2>匯款草稿</h2><span>模擬交易</span></div>
     {!linked ? <p>連結模擬華南帳戶後即可建立草稿。</p> :
       !obligationId ? <p>請先在繳費管理確認一筆可付款的款項。</p> :
@@ -91,4 +92,6 @@ export function DraftFlow({ obligationId, linked }: { obligationId: string; link
       </>}
     {error && <p role="alert" className="huanan-draft-result is-stale">{error}</p>}
   </section>
+    {linked && <TransactionProgress confirmed={status === 'confirmed'} />}
+  </>
 }

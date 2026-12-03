@@ -18,6 +18,7 @@ from .draft_policy import DraftRejected, RemittanceSnapshot
 from .draft_service import confirm_huanan_draft, create_huanan_draft
 from .draft_store import PostgresDraftStore
 from .session import require_demo_user
+from .transactions import TransactionProgress, transaction_progress
 
 router = APIRouter(prefix="/huanan", tags=["huanan"])
 Revision = Annotated[int, Field(strict=True, ge=1)]
@@ -107,8 +108,18 @@ def _http_error(code: str) -> HTTPException:
 
 
 def _require_linked(user: User) -> None:
-    if user.customer_status != "huanan_linked":
+    if not user.is_mock or user.customer_status != "huanan_linked":
         raise _http_error("HUANAN_NOT_LINKED")
+
+
+@router.get("/transactions")
+def get_transactions(
+    response: Response, user: DemoUser, store: Store,
+) -> Envelope[list[TransactionProgress]]:
+    _require_linked(user)
+    response.headers["Cache-Control"] = "no-store"
+    with store.sessions() as session:
+        return Envelope(data=transaction_progress(session, user.id), revision=1)
 
 
 def _view(draft_id: UUID, snapshot: RemittanceSnapshot,

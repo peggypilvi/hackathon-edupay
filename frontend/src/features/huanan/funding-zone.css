@@ -1,0 +1,12 @@
+.huanan-funding-zone { grid-column: 1 / -1; }
+
+.huanan-funding-payments {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.huanan-funding-payments h3 { margin: 0 0 .5rem; }
+.huanan-funding-payments dl { margin: 0; }

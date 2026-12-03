@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { money } from '../funding/api'
 import { DraftDemo } from './DraftDemo'
 import { DraftFlow } from './DraftFlow'
+import { FundingZone } from './FundingZone'
 import { QuoteDetails, type WireQuote } from './QuoteDetails'
 import { ensureSession, type ApiResponse, type DemoSession } from '../../shared/api'
 
@@ -112,5 +113,6 @@ export function HuananPage() {
     {import.meta.env.VITE_HUANAN_DRAFTS_ENABLED === 'true'
       ? <DraftFlow key={selected} obligationId={selected} linked={session.customer_status === 'huanan_linked'} />
       : <DraftDemo />}
+    {session.customer_status === 'huanan_linked' && <FundingZone />}
   </div>
 }

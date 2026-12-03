@@ -13,6 +13,8 @@ from app.core.database import database_session
 from app.shared.contracts import Envelope
 from app.shared.models import User
 
+from .funding_zone import FundingZone, funding_zone
+
 router = APIRouter(tags=["huanan"])
 COOKIE = "edupay_demo_session"
 Database = Annotated[Session, Depends(database_session)]
@@ -99,3 +101,13 @@ def attach_session_user(request: Request, token: CookieToken = None) -> None:
         sessions.close()
     if user is not None:
         request.state.user_id = user.id
+
+
+@router.get("/huanan/funding-zone")
+def get_funding_zone(
+    response: Response, database: Database, user: Annotated[User, Depends(require_demo_user)],
+) -> Envelope[FundingZone]:
+    if user.customer_status != "huanan_linked":
+        raise HTTPException(403, {"code": "HUANAN_NOT_LINKED", "message": "請先連結模擬華南帳戶。"})
+    response.headers["Cache-Control"] = "no-store"
+    return funding_zone(database, user.id)
