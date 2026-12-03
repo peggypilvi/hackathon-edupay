@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   api, methodNames, money, providerName, rateToPercent,
-  type BankRef, type ExistingFx, type LockedFx, type Obligation, type OptionsData, type PaymentOption, type PaymentSelection, type ReferenceBanks,
+  type BankRef, type ExistingFx, type LockedFx, type Obligation, type OptionsData, type PaymentOption, type PaymentSelection, type PlanUpdate, type ReferenceBanks,
 } from '../funding/api'
 import '../funding/funding.css'
 
@@ -132,6 +132,7 @@ function Options({ obligation }: { obligation: Obligation }) {
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
+  const [planUpdate, setPlanUpdate] = useState<PlanUpdate | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -142,16 +143,17 @@ function Options({ obligation }: { obligation: Obligation }) {
     return () => { alive = false }
   }, [obligation.id, attempt])
 
-  async function act(request: () => Promise<unknown>) {
-    setBusy(true); setActionError('')
-    try { await request(); setAttempt((n) => n + 1) }
+  async function act(request: () => Promise<{ data: { plan_update?: PlanUpdate | null } }>) {
+    setBusy(true); setActionError(''); setPlanUpdate(null)
+    try { const result = await request(); setPlanUpdate(result.data.plan_update ?? null); setAttempt((n) => n + 1) }
     catch (caught) { setActionError(errorText(caught)); setAttempt((n) => n + 1) }
     finally { setBusy(false) }
   }
   const path = `/obligations/${obligation.id}/selected-option`
-  const select = (option: PaymentOption) => act(() => api(path, {
+  type Result = { plan_update?: PlanUpdate | null }
+  const select = (option: PaymentOption) => act(() => api<Result>(path, {
     method: 'PUT', body: JSON.stringify({ option_id: option.id, expected_revision: revision }) }))
-  const clear = () => act(() => api(path, { method: 'DELETE' }))
+  const clear = () => act(() => api<Result>(path, { method: 'DELETE' }))
 
   if (state.status === 'loading') return <p role="status">比較中…</p>
   if (state.status === 'error') return <div role="alert" className="b-error"><p>{state.message}</p>
@@ -162,6 +164,8 @@ function Options({ obligation }: { obligation: Obligation }) {
   return <>
     {selection && <SelectionBanner selection={selection} onClear={clear} busy={busy} />}
     {actionError && <p role="alert" className="b-error-text">{actionError}</p>}
+    {planUpdate?.status === 'updated' && <p className="b-muted" role="status">換匯計畫已依這個選擇更新，<Link to="/fx">看智慧換匯</Link>。</p>}
+    {planUpdate?.status === 'failed' && <p className="b-error-text" role="status">方案已儲存，但換匯計畫暫時沒更新（{planUpdate.error_code}），可到 <Link to="/notifications">AI 通知</Link> 重新規劃。</p>}
     {eligible.length === 0
       ? <div className="b-banner b-banner-warn" role="status">目前沒有可行的付款方式，請看下方原因。</div>
       : <div className="b-options">{eligible.map((o) => <OptionCard key={o.id} option={o} currency={obligation.currency}

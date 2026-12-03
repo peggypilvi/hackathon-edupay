@@ -328,26 +328,34 @@ def notify_funding_changed(session: Session, user_id: UUID) -> dict:
 
     重規劃失敗不回滾帳戶變更，只回 status=failed，畫面顯示「計畫待更新」並可到 AI 通知頁重試。
     """
+    selections = refresh_selections(session, user_id)
+    return _replan(session, user_id, "funding_changed") | {"selections": selections}
+
+
+def notify_selection_changed(session: Session, user_id: UUID) -> dict:
+    """選定或取消付款方案（已 commit）後通知 C：換匯銀行、要不要換匯都可能跟著變（DECISIONS「C 回覆」）。"""
+    return _replan(session, user_id, "selection_changed")
+
+
+def _replan(session: Session, user_id: UUID, event_type: str) -> dict:
     from app.modules.agent.orchestrator import replan
     from app.modules.payments.service import current_user_revision, get_obligations
 
-    selections = refresh_selections(session, user_id)
     # 還沒有待付款項時沒有計畫可重算；不送事件，避免產生空的計畫與通知
     if not any(o["status"] not in DONE_STATUSES for o in get_obligations(user_id, session)):
-        return {"status": "skipped", "reason": "NO_OPEN_OBLIGATIONS", "selections": selections}
-    event = {"event_id": str(uuid4()), "type": "funding_changed",
+        return {"status": "skipped", "reason": "NO_OPEN_OBLIGATIONS"}
+    event = {"event_id": str(uuid4()), "type": event_type,
              "expected_revision": current_user_revision(session, user_id)}
     try:
         result = replan(session, user_id, event)
-    except Exception as error:  # noqa: BLE001 帳戶變更已生效，重規劃失敗只回報
+    except Exception as error:  # noqa: BLE001 B 的變更已生效，重規劃失敗只回報
         session.rollback()
         code = error.detail.get("code") if isinstance(error, HTTPException) \
             and isinstance(error.detail, dict) else type(error).__name__
-        logger.warning("funding_changed replan failed user=%s code=%s", user_id, code)
-        return {"status": "failed", "event_id": event["event_id"], "error_code": code,
-                "selections": selections}
+        logger.warning("%s replan failed user=%s code=%s", event_type, user_id, code)
+        return {"status": "failed", "event_id": event["event_id"], "error_code": code}
     return {"status": "updated", "event_id": event["event_id"], "run_id": result.get("run_id"),
-            "changed_fields": result.get("changed_fields", []), "selections": selections}
+            "changed_fields": result.get("changed_fields", [])}
 
 
 # --- F3/F4/F5 計算 API 的輸入組裝 ---------------------------------------------
@@ -665,7 +673,7 @@ def select_option(session: Session, user_id: UUID, obligation_id: str, option_id
     _write_selection(row, option, data)
     row.selected_at = datetime.now(timezone.utc)
     session.commit()
-    return serialize_selection(row)
+    return serialize_selection(row) | {"plan_update": notify_selection_changed(session, user_id)}
 
 
 def _write_selection(row: PaymentSelection, option: dict, data: dict) -> None:
@@ -707,8 +715,10 @@ def refresh_selections(session: Session, user_id: UUID) -> dict:
     return {"kept": kept, "expired": expired}
 
 
-def clear_selection(session: Session, user_id: UUID, obligation_id: str) -> None:
+def clear_selection(session: Session, user_id: UUID, obligation_id: str) -> dict | None:
     row = session.get(PaymentSelection, (user_id, UUID(obligation_id)))
-    if row is not None:
-        session.delete(row)
-        session.commit()
+    if row is None:
+        return None
+    session.delete(row)
+    session.commit()
+    return notify_selection_changed(session, user_id)

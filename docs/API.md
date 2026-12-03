@@ -44,8 +44,8 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 | B | GET /reference/banks | — | banks[]（rates[], wire, verification, source_url）,rates_fetched_at,disclaimer |
 | B | GET /reference/cards | — | cards[]（overseas_fee_rate, reward_rate, reward_note, verification, source_urls） |
 | B | POST /reference/refresh | — | status,banks{} |
-| B | PUT /obligations/{id}/selected-option | option_id,expected_revision | selection |
-| B | DELETE /obligations/{id}/selected-option | — | obligation_id,removed |
+| B | PUT /obligations/{id}/selected-option | option_id,expected_revision | selection,plan_update |
+| B | DELETE /obligations/{id}/selected-option | — | obligation_id,removed,plan_update |
 
 B 帳戶／連結寫入回應的 `plan_update`：`updated`（已送 `funding_changed` 給 C 並重規劃）／`failed`（帳戶已儲存，計畫待更新）／`skipped`（尚無待付款項）。`/cashflow` 的 `fx_plan` 標示是否採用 C 已儲存的換匯步驟及是否過期；`rates` 為實際使用的報價（C `get_rates`）。細節見 `backend/app/modules/funding/README.md`。
 
