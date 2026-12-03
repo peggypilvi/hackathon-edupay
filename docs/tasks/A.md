@@ -1,23 +1,26 @@
 # A｜AI 文件理解與繳費管理
 Owner: A · branch `feat/document-payment` · F1 F2 F8
 ## P0 工作順序
-1. 定義 extraction schema，PDF/圖片輸入及手動表單；demo 使用 Gemini structured JSON output，保留 Bedrock adapter 作為可選替代。
+1. 定義 extraction schema，PDF/圖片輸入及手動表單；文件抽取預設使用 Bedrock adapter，開發環境為 Mock；真實文件只可在有可信合成來源的核准路徑送出。
 2. 多文件關係：估計 vs 帳單、重複、訂金抵扣、補助、收入；來源頁碼與原文片段；日期/幣別正規化。
 3. 確認頁：使用者可修正、推翻 excluded，確認後才寫 DB；同文件重傳不重複建立款項。
 4. CRUD/讀取 API、淨額、時間軸、手動狀態；付款方案選定後用 B 到帳日重算。
 5. 文件確認後發出 event_id/revision 給 C；準備虛構 demo 文件及測試。
 ## 交付
-`documents`、`payments` backend 與前端 features；documents/obligations/deductions/incomes tables；提供 C/B/D 所需只讀 service。驗收：fixture 學費 16830−500−2000=14330；新補助前 16330；保險若已包含不得再建；收入與抵扣不重複；無效 LLM output 顯示待修正。P1 水單；P2 Email。原先 01–06 文件與 22430 總額尚未提供，拿到後追加正式驗收，不捏造原文件。
+`documents`、`payments` backend 與前端 features；documents/obligations/deductions/incomes tables；提供 C/B/D 所需只讀 service。驗收：fixture 學費 16830−500−2000=14330；新補助前 16330；保險若已包含不得再建；收入與抵扣不重複；無效 LLM output 顯示待修正。P1 水單；P2 Email。01–06 文件與 22430 總額由 B 製作，位於 `origin/backup-before-replace`（commit `dc92d07`），已原樣複製到 `fixtures/documents/sample_set/`，不修改、不捏造；驗收見 `tests/integration/test_sample_set_acceptance.py`。
 
 ## 開發 Checklist
 
 - [x] F1 實作 PDF／圖片選擇、上傳與手動輸入，測試不支援的格式與重複檔案。
 - [x] F1 驗證抽取結果、來源及抵扣／收入分類，讓使用者修正並確認後才寫入。
+- [x] F1 停用 Gemini provider，改以 Bedrock adapter 為預設；本機預設 Mock，未接可信合成來源前 AWS 模式維持手動輸入。
 - [x] F2 串接款項與收入 API，驗證學費 16330 → 14330。
-- [ ] F2 改用 B 選定付款方式的到帳日計算最晚匯出日；目前僅用固定五個工作日。
+- [x] F2 在款項總覽依 B 已選方案的到帳工作日計算最晚匯出日；未選、取消或款項／資金版本過期時回到原本計算，並有整合測試。
+- [x] F2 新增編輯已確認款項（`PATCH /obligations/{id}`，不可改幣別、已匯出／已收款鎖定、版本衝突 409），前端繳費總覽可編輯；待 B、C、D 審查，見 DECISIONS。
+- [ ] F2 刪除款項、編輯抵扣與收入（下一步，尚未設計）。
 - [x] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
 - [x] 建立確認事件 outbox，驗證確認重試與事件失敗後可重試。
-- [ ] 由 C 消費文件確認事件並執行重規劃，完成端到端整合。
+- [x] 由 C 消費文件確認事件並執行重規劃，完成端到端整合（API／後端層）。C 的 `process_pending_documents` 與 `/agent/replan/pending` 讀取 A 的 `get_pending_document_events`；`tests/integration/test_fx_agent_api.py` 涵蓋確認→重規劃（16330→14330）、事件去重、過期 revision 409、失敗後重試與使用者隔離。尚未做：確認後前端自動觸發重規劃（目前只能從智慧換匯頁手動觸發，需與 C 協調）。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `document_import`、`obligations`、`confirm_stale` 驗證介面。B 到帳日及 C 重規劃未完成時，在測試注入固定回應。逐項更新 [進度](../PROGRESS.md) 的 F1、F2、F8。
 
@@ -25,14 +28,16 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 
 目前已加入 A 專屬 SQLAlchemy models/migration、文件匯入與確認 API、
 obligations/incomes/status API，以及繳費工作區 UI。上傳只檢查 PDF/JPEG/PNG
-並在記憶體處理；目前 demo 預設使用 Gemini Developer API structured JSON output，
-另保留可選 Bedrock Converse adapter。抽取使用 JSON 而非 agent，並由 Pydantic
-與使用者 review 把關。未設定 provider credentials 時仍可手動輸入，無效抽取會標示需修正。
+並在記憶體處理；文件抽取預設使用 Bedrock adapter，透過 D 的共用 Gateway。
+本機 `BEDROCK_MODE=mock` 不呼叫外部模型，未抽出項目時使用者可手動輸入。
+AWS 模式的通用上傳仍停用，因 HTTP 上傳沒有可信的合成資料來源標記；需由 D
+審查並接好伺服器端受控合成 fixture 路徑後，才能用 Bedrock 做文件推論。
+抽取使用 JSON 而非 agent，並由 Pydantic 與使用者 review 把關；無效抽取會標示需修正。
 D 的 demo session 已透過 `attach_session_user` 接入 A/B router，將已驗證 cookie
 對應的 UUID 放入 `request.state.user_id`；沒有有效 session 時仍拒絕存取。
 文件確認會建立待處理 `event_id`，尚未串接 C 的重規劃 service。
 
-Bedrock adapter 的 request/output 與失敗路徑以假 client 測試。建議模型已選為
+**舊 AWS 帳戶紀錄（Nova Lite）：**Bedrock adapter 的 request/output 與失敗路徑以假 client 測試。當時建議模型為
 `amazon.nova-lite-v1:0`（ap-southeast-2 on-demand；可處理 PDF/圖片，但不支援
 Bedrock 原生 structured outputs，仍由 Pydantic 與使用者確認把關）。AWS CLI 可列出
 該區域模型，但 Boto3 直接讀取 `aws login` profile 缺少 `botocore[crt]`。
@@ -53,11 +58,13 @@ Gemini adapter 已接入，並以合成 PDF 完成 live smoke test：成功抽�
 真實財務、個資或機密文件。
 Gemini API key 經 `GEMINI_API_KEY` 環境變數傳入，不可提交到版本庫。
 
-`fixtures/documents/demo_import.json` 是合成抽取樣本，不代表原始 01–06 文件。
+`fixtures/documents/demo_import.json` 是合成抽取樣本，不是從 01–06 PDF 抽出的結果；01–06 見 `fixtures/documents/sample_set/`。
 Gemini adapter 初次整合時 Docker 後端 28 項測試通過（fake Bedrock/Gemini
 client），並另以合成 PDF 完成 live smoke test；合併 B/D 後的最新整體驗證見下方紀錄。
 先前前端 TypeScript check、Vite production build 與 SQLite migration upgrade 成功。
 D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
+
+**2026-12-01 切回 Bedrock：**A 確認主辦方明確允許使用完全虛構的合成財務文件開發／測試，Region 為 `us-west-2`。已停用 Gemini provider 與其 runtime dependency，文件抽取改以 Bedrock 為預設；模型及新 Sandbox profile 尚待本機驗證。這項許可不代表可將任意使用者上傳送往 AWS：通用上傳仍走手動輸入，待 D 審查可信 fixture provenance 與共用 Gateway 支援後再做文件推論。
 
 ## 進度紀錄
 
@@ -68,7 +75,7 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 待處理：D 的 cookie session API 尚未將已驗證 user UUID 寫入 `request.state.user_id`，A/B API 目前仍會要求此值；由 D 統一並接上共用 auth dependency。
   - 跨模組待整合：C 的匯率／換匯服務完成前，B 仍從 `fixtures/demo.json` 讀取 mock market inputs；B 帳戶 CRUD 目前回傳固定 `REVISION = 1`，需與 A 的共同 user revision 協調。
   - A 待完成：接 C 消費文件確認 outbox event 並重規劃；F2 依 B 選定付款方式的到帳日計算最晚匯出日，目前仍使用固定五個工作日。
-- 2026-12-01 合併 Annie 的 D 整合至 `Tina`（目前 HEAD `fa34cfe`）
+- 2026-12-01 合併 Annie 的 D 整合至 `Tina`（merge `3298434`）
   - `attach_session_user` 已由 `main.py` 套用於 A/B routers；以 cookie 建立的 session 可取得 `request.state.user_id`。整合測試覆蓋無 session 401、A/B API 存取與跨使用者隔離。
   - H1 華南報價已從 A 的 `get_obligations` 取款項，再呼叫 B 的付款比較；H2 目前只有純函式前置驗證，尚無草稿 API、持久化或確認流程。
   - 發現 A 的 `get_obligations` 序列化漏掉已儲存的 `recipient_details`，會阻礙 D 組裝 H2 匯款資料；已補回唯讀欄位並新增 API 整合測試。
@@ -81,5 +88,64 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 - 2026-12-01 確認錄取通知的預估支出處理方式
   - 產品規則：只把文件明確列出付款期限的款項建立為待付款項；預算／簽證用途的估算、申請期限及尚待正式帳單確認的費用，不推測成已到期款項。
   - 以本機文字檢視確認測試文件有明確的訂金付款期限，但其他費用是估算，且文件說明正式費用稍後才會列於帳單；訂金會抵扣學費，避免重複計入。未將原始文件再次傳送給 Gemini，亦未記錄文件中的個人資訊。
+- 2026-12-01 合併 `origin/Annie` 與 `origin/Peggy` 至 `Tina`（merge `3298434`、`c04d4ff`；HEAD `c04d4ff`）
+  - Annie：H1 報價明細與 H2 離線草稿示範已合併；H2 持久化 API、A/B/C 快照接線及端到端確認仍是 D 的待辦。
+  - Peggy：新增資金版本與選定付款方案，`get_selection(session, user_id, obligation_id)` 及選定／取消 API 已可供 A 使用；目前 A 的 `payments/service.py` 仍固定以電匯五個工作日算最晚匯出日，尚未讀取選定方案。
+  - 驗證：後端 88 passed；Alembic 唯一 head 為 `0005_payment_selections`；前端 TypeScript check、production build 與 Annie 的 4 項 Huanan Node tests 通過（build 有既有 React Router `use client` bundle warning）。
+  - 當時 A 待辦：串接 B 選定方案及測試過期回退；已由下方 F2 進度完成。C 消費文件確認事件仍待整合。
+- 2026-12-01 F2 接入 B 選定付款方案
+  - A 的 `serialize_obligation` 現在讀取 B `get_selection` 快照，以 `arrival_business_days` 和共用日期 helper 計算最晚匯出日；選定快照的款項或資金 revision 過期時不沿用。
+  - 沒有選定方案或方案已取消時，保留原本按 allowed methods 計算的結果；新增測試涵蓋有效方案、取消，以及 plan/funding revision 過期回退。
+  - 驗證：後端全測試 91 passed；Alembic 唯一 head 仍是 `0005_payment_selections`。僅有既有 Starlette TestClient deprecation warning。
+- 2026-12-01 文件抽取切回 Bedrock
+  - 移除 Gemini provider 與 `google-genai` runtime dependency；A extractor、Compose 與 `.env.example` 預設 Bedrock，開發環境仍為 Mock。
+  - 主辦方已允許完全虛構的合成財務文件用於開發／測試；一般上傳仍不送 AWS，待 D 審查可信 fixture provenance 及 Gateway 支援。A 的 `hackathon` profile 與模型尚未驗證，未執行 AWS 呼叫。
+  - 驗證：後端全測試 127 passed；Docker Compose 重建後 API `/health` 成功，web proxy `/api/v1/demo/status` 回 `is_mock=true`。`git diff --check` 通過。
 
-AWS 與 Mock 接線見 [A_DOCUMENT_PAYMENT.md](A_DOCUMENT_PAYMENT.md)。一般文件上傳在 Bedrock AWS 模式下保留手動輸入；Gemini 既有整合獨立於 Bedrock Gateway。
+- 2026-12-01 確認 A→C 端到端整合
+  - 檢視 C 的 `process_pending_documents`、`/agent/replan/pending` 與 `test_fx_agent_api.py`，確認 A 的確認事件已由 C 消費並重規劃；未新增程式。
+  - 驗證：`python -m pytest tests/integration/test_fx_agent_api.py tests/integration/test_document_payment.py -q` 26 passed；先前全測試 127 passed。未手動操作前端，也未呼叫 AWS。
+  - 已完成：6 份虛構 PDF、預期 JSON 與 SHA-256 manifest（`fixtures/documents/`），提案記於 DECISIONS.md，等 D 審查 provenance 比對；`tests/unit/test_document_fixtures.py` 19 passed，全測試 146 passed，無 AWS 呼叫。
+  - 待辦：確認後前端自動觸發重規劃（已決定照 B 的做法，確認 commit 後同步呼叫 C 的 `replan`，見 DECISIONS.md「A→C 文件確認後重規劃」，待 C 確認後實作；確認前影響預覽暫不做）；~~請 B 以文字確認 sample_set 可使用~~（B 已於 2026-12-02 在 DECISIONS 書面確認）；模型實際抽取 01–06 的結果待 D 的 provenance 與受控推論後比對 `expected/sample_*.json`。
+- 2026-12-02 修正 CI：API 映像檔缺少 `fixtures/documents/`
+  - CI 的 `make test` 在 API 容器裡跑 pytest，但 `backend/Dockerfile` 只複製 `fixtures/demo.json`，`test_document_fixtures.py` 收集時就找不到 `manifest.json`。A 先前只在本機 `.venv` 跑測試（讀得到整個 repo），沒有用 CI 的指令驗證，所以沒發現。
+  - 修正：`backend/Dockerfile` 加一行 `COPY fixtures/documents/ /workspace/fixtures/documents/`。這是 D 的共用檔案，已記入 DECISIONS 待 D 審查。
+  - 驗證（與 CI 相同指令）：`docker compose run --rm --no-deps api python -m pytest` 301 passed、6 skipped；映像檔內 13 份文件的 SHA-256 與 manifest 全部一致；`docker compose run --rm --no-deps web npm run build` 成功。先前記錄的「Vite build 在 Windows 本機崩潰」只是本機環境問題，Linux 容器內正常。
+  - 之後 A 驗證時改用 CI 的指令，不只跑本機 `.venv`。
+- 2026-12-03 合併 `origin/Annie`（`88fc68d`）修正 H2 PostgreSQL 測試
+  - CI 的 `run_h2_review.sh --backend` 有 3 個 D 的 PostgreSQL 測試失敗：migration 版本寫死 `0006`、資金變動後錯誤碼由 `STALE_SELECTION` 變 `DRAFT_CHANGED`、新增帳戶會自動重規劃所以不再缺換匯計畫。三者都是 D 的測試遇上 B 的 `0007`／`0008`、`refresh_selections` 與自動重規劃，不是 A 的修改造成；D 已在 `54e9f60` 修正。
+  - 衝突：`backend/Dockerfile` 採用 D 的 `COPY fixtures/`（涵蓋 A 原本加的 `fixtures/documents/`）；`docs/DECISIONS.md` 兩處 A 側皆空白，保留 D 新增內容。
+  - D 的 `88fc68d` 已實作伺服器端白名單（`integrations/bedrock/approved_documents.py`，比對 manifest 中 `b_student_exchange` 的大小與 SHA-256），並修改 A 的 `documents/extractor.py`、`router.py` 與測試；需設定 `BEDROCK_MODE=aws` 與 `BEDROCK_APPROVED_PDF_DEMO=true`。A 尚未回覆 DECISIONS 的「D/A｜核准的合成 PDF 辨識」，也尚未實測 PDF 推論。
+  - 驗證（合併後的 `Tina`，與 CI 相同）：API 映像檔內 pytest 304 passed、6 skipped；web `npm run build` 成功；臨時 PostgreSQL 下全套 310 passed。`run_h2_review.sh` 在 A 的 Windows 上因 `python3` 為 Store 捷徑（結束碼 49）無法直接執行，改依腳本步驟手動執行。
+- 2026-12-02 合併 B 的 `d5632fd`（快轉，無衝突）
+  - B 在 DECISIONS 回覆 A 的三項請求：sample_set 書面同意（含測試與 demo）；款項編輯後選定方案失效是正確行為，B 不自動重驗；付款方式代碼同意 `wire`／`card`／`third_party`／`ach`，之後新增會先通知 A。B 也改了 `fixtures/documents/README.md` 的授權說明。
+  - A 跟著更新 manifest 的 `use_approved_by`，並在 DECISIONS 原「請 B 補書面確認」處註明已完成。B 的付款比較新增機會成本等計算，未改 A 的模組。
+  - 驗證：後端 298 passed、6 skipped；前端 `tsc --noEmit` 通過；Alembic 單一 head `0008_card_fx_details`。
+- 2026-12-02 修正付款方式代碼不一致
+  - 實際 bug：12/01 以 Gemini 抽出的 Enrollment Deposit 存成 `["international wire transfer", "credit card"]`，B 只認 `wire`／`card`／`third_party`／`ach`，付款比較全部顯示不可行。
+  - 修正：schema 只接受這四個代碼；抽取層把文件寫法對應成代碼，對不上的丟掉；prompt 寫明代碼；確認頁與編輯表單加付款方式勾選；繳費總覽對無法辨識的舊值顯示提示。舊資料不 migration，由使用者用編輯修正。
+  - 驗證：後端 294 passed、6 skipped；前端 `tsc --noEmit` 通過；重建 Docker 後實測自由文字回 422，標準代碼的款項付款比較有 5 個可行電匯方案。未在瀏覽器點擊。
+- 2026-12-02 新增編輯已確認款項
+  - 後端 `PATCH /obligations/{id}`：部分更新；可改名稱、收款方、金額、截止日、付款方式、參考編號、收款資料（只接受 H2 讀的三個鍵）；不可改幣別與狀態；`sent`／`received` 回 409 `OBLIGATION_LOCKED`；有變更才遞增款項與使用者 revision，並鎖住同一列。不動 `source_key`、來源 id 與原文。
+  - 連動：B 的選定方案因版本過期而失效（預期行為）；A 不建立重規劃事件，待 C 決定事件類型；D 的舊草稿會被版本檢查擋下。
+  - 前端：繳費總覽每筆款項加「編輯」與內嵌表單。
+  - 驗證：後端全套 275 passed、6 skipped；前端 `tsc --noEmit` 通過；重建 Docker 後經前端代理實測編輯成功、過期版本 409、改幣別 422。未在瀏覽器點擊、未在 PostgreSQL 驗證鎖定。
+- 2026-12-02 合併 Annie、Peggy 後配合 D 的 H2
+  - 合併檢查：無衝突標記；後端 243 passed、6 skipped（D 的 PostgreSQL 測試需 `EDUPAY_H2_TEST_DATABASE_URL`）；Alembic 單一 head `0008_card_fx_details`；A 模組未被他人修改。
+  - 缺口：D 的 `huanan/draft_inputs.py` 要求 `recipient_details` 的 `recipient_name`、`recipient_bank_code`、`account_number`，以及 `reference_no`、`source_document_ids` 都要有值，否則回 `RECIPIENT_UNVERIFIED`。A 原本的確認頁和抽取都產不出收款欄位。
+  - 配合 D 現有讀法（不改 API／schema／migration）：(1) prompt 與抽取層加入收款規則，文件有寫才抽、沒寫省略、只留這三個鍵；(2) 確認頁新增三個收款欄位與參考編號，可修改，文件沒寫時由使用者手動輸入；(3) 確認頁對「找不到目標款項的抵扣」提供下拉選單，可連到本次草稿或已確認的同幣別款項；(4) 比照 B 新增 `lock_obligation`（`SELECT … FOR UPDATE`），`update_obligation_status` 也改為先鎖再比對 revision；(5) 新增合成文件 07（寫明收款資料）與預期檔。
+  - 驗證：後端 259 passed、6 skipped；前端 `tsc --noEmit` 通過。**未驗證**：Vite production build 在 A 的 Windows 本機以 `0xC0000409` 崩潰，沒有這次修改的版本也一樣，屬本機環境問題、待查；前端畫面沒有在瀏覽器實際操作；鎖定行為沒有在 PostgreSQL 驗證；07 與收款 prompt 沒有用真實模型跑過。
+- 2026-12-02 Bedrock 文字版抽取首次實測通過
+  - `fixtures/documents/check_extraction.py` 經 D 的共用 Gateway，以 Haiku 4.5（us-west-2，A 的新 profile）處理 A 組合成文件 `demo-04-stipend-letter` 的文字：輸出能通過 `ImportDraft`，收入金額、幣別、筆數、`pending_review` 狀態符合 `expected/`。只測 1 份；其餘 5 份、B 的 01–06 與 PDF 讀取尚未測。
+  - 第二輪實測（6 份全跑，Haiku 4.5，文字版）：2 份通過（04、05），4 份發現問題並已修正，**修正後尚未重跑**。(1) 03、06：模型輸出 `allowed_methods: []`，被 schema 的 `min_length=1` 整份拒絕；新增 `_clean_model_payload` 把空陣列視為「未載明」。(2) 03、06 都用了範例 UUID `550e8400-…`，多檔合併會撞 id；抽取層改為自行發放 id 並重新連結抵扣。(3) 01：漏掉「待核准的獎學金 2,000」；prompt 改為條件式／未核准的抵扣也要列出並維持 `pending_review`。(4) 02：模型把獎學金當收入；prompt 明確規定抵扣學費的補助不是收入，目標款項不在文件內時放 `excluded`。也證實模型確實用 ```` ```json ```` 包住輸出。
+  - 第三輪實測：03、06 通過。01 仍漏掉待核准的獎學金 2,000，且有抵扣被模型標成 confirmed；02 仍把獎學金建成抵扣但目標款項不在文件內。改為在抽取層強制處理，不靠 prompt：模型輸出的抵扣與收入一律改為 `pending_review`；找不到對應款項的抵扣移到 `excluded`（附原因，由使用者在確認頁連結）。單元測試涵蓋；**02 修正後與 01 尚未用真實模型重跑**。**A 已決定（2026-12-02）：01 的「Potential award」尚未核准、尚未確定要支出，放 `excluded`，不是抵扣**；預期檔、測試、README 與 manifest 已同步。使用者在核准後可於確認頁連結，淨額 16,330 → 14,330。
+  - 第四輪實測（2026-12-02）：01、02 修正後通過。A 組 6 份都已在某一輪 `PASS`，但**不是同一次、同一版程式跑的**：04、05 通過於 prompt 與清理邏輯修改之前，03、06 通過於強制 `pending_review` 與孤立抵扣處理之前。尚未用最終版程式整批重跑。每份只跑一次，模型輸出可能每次不同。
+  - 一路遇到並處理的環境問題：缺 `botocore[crt]`、profile 缺 region、`aws login` 逾時；模型第一次回應無法解析為 JSON，已讓 `_parse_json_payload` 接受程式碼框與前後說明文字（推測原因，未看到原始輸出）。詳見 AWS_SETUP.md。
+  - 驗證：後端與測試全套 197 passed。AWS 呼叫共 2 次抵達模型，皆為合成文字。
+- 2026-12-01 加入 B 的 01–06 文件（`sample_set`，與 A 的 6 份邊界案例並存）
+  - 來源：`origin/backup-before-replace` @ `dc92d07`，作者 B（LiPei），全為虛構並帶「SAMPLE」浮水印。PDF 位元組未修改，SHA-256 與原檔一致。B 口頭同意使用（由 A 轉述），尚未有 B 的書面紀錄。
+  - 新增 `expected/sample_*.json`（依 B 的 `answer_key.json` 與文件原文）與 manifest 的 `set`、`sets` 來源欄位。處理規則：03 學費單已扣訂金，所以款項是 16330，訂金抵扣放 `excluded`；06 補助在另一個檔案，放 `excluded` 由使用者連到學費。
+  - 驗收：01–05 確認後 5 筆款項、24430；06 補助連到學費後學費 16330 → 14330、總額 22430；保險不另立款項；獎學金是 TWD 收入而非抵扣。
+  - 驗證：`tests/unit/test_document_fixtures.py` 與 `tests/integration/test_sample_set_acceptance.py` 共 47 passed。未呼叫 AWS；預期 JSON 沒有證據原文，因為這些 PDF 是壓縮格式，測試無法讀取文字。
+
+AWS 與 Mock 接線見 [A_DOCUMENT_PAYMENT.md](A_DOCUMENT_PAYMENT.md)。真實 Bedrock 推論由 D 協調單一 Gateway；未完成受控合成文件路徑前，A 的 AWS 模式維持手動輸入。

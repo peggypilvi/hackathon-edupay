@@ -1,6 +1,6 @@
 import asyncio
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from botocore.exceptions import ClientError
@@ -56,7 +56,11 @@ def test_bedrock_extractor_sends_supported_file_and_parses_json(
 
     result = asyncio.run(extractor.extract(content=b"synthetic file bytes", mime_type=mime_type))
 
-    assert result == payload
+    # everything is passed through except the id, which the extractor issues itself
+    [returned] = result["proposed_obligations"]
+    [sent] = payload["proposed_obligations"]
+    assert returned["id"] != sent["id"] and UUID(returned["id"])
+    assert {k: v for k, v in returned.items() if k != "id"} == {k: v for k, v in sent.items() if k != "id"}
     assert client.request is not None
     assert client.request["modelId"] == "test-model"
     messages = client.request["messages"]
@@ -79,6 +83,224 @@ def test_bedrock_extractor_rejects_non_json_output() -> None:
 
     with pytest.raises(DocumentExtractionOutputError, match="invalid JSON"):
         asyncio.run(extractor.extract(content=b"synthetic", mime_type="image/png"))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '```json\n{"proposed_obligations": []}\n```',
+        '```\n{"proposed_obligations": []}\n```',
+        'Here is the result:\n{"proposed_obligations": []}\nLet me know if you need more.',
+        '  {"proposed_obligations": []}  ',
+    ],
+)
+def test_json_parser_accepts_code_fence_and_surrounding_prose(text: str) -> None:
+    from app.modules.documents.extractor import _parse_json_payload
+
+    assert _parse_json_payload(text) == {"proposed_obligations": []}
+
+
+@pytest.mark.parametrize("text", ["no json here", '{"a": ', "[1, 2]", "```json\n[1]\n```", ""])
+def test_json_parser_still_rejects_non_objects_and_broken_json(text: str) -> None:
+    from app.modules.documents.extractor import _parse_json_payload
+
+    with pytest.raises(DocumentExtractionOutputError):
+        _parse_json_payload(text)
+
+
+def _model_obligation(**extra) -> dict:
+    return {
+        "id": "550e8400-e29b-41d4-a716-446655440000",  # the example UUID models like to copy
+        "name": "Fee",
+        "currency": "USD",
+        "gross_amount": "80.00",
+        "due_date": "2027-06-30",
+        **extra,
+    }
+
+
+def test_clean_payload_treats_empty_allowed_methods_as_not_stated() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    draft = {"proposed_obligations": [_model_obligation(allowed_methods=[])]}
+    with pytest.raises(Exception):
+        ImportDraft.model_validate(draft)  # the original failure seen with Haiku 4.5
+    parsed = ImportDraft.model_validate(_clean_model_payload(draft))
+    assert parsed.proposed_obligations[0].allowed_methods == ["wire"]
+
+
+@pytest.mark.parametrize(
+    ("stated", "codes"),
+    [
+        (["international wire transfer", "credit card"], ["wire", "card"]),  # the real bad row
+        (["Wire transfer via CRU payment portal"], ["wire"]),
+        (["bank_transfer"], ["wire"]),
+        (["Credit or debit card via the housing portal"], ["card"]),
+        (["Visa, Mastercard, AMEX via portal"], ["card"]),
+        (["ACH / e-check"], ["ach"]),
+        (["third_party"], ["third_party"]),
+        (["Flywire"], ["third_party"]),
+        (["國際電匯", "信用卡"], ["wire", "card"]),
+        (["wire", "wire", "card"], ["wire", "card"]),
+        (["card", "wire"], ["wire", "card"]),
+    ],
+)
+def test_clean_payload_maps_method_wording_to_codes(stated, codes) -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    parsed = ImportDraft.model_validate(_clean_model_payload(
+        {"proposed_obligations": [_model_obligation(allowed_methods=stated)]}
+    ))
+    assert parsed.proposed_obligations[0].allowed_methods == codes
+
+
+@pytest.mark.parametrize("stated", [["Please check the portal"], ["cash"], ["U.S. bank accounts only"], [42]])
+def test_clean_payload_drops_unrecognised_methods(stated) -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    cleaned = _clean_model_payload({"proposed_obligations": [_model_obligation(allowed_methods=stated)]})
+    assert "allowed_methods" not in cleaned["proposed_obligations"][0]  # treated as not stated
+    assert ImportDraft.model_validate(cleaned).proposed_obligations[0].allowed_methods == ["wire"]
+
+
+def test_schema_rejects_method_wording_that_was_not_normalised() -> None:
+    from pydantic import ValidationError
+
+    from app.modules.documents.schemas import ImportDraft
+
+    with pytest.raises(ValidationError):
+        ImportDraft.model_validate({"proposed_obligations": [
+            _model_obligation(allowed_methods=["international wire transfer"])]})
+
+
+def test_clean_payload_keeps_stated_methods() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+
+    cleaned = _clean_model_payload(
+        {"proposed_obligations": [_model_obligation(allowed_methods=["wire", "card"])]}
+    )
+    assert cleaned["proposed_obligations"][0]["allowed_methods"] == ["wire", "card"]
+
+
+def test_clean_payload_issues_new_ids_and_remaps_deduction_links() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    old = "550e8400-e29b-41d4-a716-446655440000"
+    payload = {
+        "proposed_obligations": [_model_obligation()],
+        "deductions": [{"id": old, "obligation_id": old, "amount": "5", "currency": "USD"}],
+        "incomes": [{"id": old, "name": "Pay", "currency": "TWD", "amount": "1"}],
+    }
+    first = ImportDraft.model_validate(_clean_model_payload(payload))
+    second = ImportDraft.model_validate(_clean_model_payload(payload))
+    assert first.proposed_obligations[0].id != UUID(old)
+    assert first.deductions[0].obligation_id == first.proposed_obligations[0].id
+    # two documents that both used the example id no longer collide when merged
+    merged = ImportDraft(
+        proposed_obligations=[*first.proposed_obligations, *second.proposed_obligations]
+    )
+    assert len(merged.proposed_obligations) == 2
+
+
+def test_clean_payload_forces_pending_review_on_model_output() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    old = "550e8400-e29b-41d4-a716-446655440000"
+    parsed = ImportDraft.model_validate(_clean_model_payload({
+        "proposed_obligations": [_model_obligation()],
+        "deductions": [{"obligation_id": old, "amount": "5", "currency": "USD",
+                        "effective_status": "confirmed"}],
+        "incomes": [{"name": "Pay", "currency": "TWD", "amount": "1", "status": "confirmed"}],
+    }))
+    assert parsed.deductions[0].effective_status == "pending_review"
+    assert parsed.incomes[0].status == "pending_review"
+
+
+def test_clean_payload_moves_deduction_without_target_to_excluded() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    cleaned = _clean_model_payload({
+        "proposed_obligations": [],
+        "deductions": [
+            {"obligation_id": str(uuid4()), "amount": "2000", "currency": "USD", "condition": "Award",
+             "evidence": [{"page_number": 1, "quote": "Scholarship award: USD 2,000.00"}]},
+            {"amount": "7", "currency": "USD"},  # model gave no obligation_id at all
+        ],
+        "excluded": [{"reason": "kept", "item_type": "obligation"}],
+    })
+    parsed = ImportDraft.model_validate(cleaned)
+    assert parsed.deductions == []
+    assert [e.reason for e in parsed.excluded][0] == "kept" and len(parsed.excluded) == 3
+    moved = parsed.excluded[1]
+    assert moved.item_type == "deduction" and moved.candidate_data["amount"] == "2000"
+    assert moved.evidence[0].quote == "Scholarship award: USD 2,000.00"
+
+
+def test_clean_payload_keeps_deduction_that_points_at_an_obligation_in_the_document() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    old = "550e8400-e29b-41d4-a716-446655440000"
+    parsed = ImportDraft.model_validate(_clean_model_payload({
+        "proposed_obligations": [_model_obligation()],
+        "deductions": [{"obligation_id": old, "amount": "500", "currency": "USD"}],
+    }))
+    assert len(parsed.deductions) == 1 and parsed.excluded == []
+
+
+def test_clean_payload_keeps_only_the_recipient_keys_h2_reads() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    stated = {
+        "recipient_name": "  Synthetic University Bursar ",
+        "recipient_bank_code": "SYNTHUS00",
+        "account_number": "0000-1234-5678",
+        "payee": "copy of the payee",      # not a key H2 reads
+        "swift": "SYNTHUS00",              # a model's own naming
+    }
+    parsed = ImportDraft.model_validate(_clean_model_payload({
+        "proposed_obligations": [_model_obligation(recipient_details=stated)],
+    }))
+    assert parsed.proposed_obligations[0].recipient_details == {
+        "recipient_name": "Synthetic University Bursar",
+        "recipient_bank_code": "SYNTHUS00",
+        "account_number": "0000-1234-5678",
+    }
+
+
+@pytest.mark.parametrize("details", [{}, {"payee": "x"}, {"account_number": "  "}, None, "oops", ["a"]])
+def test_clean_payload_omits_recipient_details_that_are_not_stated(details) -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    parsed = ImportDraft.model_validate(_clean_model_payload({
+        "proposed_obligations": [_model_obligation(recipient_details=details)],
+    }))
+    assert parsed.proposed_obligations[0].recipient_details == {}  # user enters them by hand
+
+
+def test_clean_payload_drops_non_string_recipient_values() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    parsed = ImportDraft.model_validate(_clean_model_payload({
+        "proposed_obligations": [_model_obligation(recipient_details={"account_number": 12345, "recipient_name": "N"})],
+    }))
+    assert parsed.proposed_obligations[0].recipient_details == {"recipient_name": "N"}
+
+
+def test_clean_payload_leaves_malformed_items_for_validation() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+
+    cleaned = _clean_model_payload({"proposed_obligations": ["oops"], "deductions": None})
+    assert cleaned["proposed_obligations"] == ["oops"] and cleaned["deductions"] is None
 
 
 def test_bedrock_extractor_surfaces_provider_errors() -> None:
@@ -151,3 +373,18 @@ def test_aws_adapter_blocks_uploads_and_maps_throttling(monkeypatch):
             [{"role": "user", "content": [{"text": "Synthetic test"}]}], {}, synthetic=True,
         ))
     assert len(calls) == 1
+
+
+def test_gateway_checks_pdf_bytes_even_when_caller_marks_synthetic(monkeypatch):
+    from app.core.config import FIXTURE_PATH
+    from app.integrations.bedrock.provider import _allowed_block
+
+    path = FIXTURE_PATH.parent / "documents/sample_set/03_tuition_statement.pdf"
+    pdf = path.read_bytes()
+    block = {"document": {"format": "pdf", "source": {"bytes": pdf}}}
+    monkeypatch.delenv("BEDROCK_APPROVED_PDF_DEMO", raising=False)
+    assert not _allowed_block(block)
+    monkeypatch.setenv("BEDROCK_APPROVED_PDF_DEMO", "true")
+    assert _allowed_block(block)
+    block["document"]["source"]["bytes"] += b"changed"
+    assert not _allowed_block(block)

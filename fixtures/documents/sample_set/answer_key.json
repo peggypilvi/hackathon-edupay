@@ -1,0 +1,127 @@
+{
+  "_說明": "F1 擷取的標準答案。payable=true 才是要付的款項；false 的是資訊、估計或抵扣，不該變成一筆待繳。日期一律 ISO 格式。",
+  "documents": {
+    "01_admission_letter": {
+      "type": "admission_letter",
+      "issuer": "Calloway Ridge University — Office of Global Engagement",
+      "payer": "Yi-An Lin",
+      "items": [
+        {"label": "Enrollment Deposit", "currency": "USD", "amount": 500.00, "due_date": "2027-01-15", "payable": true, "payee": "Calloway Ridge University", "refundable": false, "note": "會抵 Fall 2027 學費"}
+      ],
+      "estimates_not_payable": {"currency": "USD", "total": 26330.00, "lines": {"tuition": 14200.00, "fees": 1180.00, "health_insurance": 1450.00, "housing_meals": 7900.00, "books_personal": 1600.00}},
+      "payment_methods": [{"method": "international_wire", "fee": "sender bank fees", "transit_days": "3-5 business days"}, {"method": "credit_card", "fee_rate": 0.0285}],
+      "traps": ["估計費用表不是帳單，不能建成待繳款項", "住宿估計 7,900 與住宿合約實際 7,600 不同，以合約為準"]
+    },
+    "02_housing_contract": {
+      "type": "housing_contract",
+      "issuer": "CRU Residential Life",
+      "reference": "RL-27F-08841",
+      "items": [
+        {"label": "Housing deposit", "currency": "USD", "amount": 300.00, "due_date": "2027-02-26", "payable": true, "payee": "CRU Residential Life", "refundable_until": "2027-05-01"},
+        {"label": "Housing installment 1", "currency": "USD", "amount": 3650.00, "due_date": "2027-08-13", "payable": true, "payee": "CRU Residential Life"},
+        {"label": "Housing installment 2", "currency": "USD", "amount": 3650.00, "due_date": "2027-10-15", "payable": true, "payee": "CRU Residential Life"}
+      ],
+      "total": {"currency": "USD", "amount": 7600.00},
+      "late_fee": {"currency": "USD", "amount": 50.00, "per": "installment"},
+      "payment_methods": [{"method": "international_wire", "charges": "OUR (sender pays all)"}, {"method": "credit_card", "fee_rate": 0.0285}],
+      "traps": ["收款方與學費不同（Residential Life），不在學費帳單上"]
+    },
+    "03_tuition_statement": {
+      "type": "statement_of_account",
+      "issuer": "Calloway Ridge University — Office of Student Accounts",
+      "reference": "SA-27F-C2780415-01",
+      "charges": {"tuition": 14200.00, "student_activity_fee": 180.00, "technology_fee": 250.00, "international_student_services_fee": 400.00, "health_center_fee": 350.00, "ship_insurance": 1450.00, "total": 16830.00},
+      "credits": [{"label": "Enrollment Deposit (pending)", "amount": -500.00, "condition": "收到 01 的訂金才會抵"}],
+      "items": [
+        {"label": "Fall 2027 tuition balance", "currency": "USD", "amount": 16330.00, "due_date": "2027-07-30", "payable": true, "payee": "Calloway Ridge University"}
+      ],
+      "late_fee": {"currency": "USD", "amount": 75.00},
+      "payment_methods": [{"method": "international_wire", "fee": "sender bank fees", "transit_days": "3-5 business days"}, {"method": "credit_card", "fee_rate": 0.0285}, {"method": "ach", "available": false, "reason": "U.S. bank accounts only"}],
+      "traps": ["16,330 已扣掉 01 的 500 訂金，不能再扣一次", "SHIP 1,450 已含在內，04 不是另一筆", "ACH 只限美國帳戶，台灣使用者不能選"]
+    },
+    "04_insurance_notice": {
+      "type": "insurance_notice",
+      "issuer": "CRU Student Health Services",
+      "items": [],
+      "info": {"premium": {"currency": "USD", "amount": 1450.00}, "billed_via": "03_tuition_statement", "waiver_deadline": "2027-09-03", "waiver_effect": "學費帳單少 1,450"},
+      "traps": ["不能建成新的待繳款項（重複計算測試）"]
+    },
+    "05_scholarship_notice_zh": {
+      "type": "scholarship_notice",
+      "issuer": "國立北辰大學 國際事務處",
+      "language": "zh-TW",
+      "dates_roc": {"發文日期": "115-11-18 → 2026-11-18"},
+      "items": [],
+      "inflows": [
+        {"label": "交換獎學金第一期", "currency": "TWD", "amount": 90000, "expected": "2027-09 下旬", "condition": "抵達後 14 日內上傳報到證明"},
+        {"label": "交換獎學金第二期", "currency": "TWD", "amount": 60000, "expected": "2028-01 至 2028-02", "condition": "返國 30 日內繳心得報告與成績單"}
+      ],
+      "action_items": [{"label": "繳交簽名獎學金領據", "due_date": "2026-12-15"}],
+      "traps": ["民國年要換算（116 年 = 2027）", "是台幣收入，不是抵扣美元學費", "出國後才撥 → F3 要標出 2027-07 到 2027-09 的資金缺口"]
+    },
+    "06_host_grant_award": {
+      "type": "grant_award",
+      "issuer": "Calloway Ridge University — Office of Financial Aid & Scholarships",
+      "items": [],
+      "credits": [{"label": "CRU Global Exchange Grant", "currency": "USD", "amount": -2000.00, "applies_to": "03_tuition_statement"}],
+      "updates": {"03_tuition_statement.amount": {"from": 16330.00, "to": 14330.00}},
+      "traps": ["F5 測試：上傳後要觸發重新規劃，學費那筆改成 14,330", "不適用住宿費"]
+    },
+    "07_conference_invoice_eur": {
+      "type": "invoice",
+      "issuer": "PDS Events GmbH",
+      "payer": "Hsin-Yu Chou",
+      "reference": "PDS27-REG-04172",
+      "items": [
+        {"label": "Conference registration (Early Bird)", "currency": "EUR", "amount": 690.00, "due_date": "2027-02-15", "payable": true, "payee": "PDS Events GmbH",
+         "alt_if_late": {"amount": 840.00, "final_deadline": "2027-04-30"}}
+      ],
+      "payment_methods": [{"method": "bank_transfer", "charges": "OUR", "transit_days": "2-5 business days"}, {"method": "credit_card", "fee_rate": 0}],
+      "traps": ["2/15 是「收到款」的期限，要扣掉匯款天數", "晚付多 150 歐元，遠大於等匯率可能省的錢"]
+    },
+    "08_supplier_invoice_jpy": {
+      "type": "commercial_invoice",
+      "issuer": "Hoshimura Seiki Co., Ltd.",
+      "payer": "Chenxi Design Co., Ltd.",
+      "reference": "HS-2612-0193",
+      "items": [
+        {"label": "Supplier invoice HS-2612-0193", "currency": "JPY", "amount": 2860000, "due_date": "2026-12-31", "payable": true, "payee": "Hoshimura Seiki Co., Ltd.",
+         "early_payment": {"amount": 2802800, "deadline": "2026-12-11", "discount_rate": 0.02}}
+      ],
+      "terms": "2/10 Net 30",
+      "payment_methods": [{"method": "telegraphic_transfer", "currency": "JPY", "charges": "buyer pays all charges outside Japan"}],
+      "traps": ["提早付款折扣 2% 換算年化約 37%，通常比等匯率划算", "企業情境（P2）"]
+    },
+    "09_saas_invoice_usd": {
+      "type": "subscription_invoice",
+      "issuer": "Fieldnote Cloud, Inc.",
+      "payer": "Chenxi Design Co., Ltd.",
+      "items": [
+        {"label": "Fieldnote Team plan (monthly)", "currency": "USD", "amount": 288.00, "due_date": "2026-12-05", "payable": true, "payee": "Fieldnote Cloud, Inc.",
+         "recurring": {"frequency": "monthly", "day_of_month": 5}, "auto_charge": "card"}
+      ],
+      "alternatives": [{"label": "annual billing", "currency": "USD", "amount": 2937.60, "saving_rate": 0.15}],
+      "traps": ["要建成每月 5 日的週期性款項", "已綁卡自動扣款，F4 只需比較刷卡海外手續費"]
+    }
+  },
+  "scan_variants": {
+    "scan/03_tuition_statement_photo.jpg": "03_tuition_statement",
+    "scan/05_scholarship_notice_zh_photo.jpg": "05_scholarship_notice_zh",
+    "scan/08_supplier_invoice_jpy_scanned.pdf": "08_supplier_invoice_jpy（無文字層，需 OCR / Vision）"
+  },
+  "expected_student_plan": {
+    "_說明": "上傳 01–06 後，F2 時間軸應該長這樣（06 上傳前學費是 16,330）",
+    "payables": [
+      {"due_date": "2027-01-15", "label": "Enrollment Deposit", "payee": "CRU", "currency": "USD", "amount": 500.00},
+      {"due_date": "2027-02-26", "label": "Housing deposit", "payee": "CRU Residential Life", "currency": "USD", "amount": 300.00},
+      {"due_date": "2027-07-30", "label": "Fall 2027 tuition balance", "payee": "CRU", "currency": "USD", "amount": 14330.00},
+      {"due_date": "2027-08-13", "label": "Housing installment 1", "payee": "CRU Residential Life", "currency": "USD", "amount": 3650.00},
+      {"due_date": "2027-10-15", "label": "Housing installment 2", "payee": "CRU Residential Life", "currency": "USD", "amount": 3650.00}
+    ],
+    "total_usd": 22430.00,
+    "total_usd_before_grant": 24430.00,
+    "inflows_twd": [{"expected": "2027-09", "amount": 90000}, {"expected": "2028-01", "amount": 60000}],
+    "conditional": ["若 SHIP 豁免通過（2027-09-03 前），學費再少 1,450", "住宿訂金 2027-05-01 前取消可退"],
+    "latest_send_dates_wire_5bd": {"2027-01-15": "2027-01-08", "2027-02-26": "2027-02-19", "2027-07-30": "2027-07-23", "2027-08-13": "2027-08-06", "2027-10-15": "2027-10-08"}
+  }
+}

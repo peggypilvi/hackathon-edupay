@@ -60,6 +60,31 @@ def latest_send_date(due_date: Any, business_days: int = DEFAULT_WIRE_BUSINESS_D
     return subtract_business_days(to_date(due_date), business_days)
 
 
+def _clamp_day(year: int, month: int, day: int) -> date:
+    import calendar
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
+
+
+def _shift_month(year: int, month: int, n: int) -> tuple[int, int]:
+    total = year * 12 + (month - 1) + n
+    return total // 12, total % 12 + 1
+
+
+def card_payment_date(charge_date: Any, statement_day: int | None = None,
+                      due_day: int | None = None) -> date:
+    """刷卡後實際繳款日。有結帳日／繳款日時依帳單週期算；沒有時假設次月同日繳款。"""
+    charge = to_date(charge_date)
+    if not statement_day or not due_day:
+        y, mth = _shift_month(charge.year, charge.month, 1)
+        return _clamp_day(y, mth, charge.day)
+    y, mth = charge.year, charge.month
+    if charge.day > statement_day:  # 已過本期結帳日，入下一期帳單
+        y, mth = _shift_month(y, mth, 1)
+    if due_day <= statement_day:  # 繳款日在結帳日之後的下個月
+        y, mth = _shift_month(y, mth, 1)
+    return _clamp_day(y, mth, due_day)
+
+
 def effective_deductions(obligation_id: str, deductions: Iterable[Mapping[str, Any]]) -> Decimal:
     """只計已確認的抵扣，每筆（依 id）只算一次。"""
     seen: set[str] = set()

@@ -1,0 +1,466 @@
+{
+  "checked_at": "2026-12-02",
+  "disclaimer": "參考資料整理自各銀行公開網頁或公開報導，僅供試算；實際費用、匯率與回饋以銀行當時公告與交易為準。",
+  "verification_levels": {
+    "official": "銀行官網或官方文件",
+    "secondary": "第三方整理或新聞報導，尚待以官網核對",
+    "mock": "示範用模擬值"
+  },
+  "banks": [
+    {
+      "id": "hncb",
+      "name": "華南商業銀行",
+      "short_name": "華南",
+      "rate_source": {
+        "url": "https://www.hncb.com.tw/hncb/rest/exRate/all",
+        "parser": "hncb"
+      },
+      "rate_page_url": "https://www.hncb.com.tw/wps/portal/HNCB/exrate",
+      "wire": {
+        "channel": "網路銀行／行動銀行",
+        "fee_rate": "0.0005",
+        "fee_min_twd": "100",
+        "fee_max_twd": "800",
+        "cable_fee_twd": "300",
+        "full_amount_extra_twd": null,
+        "verification": "official",
+        "source_url": "https://www.hncb.com.tw/wps/wcm/connect/9c0f1ef2-1c10-44ca-b01b-1e59bc853983/%E5%9C%8B%E5%A4%96%E5%8C%AF%E5%85%91%E6%A5%AD%E5%8B%99%E6%89%8B%E7%BA%8C%E8%B2%BB%E8%AA%AA%E6%98%8E.pdf?MOD=AJPERES&CONVERT_TO=url&CACHEID=ROOTWORKSPACE-9c0f1ef2-1c10-44ca-b01b-1e59bc853983-mpXkRjc",
+        "note": "華南國外匯兌業務收費標準（113.06.20 起適用）：數位通路電匯 0.05%（最低 100、最高 800），郵電費每通 300；臨櫃最低 150。"
+      }
+    },
+    {
+      "id": "yuanta",
+      "name": "元大商業銀行",
+      "short_name": "元大",
+      "rate_source": {
+        "url": "https://www.yuantabank.com.tw/bank/exchangeRate/hostccy.do",
+        "parser": "yuanta"
+      },
+      "wire": {
+        "channel": "臨櫃／一般電匯",
+        "fee_rate": "0.0005",
+        "fee_min_twd": "200",
+        "fee_max_twd": "800",
+        "cable_fee_twd": "400",
+        "full_amount_extra_twd": "800",
+        "verification": "official",
+        "source_url": "https://www.yuantabank.com.tw/bankwebIMG/dwn/DWN_5a0e233ae70000002c79919ec1358e3f.pdf",
+        "note": "依民國 113 年 6 月 3 日起適用的收費標準公告；全額到行另加收。"
+      }
+    },
+    {
+      "id": "esun",
+      "name": "玉山商業銀行",
+      "short_name": "玉山",
+      "rate_source": {
+        "url": "https://www.esunbank.com/zh-tw/personal/deposit/rate/forex/foreign-exchange-rates",
+        "parser": "esun"
+      },
+      "wire": {
+        "channel": "網路銀行（費用外收）",
+        "fee_rate": "0",
+        "fee_min_twd": "100",
+        "fee_max_twd": "100",
+        "cable_fee_twd": "300",
+        "full_amount_extra_twd": "600",
+        "verification": "secondary",
+        "source_url": "https://uptogo.com.tw/國際/玉山-國際匯款-手續費？/",
+        "note": "網銀匯出手續費固定 NT$100、郵電費 NT$300；臨櫃為 0.05%（最低 100、最高 800）。"
+      }
+    },
+    {
+      "id": "sinopac",
+      "name": "永豐商業銀行",
+      "short_name": "永豐",
+      "rate_source": {
+        "url": "https://mma.sinopac.com/ws/share/rate/ws_exchange.ashx?exchangeType=REMIT&Cross=genREMITResult",
+        "parser": "sinopac"
+      },
+      "rate_page_url": "https://bank.sinopac.com/MMA8/bank/html/rate/bank_ExchangeRate.html",
+      "wire": {
+        "channel": "網路銀行（DBU）",
+        "fee_rate": "0",
+        "fee_min_twd": "100",
+        "fee_max_twd": "100",
+        "cable_fee_twd": "400",
+        "full_amount_extra_twd": "750",
+        "verification": "official",
+        "source_url": "https://bank.sinopac.com/MMA8/Docdownload/%E6%B0%B8%E8%B1%90%E9%8A%80%E8%A1%8C%E5%90%84%E9%A0%85%E6%94%B6%E8%B2%BB%E6%A8%99%E6%BA%96%E5%8F%8A%E5%85%AC%E5%91%8A%E4%BA%8B%E9%A0%85.pdf",
+        "note": "永豐各項收費標準（網路銀行，生效日 112/6/27）：外幣匯出匯款手續費 100、郵電費 400；全額匯達另加 750。臨櫃手續費 200。"
+      }
+    },
+    {
+      "id": "dbs",
+      "name": "星展（台灣）商業銀行",
+      "short_name": "星展",
+      "rate_source": {
+        "url": "https://www.dbs.com.tw/tw-rates-api/v1/api/twrates/latestForexRates",
+        "parser": "dbs"
+      },
+      "rate_page_url": "https://www.dbs.com.tw/personal-zh/rates/foreign-exchange-rates.page",
+      "wire": {
+        "channel": "一般客戶",
+        "fee_rate": "0",
+        "fee_min_twd": "600",
+        "fee_max_twd": "600",
+        "cable_fee_twd": "300",
+        "full_amount_extra_twd": "300",
+        "verification": "official",
+        "source_url": "https://www.dbs.com.tw/iwov-resources/pdf/LatestNews/service_fee_251128.pdf",
+        "note": "星展個人金融服務手續費一覽表（2026-01-01 生效）：外幣電匯匯出手續費每筆 600、郵電費 300（全額到行 600）；匯至海外星展集團帳戶另有優惠。"
+      }
+    },
+    {
+      "id": "post",
+      "name": "中華郵政",
+      "short_name": "郵局",
+      "rate_source": {
+        "url": "https://freeipost.post.gov.tw/pstacce/EsoafDispatcher",
+        "parser": "post",
+        "page_url": "https://freeipost.post.gov.tw/pstacce/query2.html",
+        "post_json": {
+          "header": {
+            "InputVOClass": "com.systex.jbranch.app.server.post.vo.EB060300InputVO",
+            "TxnCode": "EB060300",
+            "BizCode": "query",
+            "StampTime": true,
+            "SupvPwd": "",
+            "TXN_DATA": {},
+            "SupvID": "",
+            "CustID": "",
+            "REQUEST_ID": "",
+            "ClientTransaction": true,
+            "DevMode": false,
+            "SectionID": "esoaf"
+          },
+          "body": {
+            "pageCount": 10
+          }
+        }
+      },
+      "rate_page_url": "https://freeipost.post.gov.tw/pstacce/query2.html",
+      "wire": null,
+      "wire_unavailable_reason": "尚未整理郵局外幣匯出收費，不列入付款比較，只顯示牌告。"
+    },
+    {
+      "id": "cathay",
+      "name": "國泰世華商業銀行",
+      "short_name": "國泰世華",
+      "rate_source": null,
+      "rate_unavailable_reason": "官網會拒絕非瀏覽器的程式讀取（回 HTTP 400），也沒有找到官方開放資料或 API；不偽裝瀏覽器抓取，請到官網查看。",
+      "rate_page_url": "https://www.cathaybk.com.tw/cathaybk/personal/product/deposit/currency-billboard/",
+      "wire": {
+        "channel": "網路銀行",
+        "fee_rate": "0",
+        "fee_min_twd": "0",
+        "fee_max_twd": "0",
+        "cable_fee_twd": "300",
+        "full_amount_extra_twd": "500",
+        "verification": "secondary",
+        "source_url": "https://cathaybk.com.tw/cathaybk/-/media/e403a02433ac4568b94fe429386b4bc5",
+        "note": "官方權益說明文件列網銀匯出郵電費優惠價每筆 NT$300（文件為特定卡友／客群權益，一般客戶是否相同待核對）；網銀免手續費、臨櫃手續費 200＋郵電費 400 為第三方整理。"
+      }
+    },
+    {
+      "id": "bot",
+      "name": "臺灣銀行",
+      "short_name": "台銀",
+      "rate_source": null,
+      "rate_unavailable_reason": "官網牌告頁與 CSV 下載都有機器人驗證，不繞過；臺銀開放資料 API 的「年度即期收盤匯率」查不到近年資料。請到官網查看。",
+      "rate_page_url": "https://rate.bot.com.tw/xrt",
+      "wire": {
+        "channel": "一般電匯",
+        "fee_rate": "0.0005",
+        "fee_min_twd": "150",
+        "fee_max_twd": "800",
+        "cable_fee_twd": "300",
+        "full_amount_extra_twd": null,
+        "verification": "official",
+        "source_url": "https://govdata.bot.com.tw/24936/1",
+        "note": "臺灣銀行政府開放資料 API（資料集 24936 一般外匯收費標準，實施日 2026-05-22）：電匯 0.05%（最低 150、最高 800），郵電費每通 300；全額入帳另收國外費用（USD 至少 35）。"
+      }
+    },
+    {
+      "id": "taishin",
+      "name": "台新國際商業銀行",
+      "short_name": "台新",
+      "rate_source": null,
+      "rate_unavailable_reason": "未接官網牌告，僅供選擇帳戶與信用卡。",
+      "rate_page_url": null,
+      "wire": null
+    },
+    {
+      "id": "hsbc",
+      "name": "滙豐（台灣）商業銀行",
+      "short_name": "滙豐",
+      "rate_source": null,
+      "rate_unavailable_reason": "未接官網牌告，僅供選擇帳戶與信用卡。",
+      "rate_page_url": null,
+      "wire": null
+    },
+    {
+      "id": "union",
+      "name": "聯邦商業銀行",
+      "short_name": "聯邦",
+      "rate_source": null,
+      "rate_unavailable_reason": "未接官網牌告，僅供選擇帳戶與信用卡。",
+      "rate_page_url": null,
+      "wire": null
+    },
+    {
+      "id": "mega",
+      "name": "兆豐國際商業銀行",
+      "short_name": "兆豐",
+      "rate_source": null,
+      "rate_unavailable_reason": "未接官網牌告，僅供選擇帳戶與信用卡。",
+      "rate_page_url": null,
+      "wire": null
+    },
+    {
+      "id": "fubon",
+      "name": "台北富邦商業銀行",
+      "short_name": "台北富邦",
+      "rate_source": null,
+      "rate_unavailable_reason": "未接官網牌告，僅供選擇帳戶與信用卡。",
+      "rate_page_url": null,
+      "wire": null
+    },
+    {
+      "id": "ctbc",
+      "name": "中國信託商業銀行",
+      "short_name": "中國信託",
+      "rate_source": null,
+      "rate_unavailable_reason": "未接官網牌告，僅供選擇帳戶與信用卡。",
+      "rate_page_url": null,
+      "wire": null
+    }
+  ],
+  "cards": [
+    {
+      "id": "cathay-cube",
+      "bank_id": "cathay",
+      "name": "國泰世華 CUBE 卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.012",
+      "reward_note": "固定回饋方案一般消費 1.2%；切換「趣旅行」海外實體最高 3.3%（依等級，部分來源說只限實體商店）。學費是否回饋請向銀行確認。",
+      "verification": "secondary",
+      "source_urls": [
+        "https://udn.com/news/story/7239/9654250",
+        "https://uptogo.com.tw/財經/cube卡國外手續費多少？/",
+        "https://www.cardu.com.tw/message/detail.php?32255="
+      ],
+      "online_overseas_reward": null,
+      "valid_until": "2026-12-31"
+    },
+    {
+      "id": "esun-unicard",
+      "bank_id": "esun",
+      "name": "玉山 Unicard",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": null,
+      "reward_note": "百大指定特店依方案最高 4.5% 玉山 e point；海外實體商店登錄活動最高 1.5%。學費不在指定特店，基本回饋待以官網核對，試算時以 0 計。",
+      "verification": "secondary",
+      "source_urls": [
+        "https://www.money101.com.tw/blog/玉山unicard全解析",
+        "https://udn.com/news/story/7239/9658856"
+      ],
+      "online_overseas_reward": null,
+      "valid_until": "2026-12-31"
+    },
+    {
+      "id": "sinopac-dawho",
+      "bank_id": "sinopac",
+      "name": "永豐 DAWHO 現金回饋信用卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.02",
+      "reward_note": "國外 2% 無上限（另一來源寫 2.5%）；完成指定任務最高 6%（有上限）。",
+      "online_overseas_reward": null,
+      "valid_until": "2026-12-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://www.cardu.com.tw/message/detail.php?32255=",
+        "https://moneymate.space/overseas-spending-creditcard/"
+      ]
+    },
+    {
+      "id": "sinopac-bebe",
+      "bank_id": "sinopac",
+      "name": "永豐幣倍卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.02",
+      "reward_note": "國外 2% 無上限；精選通路（含國外實體）加碼 4%，需永豐外幣帳戶自動扣繳等任務，每期上限 800 元。",
+      "online_overseas_reward": null,
+      "valid_until": "2026-12-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://www.cardu.com.tw/message/detail.php?32255="
+      ]
+    },
+    {
+      "id": "dbs-eco",
+      "bank_id": "dbs",
+      "name": "星展 eco 永續卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.01",
+      "reward_note": "國內外基本 1% 無上限；日韓泰、新美歐實體商店最高 5%（每月上限 600 點）。",
+      "online_overseas_reward": false,
+      "valid_until": "2026-12-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://rich01.com/credit-card-oversea/",
+        "https://moneymate.space/overseas-spending-creditcard/"
+      ]
+    },
+    {
+      "id": "hsbc-cashback",
+      "bank_id": "hsbc",
+      "name": "滙豐現金回饋御璽卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.0222",
+      "reward_note": "國外 2.22% 無上限；不含歐盟、英國實體通路。",
+      "online_overseas_reward": true,
+      "valid_until": "2026-12-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://rich01.com/credit-card-oversea/",
+        "https://moneymate.space/overseas-spending-creditcard/"
+      ]
+    },
+    {
+      "id": "hsbc-liveplus",
+      "bank_id": "hsbc",
+      "name": "滙豐 Live+ 現金回饋卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.0088",
+      "reward_note": "基本 0.88% 無上限；指定通路、自動扣繳、7 國餐飲加碼最高 5.88%（各有上限，實體為主）。",
+      "online_overseas_reward": null,
+      "valid_until": "2026-12-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://rich01.com/credit-card-oversea/",
+        "https://www.cardu.com.tw/message/detail.php?32255=",
+        "https://moneymate.space/overseas-spending-creditcard/"
+      ]
+    },
+    {
+      "id": "taishin-richart",
+      "bank_id": "taishin",
+      "name": "台新 Richart 卡（玩旅刷）",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.033",
+      "reward_note": "在 App 切換「玩旅刷」且設定台新帳戶自動扣繳：海外（含實體、線上、歐洲）3.3%；未切換時一般消費 0.3%。",
+      "online_overseas_reward": true,
+      "valid_until": "2027-03-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://www.cardu.com.tw/message/detail.php?32255=",
+        "https://moneymate.space/overseas-spending-creditcard/"
+      ]
+    },
+    {
+      "id": "union-mworld",
+      "bank_id": "union",
+      "name": "聯邦 M 世界卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.03",
+      "reward_note": "國外消費 3% 無上限，含實體、網路與歐洲。",
+      "online_overseas_reward": true,
+      "valid_until": "2026-12-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://www.cardu.com.tw/message/detail.php?32255="
+      ]
+    },
+    {
+      "id": "union-lai",
+      "bank_id": "union",
+      "name": "聯邦賴點卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.03",
+      "reward_note": "國外 3% 無上限，國外實體與網路消費都適用（含歐洲）。",
+      "online_overseas_reward": true,
+      "valid_until": "2026-12-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://www.cardu.com.tw/message/detail.php?32255="
+      ]
+    },
+    {
+      "id": "mega-lido",
+      "bank_id": "mega",
+      "name": "兆豐利多御璽卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.02",
+      "reward_note": "海外基本 2% 無上限；需登錄、電子帳單與自動扣繳。",
+      "online_overseas_reward": null,
+      "valid_until": "2026-12-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://www.cardu.com.tw/message/detail.php?32255="
+      ]
+    },
+    {
+      "id": "fubon-j",
+      "bank_id": "fubon",
+      "name": "台北富邦 J 卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.01",
+      "reward_note": "其他海外地區 1% 無上限；日韓泰 3%（加碼需每季登錄、名額有限）。",
+      "online_overseas_reward": null,
+      "valid_until": "2026-12-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://rich01.com/credit-card-oversea/",
+        "https://www.cardu.com.tw/message/detail.php?32255="
+      ]
+    },
+    {
+      "id": "ctbc-linepay",
+      "bank_id": "ctbc",
+      "name": "中信 LINE Pay 信用卡",
+      "overseas_fee_rate": "0.015",
+      "reward_rate": "0.028",
+      "reward_note": "國外實體消費 2.8% LINE Points 無上限；線上與歐洲實體不適用。",
+      "online_overseas_reward": false,
+      "valid_until": "2026-12-31",
+      "verification": "secondary",
+      "source_urls": [
+        "https://www.cardu.com.tw/message/detail.php?32255="
+      ]
+    }
+  ],
+  "source_evidence": {
+    "https://govdata.bot.com.tw/24936/1": [
+      "0.05%計收，MIN.TWD150，MAX.TWD800",
+      "電匯每通電文TWD300"
+    ],
+    "https://udn.com/news/story/7239/9654250": [
+      "一般消費（不含保費）回饋1.2%",
+      "海外實體消費回饋2.5%"
+    ],
+    "https://udn.com/news/story/7239/9658856": [
+      "最高1.5%玉山e point回饋",
+      "最高4.5%玉山e point回饋"
+    ],
+    "https://uptogo.com.tw/國際/玉山-國際匯款-手續費？/": [
+      "最低新台幣 100 元、最高新台幣 800 元",
+      "每筆新台幣 300 元"
+    ],
+    "https://uptogo.com.tw/財經/cube卡國外手續費多少？/": [
+      "手續費1.5%"
+    ],
+    "https://www.money101.com.tw/blog/玉山unicard全解析": [
+      "最高4.5%"
+    ],
+    "https://rich01.com/credit-card-oversea/": [
+      "2.22%"
+    ],
+    "https://www.cardu.com.tw/message/detail.php?32255=": [
+      "聯邦M世界卡"
+    ],
+    "https://moneymate.space/overseas-spending-creditcard/": [
+      "3.3%"
+    ]
+  },
+  "card_note": "信用卡海外交易手續費多為 1.5%（國際組織 1%＋發卡行約 0.5%）。回饋多為活動期間限定，學費／教育類是否回饋各來源都未說明，請向發卡銀行確認。"
+}

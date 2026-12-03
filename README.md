@@ -38,7 +38,7 @@ make up
 
 若連接埠已被使用，可執行 `EDUPAY_API_PORT=18181 EDUPAY_WEB_PORT=15174 make up`。前端代理會繼續透過 Docker 內部網路連線。
 
-共用畫面透過 Vite 代理讀取 `fixtures/demo.json`。示範 API 每次讀取相同初始資料，現階段沒有可重置的交易或使用者狀態。Compose 自帶本機設定。自行啟動時，後端可透過 `DATABASE_URL` 設定 PostgreSQL 連線，前端可透過 `API_PROXY_TARGET` 指向 API。一般示範使用模擬資料，無須 AWS 或銀行憑證；文件 AI 線上抽取的暫用 demo provider 是 Gemini Developer API，需另外設定 `GEMINI_API_KEY`。Bedrock Gateway 預設為 Mock，AWS 模式依競賽規則另行啟用。
+共用畫面透過 Vite 代理讀取 `fixtures/demo.json`。示範 API 每次讀取相同初始資料，現階段沒有可重置的交易或使用者狀態。Compose 自帶本機設定。自行啟動時，後端可透過 `DATABASE_URL` 設定 PostgreSQL 連線，前端可透過 `API_PROXY_TARGET` 指向 API。一般示範使用模擬資料，無須 AWS 或銀行憑證。文件抽取預設走 Bedrock adapter 的 Mock 模式，不會呼叫外部模型，也不會自行編造款項；沒有可用抽取結果時可手動輸入。AWS 真實推論只由 D 協調單一 Gateway 程序；一般上傳在 AWS 模式仍採手動輸入，直到有伺服器端可驗證的合成文件來源接線。
 
 若只需個別啟動，在 `backend/` 的 Python 虛擬環境內執行 `pip install -e '.[test]'` 和 `uvicorn app.main:app --reload`。唯讀示範 API 不需資料庫。另在 `frontend/` 執行 `npm ci` 和 `npm run dev`。
 
@@ -49,7 +49,7 @@ make up
 4. 依 [協作規則](docs/WORKFLOW.md) 開 branch，依 [驗收](docs/ACCEPTANCE.md) 測試；[Demo](docs/DEMO.md) 為共同目標。
 
 ## 建議技術（待團隊確認）
-骨架採 React + TypeScript + Vite、FastAPI + Pydantic、PostgreSQL + SQLAlchemy/Alembic。文件 AI demo 暫用 Gemini Developer API；AWS Bedrock 因 Nova Lite 配額不可用而保留為可選 adapter，正式環境 provider 尚待確認。MVP 採單一 backend 和單一 DB。
+骨架採 React + TypeScript + Vite、FastAPI + Pydantic、PostgreSQL + SQLAlchemy/Alembic。文件抽取使用 AWS Bedrock 共用 Gateway；本機預設 Mock，Gemini provider 已停用。競賽 Sandbox 的實際 AWS 模型呼叫與合成文件路徑須依 [AWS 設定](docs/AWS_SETUP.md) 和 [競賽限制](docs/AWS_CONSTRAINTS.md) 協調。MVP 採單一 backend 和單一 DB。
 
 ## Repository
 - `frontend/src/features/`：各模組頁面及 API client

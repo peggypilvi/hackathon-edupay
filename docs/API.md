@@ -26,16 +26,29 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 | A | GET /obligations | — | obligations[] 含 net_amount/latest_send_date |
 | A | GET /incomes | — | incomes[] |
 | A | PATCH /obligations/{id}/status | status, expected_revision | obligation |
-| B | GET /accounts | — | accounts[] |
-| B | POST /accounts | bank_code,type,currency,balance,available_amount | account |
-| B | PATCH /accounts/{id} | editable fields | account |
-| B | DELETE /accounts/{id} | — | removed |
-| B | POST /connections/mock | bank_code,consent | connection,accounts[] |
-| B | DELETE /connections/{id} | — | revoked |
-| B | GET /funding/summary | — | balances_by_currency,credit_limits |
-| B | POST /funding/allocate | obligations[],accounts[],revision | allocations[],gaps[] |
-| B | GET /cashflow | — | months[], gaps[] |
-| B | GET /obligations/{id}/options | — | eligible_options[],ineligible_options[] |
+| A | PATCH /obligations/{id} | expected_revision＋要改的欄位（name、payee、gross_amount、due_date、allowed_methods、reference_no、recipient_details；不可改 currency；allowed_methods 只接受 wire／card／third_party／ach） | obligation（A 提案，待 B/C/D 審查，見 DECISIONS） |
+| B | GET /accounts | — | accounts[]（含 status：active/revoked/expired） |
+| B | POST /accounts | bank_code,type,currency,balance,available_amount（金額字串，拒絕 number） | account＋plan_update |
+| B | PATCH /accounts/{id} | editable fields（僅手動帳戶，連結帳戶 409） | account＋plan_update |
+| B | DELETE /accounts/{id} | —（僅手動帳戶） | id,removed,plan_update |
+| B | GET /accounts/{id}/transactions | — | transactions[]（華南模擬 API；手動帳戶為空）,is_mock,source |
+| B | GET /obligations/{id}/exchange-bank | — | needs_fx,method,bank_id,name,source(selected/cheapest),ask,bid,markup_vs_mid,market_mid,as_of（給 C：外幣在哪家換） |
+| B | GET /reference/market-rate?currency=USD | — | currency,bid,ask,mid,best_ask,best_bid,banks[](bank_id,name,bid,ask,markup_vs_mid,as_of),provider,source,as_of,is_mock；抓不到為 null |
+| B | GET /connections | — | connections[] |
+| B | POST /connections/mock | bank_code,consent | connection,accounts[],plan_update |
+| B | DELETE /connections/{id} | — | connection（revoked）＋plan_update |
+| B | GET /funding/summary | — | balances_by_currency,credit_limits,accounts[],connections[],excluded_account_ids,funding_revision |
+| B | POST /funding/allocate | selected_account_ids?（款項與帳戶由伺服器讀，不收 client 款項） | allocations[],gaps[],net_amounts,revision,funding_revision |
+| B | GET /cashflow | months? | months[],gaps[],feasible,beyond_window[],unscheduled_incomes[],assumptions[],fx_plan,rates[],funding_revision |
+| B | GET /obligations/{id}/options | — | eligible_options[],ineligible_options[],huanan_linked,partner_offer,selection,funding_revision |
+| B | GET /reference/banks | — | banks[]（rates[], wire, verification, source_url）,rates_fetched_at,disclaimer |
+| B | GET /reference/cards | — | cards[]（overseas_fee_rate, reward_rate, reward_note, verification, source_urls） |
+| B | POST /reference/refresh | — | status,banks{} |
+| B | PUT /obligations/{id}/selected-option | option_id,expected_revision | selection |
+| B | DELETE /obligations/{id}/selected-option | — | obligation_id,removed |
+
+B 帳戶／連結寫入回應的 `plan_update`：`updated`（已送 `funding_changed` 給 C 並重規劃）／`failed`（帳戶已儲存，計畫待更新）／`skipped`（尚無待付款項）。`/cashflow` 的 `fx_plan` 標示是否採用 C 已儲存的換匯步驟及是否過期；`rates` 為實際使用的報價（C `get_rates`）。細節見 `backend/app/modules/funding/README.md`。
+
 | C | GET /fx/rates | currency | rates[] |
 | C | GET /fx/plans | — | plans[] |
 | C | POST /agent/replan | event_id,type,expected_revision | run_id,status,changed_fields,plans[],notifications[] |

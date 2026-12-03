@@ -17,6 +17,20 @@ export type Account = {
   as_of: string | null
   card_fee_rate: string | null
   card_reward_rate: string | null
+  bank_id: string | null
+  card_product_id: string | null
+  statement_day: number | null
+  payment_due_day: number | null
+  start_date: string | null
+  maturity_date: string | null
+  interest_rate: string | null
+  auto_renew: boolean | null
+  reserved_amount: string | null
+  note: string | null
+  /** 信用卡是否已開啟國外／網路交易；null＝未填 */
+  foreign_txn_enabled?: boolean | null
+  /** 外幣帳戶的平均買入匯率 */
+  avg_cost_rate?: string | null
   status: 'active' | 'revoked' | 'expired'
   is_mock: boolean
 }
@@ -37,6 +51,72 @@ export type FundingSummary = {
   accounts: Account[]
   connections: Connection[]
   excluded_account_ids: string[]
+  /** 未到期定存：現在不能用，到期後才算 */
+  locked_deposits?: { account_id: string; currency: string; amount: string; maturity_date: string }[]
+  reserved_by_currency?: Record<string, string>
+}
+
+export type Verification = 'official' | 'secondary' | 'mock'
+
+export type BankRate = {
+  bank_id: string
+  currency: string
+  spot_buy: string | null
+  spot_sell: string | null
+  cash_buy: string | null
+  cash_sell: string | null
+  board_time: string | null
+  fetched_at: string
+  source_url: string
+}
+
+export type BankRef = {
+  id: string
+  name: string
+  short_name: string
+  rates: BankRate[]
+  rate_source_url: string | null
+  rate_auto_update: boolean
+  rate_unavailable_reason: string | null
+  wire_unavailable_reason?: string | null
+  wire: null | {
+    channel: string
+    fee_rate: string
+    fee_min_twd: string
+    fee_max_twd: string
+    cable_fee_twd: string
+    full_amount_extra_twd?: string | null
+    verification: Verification
+    source_url: string
+    note: string
+    source_check?: { status: string; checked_at: string } | null
+  }
+}
+
+export type CardRef = {
+  id: string
+  bank_id: string
+  name: string
+  overseas_fee_rate: string | null
+  reward_rate: string | null
+  reward_note: string
+  /** true：海外線上消費也回饋；false：只限實體；null：來源沒寫 */
+  online_overseas_reward?: boolean | null
+  valid_until?: string | null
+  verification: Verification
+  source_urls: string[]
+}
+
+export type ReferenceBanks = {
+  checked_at: string
+  disclaimer: string
+  verification_levels: Record<Verification, string>
+  banks: BankRef[]
+  cards?: CardRef[]
+  rates_fetched_at: string | null
+  rates_mode: string
+  rates_ttl_seconds: number
+  card_note?: string | null
 }
 
 export type AllocationData = {
@@ -74,7 +154,26 @@ export type CashflowMonth = {
   shortfall_twd: string
 }
 
+/** 帳戶變更後 B 通知 C 重新規劃的結果。skipped＝還沒有待付款項。 */
+export type PlanUpdate =
+  | { status: 'updated'; event_id: string; run_id?: string; changed_fields: string[] }
+  | { status: 'failed'; event_id: string; error_code: string }
+  | { status: 'skipped'; reason: string }
+
+export type RateQuote = {
+  currency: string
+  bid: string
+  ask: string
+  provider: string
+  source?: string
+  as_of: string
+  is_mock: boolean
+}
+
 export type Cashflow = {
+  /** C 已儲存的換匯計畫；stale＝款項已更新、計畫尚未重算 */
+  fx_plan?: { used: boolean; stale: boolean; revision: number | null; risk_profile: string | null; step_count?: number }
+  rates?: RateQuote[]
   opening_balance_twd: string
   months: CashflowMonth[]
   gaps: { month: string; shortfall_twd: string }[]
@@ -114,7 +213,38 @@ export type PaymentOption = {
   as_of: string | null
   rank: number | null
   delta_vs_best_twd: string | null
+  notes?: string[]
+  rate_source?: string | null
+  needs_new_account?: boolean
 }
+
+export type ExistingFx = {
+  currency: string
+  amount: string
+  sources: { account_id: string; name: string | null; amount: string; avg_cost_rate: string | null }[]
+  value_rate: string | null
+  basis: 'replacement' | 'sell_back' | null
+  basis_source: string | null
+  avg_cost_rate: string | null
+  gain_vs_cost_twd: string | null
+  hold_vs_spend?: { fx_interest_rate: string; twd_interest_rate: string; annual_extra_interest_twd: string
+    spread_cost_twd: string; breakeven_months: string | null; verdict: string } | null
+}
+
+export type LockedFx = {
+  account_id: string
+  name: string | null
+  amount: string
+  maturity_date: string
+  interest_rate: string | null
+  elapsed_days: number
+  penalty_fx: string
+  forgone_interest_fx: string
+  penalty_twd: string | null
+  forgone_interest_twd: string | null
+}
+
+export type Transaction = { date: string; description: string; amount: string; currency: string }
 
 export type PaymentSelection = {
   obligation_id: string
@@ -142,6 +272,8 @@ export type OptionsData = {
   /** 未連結華南且華南比可用方案都便宜時才有：連結後可省多少 */
   partner_offer?: { option: PaymentOption; savings_twd: string | null; requires_link: true } | null
   selection?: PaymentSelection | null
+  existing_fx?: ExistingFx | null
+  locked_fx?: LockedFx[]
 }
 
 export class ApiError extends Error {
@@ -203,5 +335,32 @@ export function localDate(iso: string | null | undefined): string {
 
 /** 匯率來源 fixture 是示範資料，畫面上不要直接顯示代號。 */
 export function providerName(provider: string): string {
-  return provider === 'fixture' ? '一般銀行（示範匯率）' : provider
+  return provider === 'fixture' ? '示範匯率（非真實報價）' : provider
+}
+
+export const verificationNames: Record<Verification, string> = {
+  official: '官網資料',
+  secondary: '第三方整理・待核對',
+  mock: '模擬值',
+}
+
+/** 小數比率字串（"0.015"）轉成百分比文字（"1.5"），只做字串位移、不轉 float。 */
+export function rateToPercent(rate: string | null | undefined): string {
+  if (rate === null || rate === undefined || rate === '') return ''
+  const [whole, fraction = ''] = rate.split('.')
+  const digits = whole + fraction.padEnd(2, '0')
+  const intPart = digits.slice(0, whole.length + 2).replace(/^0+(?=\d)/, '')
+  const rest = digits.slice(whole.length + 2).replace(/0+$/, '')
+  return rest ? `${intPart}.${rest}` : intPart
+}
+
+/** 百分比文字（"1.5"）轉成小數比率字串（"0.015"）；格式不對回 null。 */
+export function percentToRate(percent: string): string | null {
+  const text = percent.trim()
+  if (!/^\d+(\.\d+)?$/.test(text)) return null
+  const [whole, fraction = ''] = text.split('.')
+  const padded = whole.padStart(3, '0')
+  const intPart = padded.slice(0, -2).replace(/^0+(?=\d)/, '')
+  const decimals = (padded.slice(-2) + fraction).replace(/0+$/, '')
+  return decimals ? `${intPart}.${decimals}` : intPart
 }

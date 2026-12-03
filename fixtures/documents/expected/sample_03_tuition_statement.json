@@ -1,0 +1,29 @@
+{
+  "proposed_obligations": [
+    {
+      "id": "b0000003-0000-4000-8000-000000000001",
+      "name": "Fall 2027 tuition balance",
+      "payee": "Calloway Ridge University",
+      "currency": "USD",
+      "gross_amount": "16330",
+      "due_date": "2027-07-30",
+      "allowed_methods": ["wire", "card"],
+      "reference_no": "SA-27F-C2780415-01"
+    }
+  ],
+  "deductions": [],
+  "incomes": [],
+  "excluded": [
+    {
+      "item_type": "deduction",
+      "reason": "The USD 500 enrollment deposit credit is already subtracted in the amount due (16,830 - 500 = 16,330). Deducting it again would double count.",
+      "candidate_data": {"amount": "500", "currency": "USD"}
+    },
+    {
+      "item_type": "obligation",
+      "reason": "Student health insurance (SHIP) USD 1,450 is already included in total charges on this statement. It is not a separate payment.",
+      "candidate_data": {"name": "SHIP", "amount": "1450", "currency": "USD"}
+    }
+  ],
+  "evidence": []
+}

@@ -10,7 +10,6 @@ dependencies = [
     "psycopg[binary]==3.2.7",
     "python-multipart==0.0.20",
     "boto3==1.44.14",
-    "google-genai==3.6.1",
 ]
 
 [project.optional-dependencies]

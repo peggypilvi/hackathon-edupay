@@ -18,9 +18,56 @@ type Obligation = {
   net_amount: string
   due_date: string
   latest_send_date: string
+  allowed_methods: string[]
+  reference_no: string | null
+  recipient_details: Record<string, string>
   source_evidence: Evidence[]
   status: Status
   revision: number
+}
+
+type EditForm = {
+  name: string
+  payee: string
+  gross_amount: string
+  due_date: string
+  allowed_methods: string[]
+  reference_no: string
+  recipient_details: Record<string, string>
+}
+
+// The only recipient keys the remittance draft (H2) reads.
+const RECIPIENT_FIELDS: { key: string; label: string }[] = [
+  { key: 'recipient_name', label: '收款人名稱' },
+  { key: 'recipient_bank_code', label: '收款銀行代碼（SWIFT／銀行代碼）' },
+  { key: 'account_number', label: '收款帳號' },
+]
+
+const LOCKED: Status[] = ['sent', 'received']
+
+// Payment method codes the payment comparison (B) understands, in its order.
+const PAYMENT_METHODS: { code: string; label: string }[] = [
+  { code: 'wire', label: '國際電匯' },
+  { code: 'card', label: '信用卡' },
+  { code: 'third_party', label: '第三方支付' },
+  { code: 'ach', label: 'ACH／電子支票' },
+]
+const METHOD_CODES = PAYMENT_METHODS.map(({ code }) => code)
+
+function unknownMethods(item: Obligation): string[] {
+  return item.allowed_methods.filter((method) => !METHOD_CODES.includes(method))
+}
+
+function toForm(item: Obligation): EditForm {
+  return {
+    name: item.name,
+    payee: item.payee ?? '',
+    gross_amount: item.gross_amount,
+    due_date: item.due_date,
+    allowed_methods: item.allowed_methods.filter((method) => METHOD_CODES.includes(method)),
+    reference_no: item.reference_no ?? '',
+    recipient_details: { ...item.recipient_details },
+  }
 }
 
 type Income = {
@@ -60,6 +107,9 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
   const [obligations, setObligations] = useState<Obligation[]>([])
   const [incomes, setIncomes] = useState<Income[]>([])
   const [error, setError] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [form, setForm] = useState<EditForm | null>(null)
+  const [saving, setSaving] = useState(false)
 
   async function load() {
     setState('loading')
@@ -79,6 +129,53 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
   }
 
   useEffect(() => { void load() }, [refreshKey])
+
+  function startEdit(item: Obligation) {
+    setError('')
+    setEditing(item.id)
+    setForm(toForm(item))
+  }
+
+  async function saveEdit(item: Obligation) {
+    if (!form) return
+    if (!form.allowed_methods.length) {
+      setError('請至少勾選一種收款方接受的付款方式。')
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      const response = await fetch(`/api/v1/obligations/${item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expected_revision: item.revision,
+          name: form.name,
+          payee: form.payee || null,
+          gross_amount: form.gross_amount,
+          due_date: form.due_date,
+          allowed_methods: form.allowed_methods,
+          reference_no: form.reference_no || null,
+          recipient_details: Object.fromEntries(
+            Object.entries(form.recipient_details).filter(([, value]) => value.trim())),
+        }),
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        if (payload.error?.code === 'STALE_REVISION') throw new Error('款項已在別處更新，請重新載入後再編輯。')
+        if (payload.error?.code === 'OBLIGATION_LOCKED') throw new Error('已匯出或已收款的款項不能編輯。')
+        if (payload.error?.code === 'VALIDATION_ERROR') throw new Error('資料格式不正確：名稱不可空白，金額須大於 0。')
+        throw new Error(payload.error?.message ?? '款項更新失敗。')
+      }
+      setObligations((current) => current.map((row) => row.id === item.id ? payload.data : row))
+      setEditing(null)
+      setForm(null)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '款項更新失敗。')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   async function changeStatus(item: Obligation, status: Obligation['status']) {
     setError('')
@@ -114,6 +211,8 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
               <strong>{item.name}</strong>
               <span>{item.payee ?? '收款方未提供'} · 截止 {item.due_date}</span>
               <span>最晚匯出 {item.latest_send_date}</span>
+              {unknownMethods(item).length > 0 && <span className="a-error">
+                付款方式無法辨識（{unknownMethods(item).join('、')}），付款比較會判定為不可行，請按「編輯」重新勾選。</span>}
               {item.source_evidence.map((evidence, index) => <span className="a-evidence" key={index}>
                 來源 {evidence.document_id ?? '手動輸入'}{evidence.page_number ? ` · 第 ${evidence.page_number} 頁` : ''}
                 {evidence.quote ? ` · ${evidence.quote}` : ''}
@@ -130,7 +229,41 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
                     <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>
+              {editing !== item.id && <button className="a-secondary" disabled={LOCKED.includes(item.status)}
+                title={LOCKED.includes(item.status) ? '已匯出或已收款的款項不能編輯' : undefined}
+                onClick={() => startEdit(item)}>編輯</button>}
             </div>
+            {editing === item.id && form && <form className="a-form" onSubmit={(event) => {
+              event.preventDefault()
+              void saveEdit(item)
+            }}>
+              <div className="a-fields">
+                <label>名稱<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+                <label>收款方<input value={form.payee} onChange={(event) => setForm({ ...form, payee: event.target.value })} /></label>
+                <label>金額（{item.currency}）<input inputMode="decimal" value={form.gross_amount}
+                  onChange={(event) => setForm({ ...form, gross_amount: event.target.value })} /></label>
+                <label>截止日<input type="date" value={form.due_date} onChange={(event) => setForm({ ...form, due_date: event.target.value })} /></label>
+                <label>參考編號<input value={form.reference_no} onChange={(event) => setForm({ ...form, reference_no: event.target.value })} /></label>
+                <fieldset>
+                  <legend>收款方接受的付款方式</legend>
+                  {PAYMENT_METHODS.map(({ code, label }) => <label className="a-check" key={code}>
+                    <input type="checkbox" checked={form.allowed_methods.includes(code)} onChange={(event) => setForm({
+                      ...form,
+                      allowed_methods: METHOD_CODES.filter((method) => method === code
+                        ? event.target.checked : form.allowed_methods.includes(method)),
+                    })} />{label}</label>)}
+                </fieldset>
+                {RECIPIENT_FIELDS.map(({ key, label }) => <label key={key}>{label}
+                  <input value={form.recipient_details[key] ?? ''} onChange={(event) => setForm({
+                    ...form, recipient_details: { ...form.recipient_details, [key]: event.target.value },
+                  })} /></label>)}
+              </div>
+              <p className="a-muted">幣別不能修改，幣別錯誤請重新匯入。修改金額或截止日後，已選的付款方案與換匯計畫需要重新確認；文件原文僅供參考。</p>
+              <div className="a-heading">
+                <button disabled={saving}>{saving ? '儲存中…' : '儲存修改'}</button>
+                <button type="button" className="a-secondary" disabled={saving} onClick={() => { setEditing(null); setForm(null) }}>取消</button>
+              </div>
+            </form>}
           </li>)}</ul>}
         <h3>收入</h3>
         {!incomes.length

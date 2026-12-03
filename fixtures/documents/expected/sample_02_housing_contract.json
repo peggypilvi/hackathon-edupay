@@ -1,0 +1,38 @@
+{
+  "proposed_obligations": [
+    {
+      "id": "b0000002-0000-4000-8000-000000000001",
+      "name": "Housing deposit",
+      "payee": "CRU Residential Life",
+      "currency": "USD",
+      "gross_amount": "300",
+      "due_date": "2027-02-26",
+      "allowed_methods": ["wire", "card"],
+      "reference_no": "RL-27F-08841"
+    },
+    {
+      "id": "b0000002-0000-4000-8000-000000000002",
+      "name": "Housing installment 1",
+      "payee": "CRU Residential Life",
+      "currency": "USD",
+      "gross_amount": "3650",
+      "due_date": "2027-08-13",
+      "allowed_methods": ["wire", "card"],
+      "reference_no": "RL-27F-08841"
+    },
+    {
+      "id": "b0000002-0000-4000-8000-000000000003",
+      "name": "Housing installment 2",
+      "payee": "CRU Residential Life",
+      "currency": "USD",
+      "gross_amount": "3650",
+      "due_date": "2027-10-15",
+      "allowed_methods": ["wire", "card"],
+      "reference_no": "RL-27F-08841"
+    }
+  ],
+  "deductions": [],
+  "incomes": [],
+  "excluded": [],
+  "evidence": []
+}

@@ -1,0 +1,24 @@
+{
+  "proposed_obligations": [],
+  "deductions": [],
+  "incomes": [
+    {
+      "id": "b0000005-0000-4000-8000-000000000001",
+      "name": "Exchange scholarship, first installment",
+      "currency": "TWD",
+      "amount": "90000",
+      "condition": "Paid after departure; upload arrival proof within 14 days of arrival. Expected late September 2027 (ROC 116).",
+      "status": "pending_review"
+    },
+    {
+      "id": "b0000005-0000-4000-8000-000000000002",
+      "name": "Exchange scholarship, second installment",
+      "currency": "TWD",
+      "amount": "60000",
+      "condition": "Submit return report and transcript within 30 days of returning. Expected January to February 2028 (ROC 117).",
+      "status": "pending_review"
+    }
+  ],
+  "excluded": [],
+  "evidence": []
+}

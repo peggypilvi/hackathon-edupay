@@ -5,19 +5,22 @@
 | 功能 | Owner | 實作狀態 | Mock 狀態 | API 完成度 | 待整合 |
 |---|---|---|---|---|---|
 | 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI 已接 session；A/B 已透過 `attach_session_user` 接上 session |
-| F1 文件匯入與確認 | A | 可獨立驗證 | Gemini `gemini-3.1-flash-lite` 合成 PDF live test 通過並驗證 `ImportDraft`；AWS Nova Lite on-demand TPM 為 0 | import/confirm API 已實作；D demo session 已接入 | C 事件消費、C/D 端到端整合與正式文件驗收 |
-| F2 繳款總覽 | A | 開發中 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；D demo session 已接入 | 依 B 選定付款方式到帳日計算最晚匯出日；整合驗收 |
-| F3 跨行資金 | B | P0 可驗收：API＋「資金與現金流」頁；資金版本 `funding_revision`、給 D 的 `funding_snapshot` | 合成 Mock 銀行 A/B | `/accounts`、`/connections`、`/funding/summary` 可用 | D H2 接 `funding_snapshot`；帳戶變更通知 C |
-| F4 現金流與缺口 | B | P0 可驗收：外幣分配／待換金額、12 個月現金流表（缺口、預期收入情境）已上畫面 | 匯率暫用 fixture | `/funding/allocate`、`/cashflow` 可用 | C 匯率區間與換匯步驟 |
-| F5 付款比較 | B | P0 可驗收：「付款方案」頁排名、費用明細、不可行原因、華南誘因卡片；可選定方案（`payment_selections`） | 費率與匯率為模擬值 | `/obligations/{id}/options`、`PUT/DELETE /obligations/{id}/selected-option` 可用 | A 用 `get_selection` 算最晚匯出日；D H2 用選定快照；C 匯率；正式費率表 |
-| F6 換匯策略 | C | 可獨立驗證：「智慧換匯」頁（報價、合成歷史 P10–P90、三種風險偏好試算／儲存、示範匯率事件） | fixture 報價＋使用者示範匯率事件；歷史為合成序列；`FX_MODE=public` 只顯示公開中間價 | `/fx/rates`、`/fx/history`、`/fx/plans`、`/demo/fx-event` 可用 | B `market_inputs` 改用 C `get_rates`、`calculate_cashflow` 帶入 C `get_fx_steps`（待 B 決定） |
-| F7 重規劃與通知 | C | 可獨立驗證：「AI 通知」頁（舊值→新值、建議行動、Agent 工具紀錄）；文件補助與匯率變動兩情境 SQLite 端到端測試通過 | 預設 deterministic；D Gateway 的 tool-calling 迴圈以腳本 provider 測試通過，真實 AWS 循環待審查與主辦方確認（`C_AGENT_LLM` 預設關閉） | `/agent/replan`、`/agent/replan/pending`、`/agent/runs`、`/notifications` 可用；去重、STALE_REVISION、失敗重試 | Postgres migration `0006_fx_agent` 待 D 確認順序；B 帳戶變更時送 `funding_changed` |
+| F1 文件匯入與確認 | A | 可獨立驗證 | Bedrock adapter 預設為 Mock；Gemini 已停用；Sandbox 文件推論待 D 接 trusted synthetic fixture provenance | import/confirm API 已實作；D demo session 已接入 | D 審查並接合成文件 Gateway 路徑；確認後前端自動觸發重規劃（與 C 協調，A→C 後端事件消費已由整合測試驗證）；B 的 01–06 已有離線驗收（22430、5 筆）；模型實際抽取待 D 受控推論後比對 |
+| F2 繳款總覽 | A | 已整合 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；已使用 B 選定方案到帳工作日計算最晚匯出日；未選／取消／revision 過期會回退；新增 `PATCH /obligations/{id}` 編輯款項（待審查） | 編輯款項待 B／C／D 審查；C 決定編輯後的重規劃觸發方式；刪除款項與編輯抵扣／收入未做 |
+| F3 跨行資金 | B | P0 可驗收：API＋「資金與現金流」頁；帳戶可編輯、卡片與定存細節、保留金額；資金版本與給 D 的快照 | 華南模擬帳戶 API（HNCB）＋合成 Mock 銀行 A/B | `/accounts`、`/connections`、`/funding/summary` 可用；帳戶變更送 C `funding_changed`（回應 `plan_update`） | D H2 接 `funding_snapshot` |
+| F4 現金流與缺口 | B | P0 可驗收：外幣分配／待換金額、12 個月現金流表（缺口、預期收入情境、C 的換匯步驟）已上畫面 | 匯率用 C `get_rates`（fixture＋示範事件）與 C 歷史區間 | `/funding/allocate`、`/cashflow`（含 `fx_plan`、`rates`）可用 | 已接 C 匯率、區間、換匯步驟 |
+| F5 付款比較 | B | P0 可驗收：「付款方案」頁排名、費用明細、不可行原因、華南誘因卡片；可選定方案；各銀行官網牌告與收費表 | 元大、玉山牌告自動更新（真實）；收費與卡片附來源與核對等級；信用卡／第三方仍用 C 的示範匯率 | `/obligations/{id}/options`、`PUT/DELETE /obligations/{id}/selected-option` 可用 | D H2 用選定快照；正式費率表（C 匯率已接） |
+| F6 換匯策略 | C | 可獨立驗證：「智慧換匯」頁（報價、合成歷史 P10–P90、三種風險偏好試算／儲存、示範匯率事件） | fixture 報價＋使用者示範匯率事件；歷史為合成序列；`FX_MODE=public` 只顯示公開中間價 | `/fx/rates`、`/fx/history`、`/fx/plans`、`/demo/fx-event` 可用 | B 已改用 C `get_rates`、歷史區間與 `get_fx_steps` |
+| F7 重規劃與通知 | C | 可獨立驗證：「AI 通知」頁（舊值→新值、建議行動、Agent 工具紀錄）；文件補助與匯率變動兩情境 SQLite 端到端測試通過 | 預設 deterministic；D Gateway 的 tool-calling 迴圈以腳本 provider 測試通過，真實 AWS 循環待審查與主辦方確認（`C_AGENT_LLM` 預設關閉） | `/agent/replan`、`/agent/replan/pending`、`/agent/runs`、`/notifications` 可用；去重、STALE_REVISION、失敗重試 | Postgres migration `0006_fx_agent` 待 D 確認順序；B 帳戶變更已送 `funding_changed` |
 | F8 付款追蹤 | A | 開發中 | 合成款項 | 手動狀態 API 已實作、revision 檢查；D demo session 已接入 | 狀態整合驗收；匯出不代表收款 |
 | H1 華南報價 | D | 可獨立驗證 | USD 模擬優惠、資格與費用明細 | `/huanan/quotes/{obligation_id}` | 已用 B 成本引擎；H2 草稿與比較頁優惠串接待整合 |
-| H2 模擬換匯／匯款 | D | 開發中：草稿驗證、確認服務、離線確認畫面 | 合成案例及記憶體測試替身 | 契約 | 審查儲存提案、接 A/B/C 快照、資料庫併發與 API 及 UI 接線 |
+| H2 模擬換匯／匯款 | D | 開發中：已有 A/B/C 草稿快照、確認交易內使用 B 資金鎖、PostgreSQL 儲存原型與離線畫面 | 合成案例及記憶體測試替身 | A–D HTTP 與 Chrome 在隔離 PostgreSQL 通過；共用前端預設離線示範 | 候選遷移與同款項防重複通過，待審查；確認 A/C 及選定方案併發一致性、啟用共用路由與前端後複驗 |
 | H3 交易同步 | D | 待做（P1） | 待補 | 契約 | 對照 A 款項與 D 模擬交易 |
 | H4 資金專區 | D | 待做（P1） | 待補 | 待定 | 接 B 資金配置 |
 
 離線介面的案例與驗證方式見 [contracts/README.md](../contracts/README.md)。各業務路徑的規格見 [API.md](API.md)，都使用 `/api/v1` 前綴。
 
+AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證；舊的 `hackathon` profile 曾以非金融合成文字在 us-west-2 測試 Claude Haiku 4.5 成功（見 AWS_SETUP），不能代表 A 新 profile 已驗證。A 確認新 Sandbox Region 為 us-west-2，合成財務文件開發／測試已獲主辦方允許；A 的新 profile、模型可用性與可信 fixture 文件推論路徑仍待驗證／D 整合。A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。
 AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證。AWS adapter 已以非金融合成文字在 Sandbox 實測 1 次成功（us-west-2，Claude Haiku 4.5；見 AWS_SETUP），Region／主要模型與合成金融資料規則待確認；A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。
+
+D 可用 [Demo 操作](DEMO.md) 重建乾淨環境並自動驗收。隔離 PostgreSQL 305 項通過，Chrome 已驗證補助重算、匯款草稿及異常情境。CI 步驟已更新，遠端執行與共用 H2 啟用仍待團隊。
