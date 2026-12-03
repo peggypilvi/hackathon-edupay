@@ -373,3 +373,18 @@ def test_aws_adapter_blocks_uploads_and_maps_throttling(monkeypatch):
             [{"role": "user", "content": [{"text": "Synthetic test"}]}], {}, synthetic=True,
         ))
     assert len(calls) == 1
+
+
+def test_gateway_checks_pdf_bytes_even_when_caller_marks_synthetic(monkeypatch):
+    from app.core.config import FIXTURE_PATH
+    from app.integrations.bedrock.provider import _allowed_block
+
+    path = FIXTURE_PATH.parent / "documents/sample_set/03_tuition_statement.pdf"
+    pdf = path.read_bytes()
+    block = {"document": {"format": "pdf", "source": {"bytes": pdf}}}
+    monkeypatch.delenv("BEDROCK_APPROVED_PDF_DEMO", raising=False)
+    assert not _allowed_block(block)
+    monkeypatch.setenv("BEDROCK_APPROVED_PDF_DEMO", "true")
+    assert _allowed_block(block)
+    block["document"]["source"]["bytes"] += b"changed"
+    assert not _allowed_block(block)

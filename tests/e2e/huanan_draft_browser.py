@@ -109,8 +109,12 @@ def verify_browser(base_url, executable):
 
         confirm = preview_and_review()
         ok(http.post("/api/v1/accounts", data=account))
-        confirm.click()
-        expect(page.get_by_role("alert").filter(has_text="付款方案或資金已更新")).to_be_visible()
+        with page.expect_response(lambda response: "/confirm" in response.url) as stale_response:
+            confirm.click()
+        rejected = stale_response.value
+        error = rejected.json()["error"]
+        assert rejected.status == 409 and error["code"] in {"STALE_SELECTION", "DRAFT_CHANGED"}, error
+        expect(page.get_by_role("alert").filter(has_text=error["message"])).to_be_visible()
         expect(page.get_by_role("button", name="返回並重新取得草稿")).to_be_visible()
 
         obligation_id = ok(http.get("/api/v1/obligations"))["data"][0]["id"]

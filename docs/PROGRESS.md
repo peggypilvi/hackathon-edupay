@@ -23,4 +23,4 @@
 AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證；舊的 `hackathon` profile 曾以非金融合成文字在 us-west-2 測試 Claude Haiku 4.5 成功（見 AWS_SETUP），不能代表 A 新 profile 已驗證。A 確認新 Sandbox Region 為 us-west-2，合成財務文件開發／測試已獲主辦方允許；A 的新 profile、模型可用性與可信 fixture 文件推論路徑仍待驗證／D 整合。A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。
 AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證。AWS adapter 已以非金融合成文字在 Sandbox 實測 1 次成功（us-west-2，Claude Haiku 4.5；見 AWS_SETUP），Region／主要模型與合成金融資料規則待確認；A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。
 
-D 可用 [Demo 操作](DEMO.md) 重建乾淨環境並自動驗收。隔離 PostgreSQL 142 項通過，Chrome 已驗證補助重算、匯款草稿及異常情境。CI 步驟已更新，遠端執行與共用 H2 啟用仍待團隊。
+D 可用 [Demo 操作](DEMO.md) 重建乾淨環境並自動驗收。隔離 PostgreSQL 305 項通過，Chrome 已驗證補助重算、匯款草稿及異常情境。CI 步驟已更新，遠端執行與共用 H2 啟用仍待團隊。

@@ -190,7 +190,7 @@ def test_application_service_locks_funding_and_rejects_later_funding_revision(wo
     with sessions() as db:
         create_account(db, user, AccountCreate(bank_code="MOCK", currency="TWD", balance="100"))
     stale = replace(request, draft_id=stale_id, idempotency_key="stale-key")
-    with pytest.raises(DraftRejected, match="^STALE_SELECTION$"):
+    with pytest.raises(DraftRejected, match="^DRAFT_CHANGED$"):
         draft_service.confirm_huanan_draft(store, user, stale, clock=clock)
 
 
@@ -268,7 +268,9 @@ def test_http_flow_import_select_plan_review_confirm_and_retry(workspace, monkey
         }).status_code == 403
         assert browser.post("/api/v1/demo/link-huanan", json={"consent": True}).status_code == 200
         account = {"bank_code": "MOCK", "currency": "TWD", "balance": "100000"}
-        assert browser.post("/api/v1/accounts", json=account).status_code == 201
+        funded = browser.post("/api/v1/accounts", json=account)
+        assert funded.status_code == 201, funded.json()
+        assert funded.json()["data"]["plan_update"]["status"] == "updated"
 
         payment_path = f"/api/v1/obligations/{obligation_id}"
         comparison = browser.get(payment_path + "/options").json()
@@ -280,12 +282,6 @@ def test_http_flow_import_select_plan_review_confirm_and_retry(workspace, monkey
         assert selected.status_code == 200, selected.json()
 
         draft_request = {"obligation_id": obligation_id, "option_id": option["id"], "expected_revision": revision}
-        missing_plan = browser.post(draft_path, json=draft_request)
-        assert missing_plan.status_code == 409
-        assert missing_plan.json()["error"]["code"] == "FX_PLAN_REQUIRED"
-        replanned = browser.post("/api/v1/agent/replan/pending")
-        assert replanned.status_code == 200, replanned.json()
-
         created = browser.post(draft_path, json=draft_request)
         assert created.status_code == 200, created.json()
         draft = created.json()["data"]["draft"]
@@ -314,7 +310,7 @@ def test_http_flow_import_select_plan_review_confirm_and_retry(workspace, monkey
             **confirmation, "idempotency_key": second_id,
         })
         assert stale.status_code == 409
-        assert stale.json()["error"]["code"] == "STALE_SELECTION"
+        assert stale.json()["error"]["code"] == "DRAFT_CHANGED"
 
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(confirmation_rows)) == 1

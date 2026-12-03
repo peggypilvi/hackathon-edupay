@@ -443,6 +443,10 @@ D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C
 
 D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清理。重新執行會回到乾淨環境，無須刪除共用資料或新增 reset API。候選 0007 與 H2 router 只在隔離 Demo 掛載。CI 增加隔離 PostgreSQL 驗收與前端測試，無須 AWS 憑證。A/B/C 的 API、資料表與金融規則維持原規格。
 
+### D 候選遷移重新排序
+
+整合 B 的 `0007_reference_accounts`、`0008_card_fx_details` 後，H2 候選遷移更新為 `0009_huanan_mock_drafts`，直接接 `0008_card_fx_details`。仍只在隔離驗收載入，日常 Alembic 維持單一共用 head。B 的資金變動現在會刷新選定方案並觸發重規劃，D 以草稿內容差異拒絕舊草稿。
+
 ## 2026-12-02｜B 提案：換匯分工（C 決定何時換，B 決定在哪家換）（B 已實作 B 端，待 C 確認並實作 C 端）
 - **背景：**C 的換匯計畫目前用單一示範匯率（USD 31.8／32.0）與合成歷史序列，不知道在哪家銀行換；B 的付款比較用六家官網牌告，但只看今天、不知道 C 的換匯日期。兩邊價格差約 1 元（32.0 對 33.0）。
 - **分工原則：**各行牌告 ≈ 市場中價 + 該行相對穩定的加碼，所以兩個問題可以分開回答：
@@ -468,6 +472,7 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
 - **B 沒做、限制：**B 的現金流仍以台幣總額計算，不分銀行；某行台幣不夠時，付款比較已加計跨行轉帳 NT$15 並提醒非約定轉帳上限。
 - **驗證：**`tests/unit/test_b_reference.py::test_market_rate_for_c_averages_bank_boards`、`tests/integration/test_funding_api.py::test_exchange_bank_for_c_follows_selection`。
 - **狀態：**B 端已實作於 `peggy`，待 C 確認第 1–4 點。
+
 ## 共用前端主題改版：參考華南官網風格（C 提案，待 D 審查）
 
 - **提案人／審查**：C（Rita）提出，需 D 審查共用版面；A、B 確認各自頁面顯示正常。
@@ -481,3 +486,7 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
 - **首頁主視覺（2026-12-02）**：移除「AI Banking Agent × Open Finance」標籤；主標「PayPilot AI」使用 Orbitron 字體（SIL OFL 1.1，字檔內嵌於 `frontend/src/assets/fonts/`，離線也能顯示）並有緩慢光澤動畫；去背後的指南針圖示放在標題右側並輕微浮動（`prefers-reduced-motion` 時停止動畫）。
 - **首頁嵌入華南官網情境（2026-12-02）**：新增 `frontend/src/layouts/HncbSiteNav.tsx`，只用在首頁：仿官網兩層選單（主選單「個人金融」選中、子選單「各類服務」選中）與麵包屑，「各類服務」下拉沿用官網分類並在「其他服務」加入 **PayPilot AI 繳費規劃（NEW）**，示意產品在官網的位置。官網選單項目僅為示意、不連到真實華南網站；只有 PayPilot 與網銀登入（D 的同意式模擬連結）可點。工作區各頁維持原導覽列。
 - **驗證**：`npm run build` 通過；以 headless Chrome 截圖檢查首頁、智慧換匯、付款方案（1400px）與 500px 窄螢幕版面，無水平溢出。A/B/D 有資料時的頁面請 owner 在 PR 中確認。
+
+### D/A｜核准的合成 PDF 辨識
+
+依 A 記錄的競賽許可與 B 對 sample_set 01–06 的授權，既有文件匯入入口可在 D 協調的 AWS Demo 模式辨識 manifest 中 `b_student_exchange` 集合。Gateway 與匯入入口均比對伺服器端 SHA-256 和檔案大小，整批含未登錄檔案則走人工覆核，不送 AWS。任意上傳、檔名與 client 標記不構成授權。公開 API、資料表與金融計算維持原規格。
