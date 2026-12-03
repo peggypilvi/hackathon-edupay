@@ -172,8 +172,10 @@
 
 ## 待確認
 - Confirm Bedrock model access/quotas in A's new Sandbox profile and whether a bank sandbox exists.
+  - A（2026-12-02）：A 的新 profile 已驗證可在 us-west-2 呼叫 Haiku 4.5，配額為正值，見 `docs/AWS_SETUP.md`。bank sandbox 仍未確認。
 - Confirm deployment target and runtime dependency upgrade strategy.
 - Obtain original simulated documents 01–06 and reconcile expected USD 22430 / two TWD incomes with actual fixture. Current synthetic example is intentionally smaller.
+  - A（2026-12-01）：已完成。B 製作的 01–06 在 `fixtures/documents/sample_set/`（B 已書面同意），離線驗收 22,430、5 筆款項、兩筆 TWD 收入，見 `tests/integration/test_sample_set_acceptance.py`。
 - Confirm API details and UX; decide supported currencies, source of historical rates, holiday/calendar scope, risk thresholds, mock offer rules, and transaction extra-confirmation threshold.
 - Assign actual member names to A/B/C/D and confirm integration reviewers.
 - Decide whether H3/H4 and full backtest fit after P0; not prerequisites for Demo.
@@ -310,6 +312,7 @@ B 只改了測試，D 的程式沒動：
   4. 模型輸出的抵扣與收入一律強制為 `pending_review`。只有使用者能確認。
   5. 找不到對應款項（連結指向文件內不存在的款項，或沒有連結）的抵扣，移到 `excluded`，附原因、金額、幣別、條件與原文證據，由使用者在確認頁連結。
   6. prompt 補充：抵扣帳單的補助、獎學金、訂金是抵扣不是收入；有條件或未核准的金額不建立抵扣；未載明付款方式時省略 `allowed_methods`。
+  10. 訂金不是自己的抵扣（2026-12-03 新增）：實測 01_admission_letter 時，模型把「訂金之後會抵學費」建成掛在訂金本身的 500 抵扣，使用者勾選確認後訂金淨額變成 0，而學費（03）也正確扣了 500，造成重複扣抵。prompt 補上：之後會抵其他帳單的訂金或付款不是它自己的抵扣，不可連到它所屬的款項；要抵的帳單不在文件內時放 `excluded`。只改 prompt，**尚未用 AWS 重新驗證**；`expected/sample_01` 本就沒有這筆抵扣，實測比對可抓到同類錯誤。
   9. 使用者看得到的文字（2026-12-03 新增）：prompt 要求 `reason` 與 `condition` 用繁體中文撰寫，名稱、金額、日期與證據原文照文件保留。實測 04_insurance_notice 時理由是英文。這只改 prompt，**尚未用 AWS 重新驗證**。同次實測模型還把已含在學費帳單內的 SHIP 保險費 1,450 建成新款項（違反既有 prompt 規則）；確認頁因此新增「移除此款項」，讓使用者能手動排除。
   8. 文件來源（2026-12-03 新增）：模型寫的 `source_document_ids`、`source_document_id` 與證據的 `document_id` 一律移除，由伺服器依實際上傳的檔案填入。實測 02_housing_contract 時，模型把附件名稱「uploaded_document」抄進這些欄位，整份草稿因不是 UUID 而驗證失敗；而且 `_draft_with_sources` 只在欄位空白時才填入，所以模型若編出格式正確的假 UUID，會被存成錯誤來源。證據原文與頁碼保留。
   7. 收款資料（2026-12-02 新增）：prompt 要求文件寫明收款人、銀行代碼（SWIFT/BIC）、帳號時照原文抄寫，沒寫就省略，不推測、不補齊、不改格式。抽取層只保留 D 的 H2 讀取的三個鍵 `recipient_name`、`recipient_bank_code`、`account_number`，去除前後空白，丟棄其他鍵與非字串值；一個都沒有時整個 `recipient_details` 省略，由使用者在確認頁手動輸入。
@@ -419,7 +422,7 @@ B 只改了測試，D 的程式沒動：
 | B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | B 已回覆（不自動重驗）；C、D 待回覆 |
 | D、全隊 | 參考正式版的去識別化設計（只記錄、不實作）；若要寫進 AGENT_DESIGN.md 需 D 同意 | 「A 提案：正式版文件上傳的去識別化設計」 | 僅供參考 |
 | D | 確認 A 修改 `backend/Dockerfile`（多複製 `fixtures/documents/`，修正 CI 失敗） | 「A 修正 CI：API 映像檔加入 fixtures/documents/」 | 已解決（D 改為 `COPY fixtures/`） |
-| A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | 待 A 回覆 |
+| A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | A 已回覆（2026-12-03），待 D 回覆三點 |
 | D | 確認新增 `scripts/aws-demo/` 一鍵切換腳本；評估映像檔加入 `botocore[crt]` 讓容器自行更新 `aws login` 憑證 | 「A 新增 scripts/aws-demo/ 一鍵切換 AWS 模式」 | 待回覆 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |
@@ -451,6 +454,7 @@ D 讀 A 的已確認款項與文件來源、B 的選定方案及資金版本、C
 ### D H2 同款項防重複（候選遷移待審查）
 
 發現同一款項可先建立多份草稿，原本只保證同草稿和同冪等鍵不重複。H2 模擬匯款為全額確認，因此 D 在使用者鎖內拒絕已確認款項的新草稿及確認；候選 0007 補上 `(user_id, obligation_id)` 唯一約束。原冪等鍵的重送仍優先回傳原結果。尚未套用候選表的既有環境無需回填。待 A/B/C 審查款項識別與日後分期付款的影響，維持共用 Alembic、正式 API 註冊、金融規則及他組服務原狀。
+- **A 審查（2026-12-03）：同意 `(user_id, obligation_id)` 唯一約束。**分期在 A 是各自獨立的款項（例如 02 住宿合約拆成訂金、第一期、第二期 3 筆），所以「一筆款項全額確認一次」不會擋住分期付款。A 目前不支援同一筆款項的部分付款；若日後要支援，需要 A 先拆分款項或新增部分付款紀錄，屆時再一起調整這個約束。款項的識別以 A 的 `id` 為準，A 的編輯不會改變 `id`。
 
 ### D Demo 重置與驗收
 
@@ -490,6 +494,7 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
 
 - **提案人／審查**：C（Rita）提出，需 D 審查共用版面；A、B 確認各自頁面顯示正常。
 - **B 確認（2026-12-03）：**資金與現金流、付款方案兩頁在新主題下顯示正常（瀏覽器實測，含帳戶卡片、方案卡片與銀行匯率表）；付款方案頁同時簡化了版面。
+- **A 確認（2026-12-03）：**繳費管理頁（文件匯入、確認頁、繳費總覽）在新主題下顯示正常。以 Playwright 在實際頁面截圖，1280px 與 400px 皆無水平溢出；A 的按鈕與標籤沿用 `--accent`、`--accent-soft`，與新主題一致。
 - **影響範圍**：只改共用檔 `frontend/src/app/styles.css`（主題 token、按鈕、首頁）、`frontend/src/layouts/AppShell.tsx`（左側選單改為頂部導覽列＋頁尾）、`frontend/src/app/main.tsx` 的 `Landing`；以及 C 自己的 `features/fx/fx.css`、`FxPage.tsx`。**沒有改 A/B/D 的模組檔案**、API、資料表或金融規則。
 - **視覺規格**：主色 `#b3000e`（hover `#df0011`）、淡紅 `#ffeff0`、文字 `#141a26`、次要文字 `#565656`、底色 `#f4f4f4`、邊框 `#dee2e6`；卡片圓角 1rem＋淡陰影；膠囊形按鈕；頂部白色導覽列，選中項目紅字＋3px 紅底線。參考華南官網的配色與元件風格。頁尾標示「黑客松原型，資料皆為模擬」。
 - **相容性**：各模組沿用 `--accent`、`--line`、`--muted`，會自動換成新色。全域按鈕規則用 `:where()`（優先度 0），模組自訂的按鈕 class（`.b-link`、`.b-secondary`、`.a-secondary`、`.draft-secondary`）維持原樣，只有沒有 class 的主要按鈕會有 hover 陰影。舊的全域 `aside`／`nav`／`header` 選擇器已移除，`ComparisonPage` 的 `<aside>` 不再被套上側欄樣式。
@@ -504,11 +509,14 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
 ### D/A｜核准的合成 PDF 辨識
 
 依 A 記錄的競賽許可與 B 對 sample_set 01–06 的授權，既有文件匯入入口可在 D 協調的 AWS Demo 模式辨識 manifest 中 `b_student_exchange` 集合。Gateway 與匯入入口均比對伺服器端 SHA-256 和檔案大小，整批含未登錄檔案則走人工覆核，不送 AWS。任意上傳、檔名與 client 標記不構成授權。公開 API、資料表與金融計算維持原規格。
+- **A 審查（2026-12-03）：同意白名單 PDF 辨識，以及 D 對 A 的 `documents/extractor.py`、`router.py` 與測試的修改。**實測（Haiku 4.5，us-west-2）：01_admission_letter 抽取成功；02_housing_contract 發現模型把附件名稱「uploaded_document」填進文件 id 欄位，A 已在抽取層移除模型寫的所有文件 id（抽取規則第 8 條），修正後尚未重跑；04_insurance_notice 模型把已含在學費內的 SHIP 保險費建成新款項，A 在確認頁新增「移除此款項」。另請 D 評估三點：(1) 白名單只含 `b_student_exchange`，A 的 `a_edge_cases` 7 份（含注入指令測試）同為虛構，可否一併放行；(2) Gateway 的 `read_timeout=10` 秒對含 PDF 的請求是否足夠；(3) `approved_documents.py` 的 `read_text()` 未指定 `encoding="utf-8"`，Linux 容器內正常，但在非 UTF-8 預設編碼的環境讀取失敗時會安靜地當作沒有核准文件。
 
 ## 2026-12-03｜D H3 模擬交易同步
 
 D 沿用 `GET /huanan/transactions`，僅提供已連結的模擬華南客戶在隔離環境查閱本人 H2 確認紀錄。交易依原款項 ID 查找，並核對參考編號、抵扣後金額與幣別；找不到或資料不同時標示待核對。H2 確認只代表模擬已匯出，只有比對成功且 A 已標示收到款項時才顯示已收款。H3 唯讀跟隨 A 的狀態，不新增資料表，也不寫入 A 的狀態。受影響 owner 為 D（API、華南頁）與 A（沿用款項讀取介面）；既有 H2 紀錄可讀取，無資料遷移。驗收涵蓋合成資料的待收款、已收款、款項變更以及訪客與跨使用者隔離。共用環境仍依 H2 啟用流程審查。
+- **A 確認（2026-12-03）：知悉，A 不需修改。**H3 依 A 的 `get_obligations` 讀取，已收款以 A 的 `received` 狀態為準，符合 F8「匯出不代表收款」。提醒：A 的 `PATCH /obligations/{id}` 可在 H2 確認後修改參考編號或金額（`sent`／`received` 才鎖定），修改後 H3 會顯示待核對，A 認為這是合理行為；幣別不可修改。
 
 ## 2026-12-03｜D H4 虛擬繳費資金專區
 
 新增 D 模組唯讀端點 `GET /huanan/funding-zone` 與華南頁專區。只有已連結模擬華南的使用者可讀取本人資料。D 以 A 的待付款項及 B 的有效華南模擬帳戶為輸入，沿用 B 同幣別配置規則，每筆呈現應繳、可配置及尚缺金額。頁面定期更新試算。影響 D 的模組 API 與華南頁，依賴 A/B 現有讀取介面和 B 配置公式。新增端點與既有呼叫相容，無遷移、交易或餘額寫入。驗收使用現有華南模擬帳戶與合成款項，涵蓋權限、金額與帳戶變更。
+- **A 確認（2026-12-03）：知悉，A 不需修改。**H4 讀 A 的待付款項；A 的 `get_obligations` 回傳所有狀態，請依 B 的做法排除 `sent`／`received`，並以 `net_amount`（已扣除確認的抵扣）作為應繳金額。

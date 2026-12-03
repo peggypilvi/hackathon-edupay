@@ -35,7 +35,7 @@ AWS 模式的通用上傳仍停用，因 HTTP 上傳沒有可信的合成資料�
 抽取使用 JSON 而非 agent，並由 Pydantic 與使用者 review 把關；無效抽取會標示需修正。
 D 的 demo session 已透過 `attach_session_user` 接入 A/B router，將已驗證 cookie
 對應的 UUID 放入 `request.state.user_id`；沒有有效 session 時仍拒絕存取。
-文件確認會建立待處理 `event_id`，尚未串接 C 的重規劃 service。
+文件確認會建立待處理 `event_id`；C 的 `process_pending_documents`／`/agent/replan/pending` 已會消費這些事件（見下方 checklist）。確認後自動觸發重規劃仍待 C 回覆。
 
 **舊 AWS 帳戶紀錄（Nova Lite）：**Bedrock adapter 的 request/output 與失敗路徑以假 client 測試。當時建議模型為
 `amazon.nova-lite-v1:0`（ap-southeast-2 on-demand；可處理 PDF/圖片，但不支援
@@ -112,6 +112,10 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 修正：`backend/Dockerfile` 加一行 `COPY fixtures/documents/ /workspace/fixtures/documents/`。這是 D 的共用檔案，已記入 DECISIONS 待 D 審查。
   - 驗證（與 CI 相同指令）：`docker compose run --rm --no-deps api python -m pytest` 301 passed、6 skipped；映像檔內 13 份文件的 SHA-256 與 manifest 全部一致；`docker compose run --rm --no-deps web npm run build` 成功。先前記錄的「Vite build 在 Windows 本機崩潰」只是本機環境問題，Linux 容器內正常。
   - 之後 A 驗證時改用 CI 的指令，不只跑本機 `.venv`。
+- 2026-12-03 回覆隊友與整理待辦
+  - DECISIONS 回覆五節：D/A 白名單 PDF 辨識（同意，附實測結果與三點意見）、D H2 同款項防重複（同意，分期在 A 是獨立款項）、C 共用主題（A 頁面顯示正常）、D H3、D H4（知悉，A 不需修改）；索引表與「待確認」清單同步更新。PROGRESS 的 F1、F8 列更新為目前狀態。
+  - 查明訂金重複扣抵：A 自己工作階段的 Enrollment Deposit 掛了一筆已確認的 500 抵扣（模型把「訂金會抵學費」誤建成抵扣訂金本身），學費另有正確的 500 抵扣，所以訂金淨額為 0。prompt 已補規則（DECISIONS 抽取規則第 10 條），未用 AWS 驗證。本機那筆錯誤資料尚未清理：A 沒有刪除或修改抵扣的 API（待辦「編輯抵扣與收入」）。
+  - 驗證：API 映像檔內後端 307 passed、6 skipped。
 - 2026-12-03 確認頁：重新設計「不列入的項目」並新增「移除此款項」
   - 起因：實測 04_insurance_notice，模型把已含在學費帳單的 SHIP 保險費 1,450 建成新款項（重複計算），而確認頁無法移除單筆款項；「已排除」區塊的下拉選單與「推翻排除」按鈕看不懂。
   - 前端（`DocumentImport.tsx`、`documents.css`）：排除項目集中在「不列入的項目（N）」，每筆顯示類型、名稱、金額、原因、條件與收合的文件來源；加回流程收在「判斷錯了？把這筆加回草稿」，說明加回後的結果，選單改為「要從哪一筆款項扣除？」並以幣別與千分位顯示應繳金額；資料不完整時說明無法加回的原因。每筆款項新增「移除此款項」，會連同掛在它下面的抵扣移到排除清單，可再加回（保留付款方式與參考編號）。

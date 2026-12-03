@@ -21,6 +21,9 @@ income. Income is money paid to the person. Include a deduction even when it is 
 not yet approved: state the condition and leave it pending_review, the user decides later.
 If the bill a deduction applies to is not in this document, do not create the deduction; put it
 in `excluded` with the reason and the target reference in candidate_data.
+A deposit or payment that will later be credited toward another bill is a payment, not a deduction
+of itself: never link a deduction to the obligation it comes from. If the bill it will reduce is not
+in this document, put that credit in `excluded`.
 Omit `allowed_methods` unless the document states payment methods; never return an empty list.
 `allowed_methods` may only contain these codes: "wire" (international wire or bank transfer),
 "card" (credit or debit card), "third_party" (a named third-party payment service), "ach" (ACH or
