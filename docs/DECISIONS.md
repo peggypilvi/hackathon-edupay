@@ -395,6 +395,14 @@ B 只改了測試，D 的程式沒動：
 - **狀態：**A 已在 `Tina` 修改（因 CI 失敗會擋住全隊），待 D 確認；D 若偏好其他做法（例如只在測試映像檔複製），A 配合調整。
 - **後續（2026-12-03）：**D 在 `54e9f60` 把同一行改為 `COPY fixtures/ /workspace/fixtures/`（涵蓋 `fixtures/documents/`）。A 合併 `origin/Annie` 時採用 D 的寫法、移除 A 的那行，問題已由 D 的版本解決。
 
+## 2026-12-03｜A 新增 `scripts/aws-demo/` 一鍵切換 AWS 模式（A 實作，請 D 確認）
+- **原因：**組員要用 D 的「本機合成 PDF 示範」時，用 `aws login` 建立的 profile 掛進容器讀不到（API 映像檔沒有 `awscrt`），只能每約 15 分鐘手動匯出短期憑證並重建 API。手動步驟容易出錯：曾匯出已過期的憑證、曾因一般的 `docker compose up` 把 API 悄悄重建回 Mock。
+- **內容：**新增共用目錄 `scripts/aws-demo/`：`up.sh`／`down.sh`（macOS、Linux）、`up.ps1`／`down.ps1`（Windows），以及 `scripts/.gitattributes`（`.sh` 固定 LF，避免 CRLF 讓 bash 失敗）。不修改 `docker-compose.yml`、映像檔、依賴或 D 的 Gateway。
+- **行為：**預設仍是 Mock。`up` 會詢問是否已取得 D 同意的時段、檢查並更新登入、匯出短期憑證且剩不到 5 分鐘就重新登入、只以 `--no-deps` 重建 API、確認容器是 AWS 模式才結束；憑證只存在腳本執行期間，不寫檔。`down` 在沒有憑證的情況下把 API 重建回 Mock 並確認。本機設定檔仍是 D 說明中的 `docker-compose.aws-demo.local`（git 忽略、不含秘密）。用法見 `docs/tasks/A_DOCUMENT_PAYMENT.md`。
+- **驗證：**A 的 Windows 上 `up.ps1 -Check`、`down.ps1`、Git bash 的 `up.sh --check`、`down.sh` 皆成功。macOS 的 BSD `date -j` 路徑與完整 `up`（實際進入 AWS 模式）尚未實測。
+- **請 D 確認：**是否接受新增 `scripts/` 共用目錄；以及是否在 API 映像檔加入 `botocore[crt]` 並改為可寫入的 `~/.aws` 掛載，讓容器自行更新 `aws login` 憑證（官方文件：CLI 與 SDK 每 15 分鐘自動更新，整體工作階段最長 12 小時）。若採用，腳本可簡化為不需匯出憑證。
+- **狀態：**A 已實作，待 D 確認。
+
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
 
@@ -411,6 +419,7 @@ B 只改了測試，D 的程式沒動：
 | D、全隊 | 參考正式版的去識別化設計（只記錄、不實作）；若要寫進 AGENT_DESIGN.md 需 D 同意 | 「A 提案：正式版文件上傳的去識別化設計」 | 僅供參考 |
 | D | 確認 A 修改 `backend/Dockerfile`（多複製 `fixtures/documents/`，修正 CI 失敗） | 「A 修正 CI：API 映像檔加入 fixtures/documents/」 | 已解決（D 改為 `COPY fixtures/`） |
 | A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | 待 A 回覆 |
+| D | 確認新增 `scripts/aws-demo/` 一鍵切換腳本；評估映像檔加入 `botocore[crt]` 讓容器自行更新 `aws login` 憑證 | 「A 新增 scripts/aws-demo/ 一鍵切換 AWS 模式」 | 待回覆 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |

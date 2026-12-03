@@ -6,7 +6,22 @@
 
 D 的原始說明在 [AWS_SETUP](../AWS_SETUP.md) 的「本機合成 PDF 示範」。D 的做法是把 SDK profile 唯讀掛進容器，但用 `aws login` 建立的 profile（`~/.aws/config` 內有 `login_session`）需要 `awscrt` 才能讀取，而 API 映像檔沒有安裝，所以這裡改用 AWS CLI 匯出的**短期憑證**，透過環境變數傳進容器。`docker-compose.yml` 本來就會把 `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`、`AWS_SESSION_TOKEN` 傳給 api。
 
-下面先寫 macOS（zsh），Windows（PowerShell）在後面。兩者步驟相同，只有指令寫法不同。
+### 一鍵腳本（建議）
+
+`scripts/aws-demo/` 把下面的手動步驟包成腳本。預設仍是 Mock，只有明確執行 `up` 才會進入 AWS 模式。
+
+| 平台 | 啟動 AWS 模式 | 只檢查登入與憑證 | 切回 Mock |
+|---|---|---|---|
+| macOS／Linux | `bash scripts/aws-demo/up.sh <profile>` | `bash scripts/aws-demo/up.sh <profile> --check` | `bash scripts/aws-demo/down.sh` |
+| Windows | `powershell -ExecutionPolicy Bypass -File scripts\aws-demo\up.ps1 -AwsProfile <profile>` | 加上 `-Check` | `powershell -ExecutionPolicy Bypass -File scripts\aws-demo\down.ps1` |
+
+`up` 會依序：沒有 `docker-compose.aws-demo.local` 就建立它（不含秘密）→ 詢問是否已取得 D 同意的時段 → 登入失效就開瀏覽器 `aws login` → 匯出短期憑證，剩不到 5 分鐘就重新登入 → 啟動資料庫、用 `--no-deps` 只重建 API（含 `--build`）→ 確認容器真的是 AWS 模式才結束。憑證只存在腳本執行期間：bash 版隨程序結束消失，PowerShell 版在結束前明確刪除。`down` 會在沒有憑證的情況下把 API 重建回 Mock，並確認容器裡沒有 AWS 憑證。憑證約 15 分鐘過期，過期後重新執行 `up`。
+
+腳本驗證：在 A 的 Windows 上，`up.ps1 -Check`、`down.ps1`、以 Git bash 執行 `up.sh --check` 與 `down.sh` 都成功；`up.sh` 在 macOS 上會走 BSD `date -j` 計算剩餘時間，這條路尚未在 Mac 上實測。完整的 `up`（實際進入 AWS 模式）需要 D 的時段，尚未用腳本執行過。
+
+### 手動步驟
+
+不用腳本時照下面做。先寫 macOS（zsh），Windows（PowerShell）在後面。兩者步驟相同，只有指令寫法不同。
 
 ### 開始前
 

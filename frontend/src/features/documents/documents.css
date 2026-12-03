@@ -47,6 +47,58 @@
 .a-review fieldset fieldset p,
 .a-form fieldset p { flex-basis: 100%; }
 .a-check { display: flex !important; align-items: center; gap: .4rem; white-space: nowrap; }
+/* Import form */
+.a-form > button { justify-self: start; }
+/* File picker: a styled button over the visually hidden native input, inside a drop zone. */
+.a-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1rem;
+  padding: 1.1rem 1.2rem;
+  background: #fafbfd;
+  border: 1.5px dashed #c5cfdc;
+  border-radius: .8rem;
+  transition: border-color .15s, background-color .15s;
+}
+.a-upload.is-dragging { background: var(--accent-soft, #ffeff0); border-color: var(--accent, #b3000e); }
+.a-upload.has-files { background: #fff; border-style: solid; border-color: #dfe5ed; }
+.a-form .a-upload-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .6rem 1.15rem;
+  font-size: .95rem;
+  font-weight: 600;
+  color: var(--accent, #b3000e);
+  background: #fff;
+  border: 1.5px solid var(--accent, #b3000e);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color .15s;
+}
+.a-form .a-upload-button:hover { background: var(--accent-soft, #ffeff0); }
+.a-form .a-upload-button:focus-within { outline: 3px solid var(--accent, #b3000e); outline-offset: 2px; }
+.a-upload-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; opacity: 0; }
+.a-upload-info { flex: 1 1 14rem; min-width: 0; font-size: .9rem; color: #506079; }
+.a-upload-files { display: grid; gap: .2rem; margin: 0; padding-left: 1.1rem; color: #263650; overflow-wrap: anywhere; }
+.a-form .a-upload-clear { padding: .35rem .8rem; font-size: .85rem; color: #263650; background: #eff2f7; border: 0; border-radius: 999px; cursor: pointer; }
+.a-manual { padding: .6rem .9rem; border: 1px solid #dfe5ed; border-radius: .6rem; }
+.a-manual[open] { display: grid; gap: .75rem; }
+.a-manual > .a-muted { margin: 0; font-size: .88rem; }
+
+/* Collapsed document sources (shared by the confirm page and the payments overview) */
+.a-sources { min-width: 0; font-size: .86rem; color: #506079; }
+/* Keep the disclosure triangle inside the card instead of hanging past its edge. */
+.a-sources summary, .a-manual summary { width: fit-content; cursor: pointer; color: #263650; list-style-position: inside; }
+.a-sources ul { display: grid; gap: .35rem; margin: .45rem 0 0; padding-left: 1.1rem; overflow-wrap: anywhere; }
+.a-source-page { margin-right: .35rem; color: #7a879b; }
+.a-review fieldset .a-sources,
+.a-review fieldset .a-confirm { grid-column: 1 / -1; }
+/* The confirm checkbox has a long explanation, so it wraps unlike other checkboxes. */
+.a-confirm { align-items: flex-start !important; white-space: normal !important; }
+.a-confirm input { margin-top: .2rem; }
 .a-excluded { display: grid; gap: .45rem; padding: .8rem; background: #f7f8fb; border-radius: .45rem; }
 .a-excluded p { margin: 0; }
 .a-error { color: #9a1f32; }

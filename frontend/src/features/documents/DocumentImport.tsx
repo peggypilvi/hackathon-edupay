@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type DragEvent, type FormEvent } from 'react'
 import './documents.css'
 
 type Evidence = {
@@ -80,6 +80,18 @@ const PAYMENT_METHODS: { code: string; label: string }[] = [
 ]
 const METHOD_CODES = PAYMENT_METHODS.map(({ code }) => code)
 
+/** Collapsed list of the document quotes behind an item. Internal document ids are not shown. */
+function Sources({ evidence }: { evidence?: Evidence[] }) {
+  const quoted = (evidence ?? []).filter((entry) => entry.quote)
+  if (!quoted.length) return null
+  return <details className="a-sources">
+    <summary>文件來源（{quoted.length}）</summary>
+    <ul>{quoted.map((entry, index) => <li key={index}>
+      {entry.page_number ? <span className="a-source-page">第 {entry.page_number} 頁</span> : null}「{entry.quote}」
+    </li>)}</ul>
+  </details>
+}
+
 type Envelope<T> = { data: T; revision: number }
 
 async function request<T>(path: string, init: RequestInit): Promise<Envelope<T>> {
@@ -93,6 +105,20 @@ async function request<T>(path: string, init: RequestInit): Promise<Envelope<T>>
 
 export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
   const [files, setFiles] = useState<File[]>([])
+  const [dragging, setDragging] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  function clearFiles() {
+    setFiles([])
+    if (fileInput.current) fileInput.current.value = ''
+  }
+
+  function dropFiles(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    setDragging(false)
+    // Same state as the picker; the server still validates type and size.
+    setFiles(Array.from(event.dataTransfer.files))
+  }
   const [name, setName] = useState('')
   const [payee, setPayee] = useState('')
   const [currency, setCurrency] = useState('USD')
@@ -283,9 +309,10 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
         }),
       })
       setMessage(result.data.event_id
-        ? `已確認並建立更新事件 ${result.data.event_id}，等待規劃服務處理。`
+        ? '已確認，款項已加入下方的繳費總覽。付款方案與換匯計畫會依新資料重新規劃。'
         : '已確認；相同來源已存在，未重複建立款項。')
       setReview(null)
+      clearFiles()
       onConfirmed?.()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '確認失敗，請重新載入。')
@@ -297,16 +324,41 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
   return (
     <section className="a-panel" aria-labelledby="document-import-title">
       <h2 id="document-import-title">匯入繳費文件</h2>
-      <p className="a-muted">PDF／JPEG／PNG 或手動輸入。確認前不會建立款項；檔案內容不會保存。</p>
+      <p className="a-muted">上傳 PDF／JPEG／PNG，AI 會整理成待確認草稿；確認前不會建立款項，檔案內容不會保存。</p>
       <form className="a-form" onSubmit={importDocuments}>
-        <label>文件
-          <input
-            type="file"
-            accept="application/pdf,image/jpeg,image/png"
-            multiple
-            onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
-          />
-        </label>
+        <div
+          className={`a-upload${dragging ? ' is-dragging' : ''}${files.length ? ' has-files' : ''}`}
+          onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={dropFiles}
+        >
+          {/* The native input stays in the page for keyboard and screen readers; only its look is hidden. */}
+          <label className="a-upload-button">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
+            </svg>
+            選擇文件
+            <input
+              ref={fileInput}
+              className="a-upload-input"
+              type="file"
+              accept="application/pdf,image/jpeg,image/png"
+              multiple
+              onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
+            />
+          </label>
+          <div className="a-upload-info" aria-live="polite">
+            {files.length
+              ? <ul className="a-upload-files">{files.map((file) => <li key={`${file.name}-${file.size}`}>{file.name}</li>)}</ul>
+              : <span>尚未選擇檔案。PDF／JPEG／PNG，可多選，也可以直接拖曳到這裡。</span>}
+          </div>
+          {files.length > 0 && <button type="button" className="a-upload-clear" onClick={clearFiles}>清除</button>}
+        </div>
+        {/* Filling any manual field replaces AI extraction, so the manual form stays tucked away. */}
+        <details className="a-manual">
+          <summary>沒有文件？手動輸入款項</summary>
+          <p className="a-muted">填寫任一款項、抵扣或收入欄位時，會以手動內容為準，不再由 AI 辨識上傳的文件。</p>
         <div className="a-fields">
           <label>款項名稱<input value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label>收款方<input value={payee} onChange={(event) => setPayee(event.target.value)} /></label>
@@ -321,7 +373,8 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
           <label>收入金額<input inputMode="decimal" value={incomeAmount} onChange={(event) => setIncomeAmount(event.target.value)} /></label>
           <label>預計收入日<input type="date" value={incomeDate} onChange={(event) => setIncomeDate(event.target.value)} /></label>
         </div>
-        <button disabled={busy}>{busy ? '處理中…' : '建立待確認草稿'}</button>
+        </details>
+        <button className="a-primary" disabled={busy}>{busy ? '處理中…' : '建立待確認草稿'}</button>
       </form>
 
       {error && <p role="alert" className="a-error">{error}</p>}
@@ -351,19 +404,22 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
             <input value={item.recipient_details?.[key] ?? ''} onChange={(event) => updateRecipient(index, key, event.target.value)} /></label>)}
           {!RECIPIENT_FIELDS.every(({ key }) => item.recipient_details?.[key]) && <p className="a-muted">
             文件沒有寫明的收款資料請自行輸入；華南模擬匯款草稿需要收款人、銀行代碼、帳號與參考編號。</p>}
-          {item.evidence?.map((evidence, evidenceIndex) => <p className="a-muted" key={evidenceIndex}>
-            來源 {evidence.document_id ?? '手動輸入'}{evidence.page_number ? `，第 ${evidence.page_number} 頁` : ''}
-            {evidence.quote ? `：「${evidence.quote}」` : ''}
-          </p>)}
+          <Sources evidence={item.evidence} />
         </fieldset>)}
-        {review.data.deductions.map((item, index) => <fieldset key={item.id ?? index}>
-          <legend>抵扣 {index + 1}</legend>
-          <label>金額<input inputMode="decimal" value={item.amount} onChange={(event) => updateDeduction(index, { amount: event.target.value })} /></label>
-          <label>幣別<input value={item.currency} maxLength={3} onChange={(event) => updateDeduction(index, { currency: event.target.value.toUpperCase() })} /></label>
-          <label className="a-check"><input type="checkbox" checked={item.effective_status === 'confirmed'}
-            onChange={(event) => updateDeduction(index, { effective_status: event.target.checked ? 'confirmed' : 'pending_review' })} />
-            確認此抵扣</label>
-        </fieldset>)}
+        {review.data.deductions.map((item, index) => {
+          const target = review.data.proposed_obligations.find((o) => o.id === item.obligation_id)?.name
+            ?? existing.find((o) => o.id === item.obligation_id)?.name
+          return <fieldset key={item.id ?? index}>
+            <legend>抵扣 {index + 1}{target ? `：從「${target}」扣除` : ''}</legend>
+            <label>金額<input inputMode="decimal" value={item.amount} onChange={(event) => updateDeduction(index, { amount: event.target.value })} /></label>
+            <label>幣別<input value={item.currency} maxLength={3} onChange={(event) => updateDeduction(index, { currency: event.target.value.toUpperCase() })} /></label>
+            {item.condition && <p className="a-muted">條件：{item.condition}</p>}
+            <label className="a-check a-confirm"><input type="checkbox" checked={item.effective_status === 'confirmed'}
+              onChange={(event) => updateDeduction(index, { effective_status: event.target.checked ? 'confirmed' : 'pending_review' })} />
+              抵扣已確定生效（勾選後會從應繳金額扣除；條件未達成請勿勾選）</label>
+            <Sources evidence={item.evidence} />
+          </fieldset>
+        })}
         {review.data.incomes.map((item, index) => <fieldset key={item.id ?? index}>
           <legend>收入 {index + 1}</legend>
           <label>名稱<input value={item.name} onChange={(event) => updateIncome(index, { name: event.target.value })} /></label>
@@ -382,9 +438,7 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
             || (item.item_type === 'income' && Boolean(fields.name && fields.amount && fields.currency))
           return <div className="a-excluded" key={`${item.source_document_id ?? 'manual'}-${index}`}>
             <strong>已排除：{item.reason}</strong>
-            {item.evidence?.map((evidence, evidenceIndex) => <p className="a-muted" key={evidenceIndex}>
-              {evidence.page_number ? `第 ${evidence.page_number} 頁` : ''}{evidence.quote ? `「${evidence.quote}」` : ''}
-            </p>)}
+            <Sources evidence={item.evidence} />
             {item.item_type === 'deduction' && !fields.obligation_id && <label>連結到款項
               <select value={linkTargets[index] ?? ''} onChange={(event) => setLinkTargets({ ...linkTargets, [index]: event.target.value })}>
                 <option value="">請選擇</option>
