@@ -339,6 +339,38 @@ def rates_for_comparison(session: Session, currency: str) -> list[dict]:
     return out
 
 
+def market_rate(session: Session, currency: str, *, auto_refresh: bool = True) -> dict | None:
+    """給 C 的「目前市場匯率」：各銀行官網即期牌告的平均（C 決定何時換，用來看趨勢與觸發價）。
+
+    格式相容 C 的 get_rates（currency、bid、ask、provider、source、as_of、is_mock），另外附：
+    - mid：各行中價平均；best_bid／best_ask：最好的買入／賣出價與銀行；
+    - banks：每家的牌告與相對中價的加碼（markup_vs_mid，賣出價 − 中價），B 用它決定在哪家換。
+    抓不到任何牌告回 None（C 應退回自己的報價並標示）。
+    """
+    rows = [r for r in current_rates(session, auto_refresh=auto_refresh)
+            if r["currency"] == currency and r.get("spot_buy") and r.get("spot_sell")]
+    if not rows:
+        return None
+    q = Decimal("0.0001")
+    buys = [Decimal(r["spot_buy"]) for r in rows]
+    sells = [Decimal(r["spot_sell"]) for r in rows]
+    mid = (sum(b + s for b, s in zip(buys, sells)) / (2 * len(rows))).quantize(q)
+    banks_out = []
+    for r, b, s in zip(rows, buys, sells):
+        info = bank(r["bank_id"]) or {}
+        banks_out.append({"bank_id": r["bank_id"], "name": info.get("short_name", r["bank_id"]),
+                          "bid": _fmt(b), "ask": _fmt(s), "markup_vs_mid": _fmt((s - mid).quantize(q)),
+                          "as_of": r["board_time"] or _taipei(r["fetched_at"])})
+    best_ask = min(banks_out, key=lambda x: Decimal(x["ask"]))
+    best_bid = max(banks_out, key=lambda x: Decimal(x["bid"]))
+    return {"currency": currency, "bid": _fmt((sum(buys) / len(buys)).quantize(q)),
+            "ask": _fmt((sum(sells) / len(sells)).quantize(q)), "mid": _fmt(mid),
+            "best_ask": {"bank_id": best_ask["bank_id"], "name": best_ask["name"], "ask": best_ask["ask"]},
+            "best_bid": {"bank_id": best_bid["bank_id"], "name": best_bid["name"], "bid": best_bid["bid"]},
+            "provider": f"{len(rows)} 家銀行官網牌告平均", "source": "bank_board_average",
+            "as_of": max(x["as_of"] for x in banks_out), "is_mock": False, "banks": banks_out}
+
+
 def wire_fee_schedule(bank_id: str) -> FeeSchedule | None:
     """銀行的電匯收費（reference_data.json）轉成 FeeSchedule；沒有資料回 None（沿用模擬值）。"""
     info = bank(bank_id)

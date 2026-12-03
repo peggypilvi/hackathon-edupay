@@ -107,6 +107,22 @@ def get_options(obligation_id: UUID, user_id: UUID = Depends(require_user_id),
     return Envelope(data=data, revision=data["revision"])
 
 
+@router.get("/obligations/{obligation_id}/exchange-bank")
+def get_exchange_bank(obligation_id: UUID, user_id: UUID = Depends(require_user_id),
+                      session: Session = Depends(database_session)) -> Envelope[dict]:
+    """C 用：這筆款項的外幣在哪家銀行換（選定電匯 → 該行；沒選 → 最便宜且有帳戶的電匯銀行）。"""
+    data = service.exchange_bank(session, user_id, str(obligation_id))
+    return Envelope(data=data, revision=_rev(session, user_id))
+
+
+@router.get("/reference/market-rate")
+def get_market_rate(currency: str = "USD", user_id: UUID = Depends(require_user_id),
+                    session: Session = Depends(database_session)) -> Envelope[dict | None]:
+    """各銀行官網即期牌告的平均（中價、平均買賣價、最好的買賣價與各行加碼）；抓不到時 data 為 null。"""
+    from app.modules.optimizer import bank_rates
+    return Envelope(data=bank_rates.market_rate(session, currency.upper()), revision=_rev(session, user_id))
+
+
 @router.put("/obligations/{obligation_id}/selected-option")
 def put_selected_option(obligation_id: UUID, payload: SelectOptionRequest,
                         user_id: UUID = Depends(require_user_id),

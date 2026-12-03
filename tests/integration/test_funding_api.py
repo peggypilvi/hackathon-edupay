@@ -617,3 +617,35 @@ def test_huanan_offer_rebased_on_huanan_board_and_existing_fx_summary(planned):
     assert Decimal(offer["fee_breakdown"]["converted_twd"]) == round(Decimal("11330") * Decimal("33.035"))
     assert data["existing_fx"]["basis"] == "replacement" and data["existing_fx"]["amount"] == "5000"
     assert "fixture" not in {o["provider"] for o in data["eligible_options"]}
+
+
+def test_exchange_bank_for_c_follows_selection(planned):
+    """C 用：外幣在哪家換。沒選 → 最便宜且有帳戶的電匯銀行；選了信用卡 → 不需事先換匯。"""
+    from app.modules.funding.models import FinancialAccount
+    from app.modules.funding.service import exchange_bank, select_option, options
+    from app.modules.optimizer import bank_rates
+    hncb = ('[{"DATE":"2026-12-02","BUY_AMT_BOARD":"32.965","SELL_AMT_BOARD":"33.065","TIME":"15:34:30",'
+            '"DESC_ENG":"USD","TYPE":""}]')
+    client, obligation_id, users, _ = planned
+    gen, session = _session_for(planned)
+    bank_rates.refresh(session, fetch=lambda url, body=None: hncb if "hncb" in url else "[]", force=True)
+    for row in session.query(FinancialAccount).filter(FinancialAccount.currency == "USD"):
+        row.bank_id = "hncb"
+    session.commit()
+    first = exchange_bank(session, users[0], obligation_id)
+    assert first["needs_fx"] and first["bank_id"] == "hncb" and first["source"] == "cheapest"
+    assert first["ask"] == "33.065" and first["markup_vs_mid"] == "0.05"   # 只有一家：中價 33.015
+    client.post("/api/v1/accounts", json={"type": "credit_card", "bank_code": "C", "currency": "TWD",
+                                          "balance": "0", "available_amount": "2000000"})
+    session.expire_all()
+    data = options(session, users[0], obligation_id, partner_offers=True)
+    card = next((o for o in data["eligible_options"] if o["method"] == "card"), None)
+    assert card is not None, [o["reason"] for o in data["ineligible_options"]]
+    select_option(session, users[0], obligation_id, card["id"], data["revision"])
+    chosen = exchange_bank(session, users[0], obligation_id)
+    assert chosen["needs_fx"] is False and chosen["method"] == "card"
+    response = client.get(f"/api/v1/obligations/{obligation_id}/exchange-bank")
+    assert response.status_code == 200
+    market = client.get("/api/v1/reference/market-rate?currency=USD").json()["data"]
+    assert market["mid"] == "33.015" and market["best_ask"]["bank_id"] == "hncb"
+    gen.close()

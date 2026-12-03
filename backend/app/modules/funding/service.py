@@ -593,7 +593,8 @@ def serialize_selection(row: PaymentSelection) -> dict:
             "cost_twd": fmt(row.cost_twd), "new_cash_twd": fmt(row.new_cash_twd),
             "arrival_business_days": row.arrival_business_days,
             "latest_send_date": row.latest_send_date, "offer_applied": row.offer_applied,
-            "option": row.option, "plan_revision": row.plan_revision,
+            "option": row.option, "bank_id": (row.option or {}).get("bank_id"),
+            "plan_revision": row.plan_revision,
             "funding_revision": row.funding_revision,
             "selected_at": row.selected_at.isoformat() if row.selected_at else None}
 
@@ -607,6 +608,42 @@ def get_selection(session: Session, user_id: UUID, obligation_id) -> dict | None
     """A／D 用：取得某筆款項選定的方案；沒選過回 None。"""
     row = session.get(PaymentSelection, (user_id, UUID(str(obligation_id))))
     return serialize_selection(row) if row else None
+
+
+def exchange_bank(session: Session, user_id: UUID, obligation_id: str) -> dict:
+    """給 C：這筆款項的外幣要在哪家銀行換（C 的換匯批次都在這家買，最後也從這家匯出）。
+
+    - 使用者選了電匯且選擇仍有效 → 那家銀行（source="selected"）。
+    - 選了信用卡／第三方支付 → needs_fx=False：刷卡以清算日匯率計價，不需要事先換匯。
+    - 沒選或選擇已過期 → 目前比較中最便宜、使用者有帳戶的電匯銀行（source="cheapest"）。
+    回傳該行目前的牌告與相對市場中價的加碼，C 可用「市場價 + 加碼」估每一批的成本。
+    """
+    from app.modules.optimizer import bank_rates
+    data = options(session, user_id, obligation_id, partner_offers=True)
+    selection = data.get("selection")
+    chosen, source = None, None
+    if selection and not selection.get("stale"):
+        if selection["method"] != "wire":
+            return {"obligation_id": obligation_id, "needs_fx": False, "method": selection["method"],
+                    "bank_id": None, "source": "selected",
+                    "reason": "選定的付款方式不需要事先換匯（刷卡以清算日匯率計價）。"}
+        chosen = next((o for o in data["eligible_options"] if o["id"] == selection["option_id"]), None)
+        source = "selected"
+    if chosen is None:
+        chosen = next((o for o in data["eligible_options"] if o["method"] == "wire" and o.get("bank_id")), None)
+        source = "cheapest"
+    if chosen is None or not chosen.get("bank_id"):
+        return {"obligation_id": obligation_id, "needs_fx": True, "method": "wire", "bank_id": None,
+                "source": None, "reason": "沒有可用的電匯銀行牌告（離線或使用者在有牌告的銀行都沒有帳戶）。"}
+    currency = next(o["currency"] for o in plan_inputs(session, user_id)["obligations"] if o["id"] == obligation_id)
+    market = bank_rates.market_rate(session, currency, auto_refresh=False)
+    board = next((b for b in (market or {}).get("banks", []) if b["bank_id"] == chosen["bank_id"]), None)
+    return {"obligation_id": obligation_id, "needs_fx": True, "method": "wire", "source": source,
+            "bank_id": chosen["bank_id"], "name": (bank_rates.bank(chosen["bank_id"]) or {}).get("short_name"),
+            "option_id": chosen["id"], "offer_applied": chosen.get("offer_applied", False),
+            "ask": board["ask"] if board else None, "bid": board["bid"] if board else None,
+            "markup_vs_mid": board["markup_vs_mid"] if board else None,
+            "market_mid": market["mid"] if market else None, "as_of": board["as_of"] if board else None}
 
 
 def select_option(session: Session, user_id: UUID, obligation_id: str, option_id: str,
