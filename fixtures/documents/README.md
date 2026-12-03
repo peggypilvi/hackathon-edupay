@@ -20,19 +20,21 @@ costs that 01–06 do not cover, so the 22,430 acceptance of 01–06 is unaffect
 
 | File | Obligations (USD) | Due | Methods | What it shows |
 |---|---|---|---|---|
-| 11 study tour statement | deposit 400, balance 1,800, materials 150 | 2027-03-31, 09-01, 09-01 | wire, card | **Demo centrepiece:** several obligations from one document, an approved 500 award credited to the balance in the same document, beneficiary / SWIFT / account / reference all stated |
+| 11 study tour statement | deposit 400; balance 1,800 + materials 150 = 1,950 | 2027-03-31, 09-01 | wire, card | **Demo centrepiece:** several obligations from one document (one per due date), an approved 500 award credited to the balance in the same document, beneficiary / SWIFT / account / reference all stated |
 | 12 orientation invoice | 650 | 2027-06-30 | third party, card | An optional 85 airport add-on billed elsewhere must not become an obligation |
-| 13 arrival services invoice | pickup 85, temporary housing 360 | 2027-08-10 | card | A 40 discount already included must not be deducted again |
+| 13 arrival services invoice | pickup 85 + temporary housing 360 = 445 | 2027-08-10 | card | Same due date, so one obligation; a 40 discount already included must not be deducted again |
 | 14 document courier invoice | 120 | 2027-02-15 | card | Earliest deadline |
 | 15 bookstore pre-order invoice | 420 | 2027-08-20 | wire, card, ACH | Bank details for the wire; ACH is for U.S. accounts only |
 | 16 living stipend letter | none (income only) | — | — | **Income:** USD 1,200 on 2027-09-15 and 1,200 on 2027-11-15, the second only if still enrolled full-time. Paid to the student, so it is not a deduction of any bill |
 
-Eight obligations, 3,985 gross, 3,485 once the award is confirmed, plus USD 2,400 of income from 16.
+One obligation per payee and due date: six obligations, 3,985 gross, 3,485 once the award is
+confirmed, plus USD 2,400 of income from 16 (two installments on different dates).
 Chrome embeds a creation time, so rebuilding gives new bytes and new manifest hashes: build once,
 commit, and rebuild only when the content must change (the server-side allowlist is keyed by the
 hash). To add a document, build only that one: `build_demo_pdfs.py --only <filename>`. The PDF text is compressed, so
 tests and `check_extraction.py --demo` use `build_demo_pdfs.document_text()` for the same content.
-The set is **not yet in D's AWS allowlist**; until it is, AWS mode treats these files as unapproved.
+The set is in the AWS allowlist (`approved_documents.py`, changed by A on 2026-12-03, pending D's review),
+so in AWS mode with `BEDROCK_APPROVED_PDF_DEMO=true` these PDFs are sent to Bedrock when uploaded.
 
 ## Provenance of sample_set
 

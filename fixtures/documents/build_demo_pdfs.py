@@ -202,9 +202,9 @@ DOCUMENTS["16_living_stipend_letter.pdf"] = page(
 )
 
 SCENARIOS = {
-    "11_study_tour_statement.pdf": "Demo centrepiece: three obligations (deposit 400, balance 1,800, materials 150), an approved 500 award credited to the balance in the same document, and complete wire instructions (beneficiary, SWIFT, account, reference).",
+    "11_study_tour_statement.pdf": "Demo centrepiece: two obligations by due date (deposit 400 on 2027-03-31; balance 1,800 and materials 150 both due 2027-09-01, so one obligation of 1,950), an approved 500 award credited to the balance in the same document, and complete wire instructions (beneficiary, SWIFT, account, reference).",
     "12_orientation_invoice.pdf": "Orientation fee 650 paid through a third-party service or card. An optional 85 airport add-on is billed elsewhere and must not become an obligation.",
-    "13_arrival_services_invoice.pdf": "Two obligations in one invoice (pickup 85, temporary housing 360), card only. A 40 early booking discount is already included and must not be deducted again.",
+    "13_arrival_services_invoice.pdf": "Pickup 85 and temporary housing 360 share one due date, so one obligation of 445, card only. A 40 early booking discount is already included and must not be deducted again.",
     "14_document_courier_invoice.pdf": "Express courier fee 120, card only, earliest deadline (2027-02-15).",
     "15_bookstore_preorder_invoice.pdf": "Textbooks 420 with wire, card and ACH (U.S. accounts only); bank details for the wire; student discount already included.",
     "16_living_stipend_letter.pdf": "Income only: a USD 2,400 living stipend paid to the student in two installments of 1,200 (2027-09-15, and 2027-11-15 only if still enrolled full-time). Not a deduction of any bill, so no obligation or deduction.",

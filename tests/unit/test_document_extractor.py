@@ -409,3 +409,20 @@ def test_gateway_checks_pdf_bytes_even_when_caller_marks_synthetic(monkeypatch):
     assert _allowed_block(block)
     block["document"]["source"]["bytes"] += b"changed"
     assert not _allowed_block(block)
+
+
+def test_allowlist_covers_the_demo_set_but_not_the_edge_cases():
+    """DECISIONS「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」: a_demo PDFs may go to AWS;
+    A's a_edge_cases PDFs (prompt injection and other traps) still may not."""
+    import json
+
+    from app.core.config import FIXTURE_PATH
+    from app.integrations.bedrock.approved_documents import is_approved_demo_pdf
+
+    docs = FIXTURE_PATH.parent / "documents"
+    entries = json.loads((docs / "manifest.json").read_text(encoding="utf-8"))["documents"]
+    demo = [e for e in entries if e["set"] == "a_demo"]
+    edge = [e for e in entries if e["set"] == "a_edge_cases"]
+    assert len(demo) == 6 and edge
+    assert all(is_approved_demo_pdf((docs / e["path"]).read_bytes(), "application/pdf") for e in demo)
+    assert not any(is_approved_demo_pdf((docs / e["path"]).read_bytes(), "application/pdf") for e in edge)

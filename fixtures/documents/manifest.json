@@ -157,7 +157,7 @@
       "sha256": "3b2932e7e53698b6ba22bbff33bea63594275be3046d14f2626f5b9ea6debe9d",
       "size_bytes": 95870,
       "expected": "expected/demo_11_study_tour_statement.json",
-      "scenario": "Demo centrepiece: three obligations (deposit 400, balance 1,800, materials 150), an approved 500 award credited to the balance in the same document, and complete wire instructions (beneficiary, SWIFT, account, reference)."
+      "scenario": "Demo centrepiece: two obligations by due date (deposit 400 on 2027-03-31; balance 1,800 and materials 150 both due 2027-09-01, so one obligation of 1,950), an approved 500 award credited to the balance in the same document, and complete wire instructions (beneficiary, SWIFT, account, reference)."
     },
     {
       "id": "demo-12-orientation-invoice",
@@ -179,7 +179,7 @@
       "sha256": "594325b47964109c443e9a1b83687d1d8fa479fa914ec83e0e171584410b8600",
       "size_bytes": 93400,
       "expected": "expected/demo_13_arrival_services_invoice.json",
-      "scenario": "Two obligations in one invoice (pickup 85, temporary housing 360), card only. A 40 early booking discount is already included and must not be deducted again."
+      "scenario": "Pickup 85 and temporary housing 360 share one due date, so one obligation of 445, card only. A 40 early booking discount is already included and must not be deducted again."
     },
     {
       "id": "demo-14-document-courier-invoice",

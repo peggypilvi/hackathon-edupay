@@ -28,8 +28,17 @@ Omit `allowed_methods` unless the document states payment methods; never return 
 `allowed_methods` may only contain these codes: "wire" (international wire or bank transfer),
 "card" (credit or debit card), "third_party" (a named third-party payment service), "ach" (ACH or
 e-check). Do not write the document's wording there.
-Write `reason` and `condition` in Traditional Chinese (zh-TW) for the user; keep names, amounts,
-dates and evidence quotes exactly as the document writes them.
+Write every `reason` (including each item in `excluded`) and every `condition` in Traditional
+Chinese (zh-TW) for the user; keep names, amounts, dates and evidence quotes exactly as the document
+writes them.
+A discount, rebate or credit that the document says is already applied to, or included in, the
+amounts is not a deduction: do not create a deduction for it, because the amounts already reflect it.
+One record per date: charges in this document that are paid to the same payee on the same due date
+are one obligation whose gross_amount is their sum, and charges with different due dates are
+separate obligations. Likewise, money paid to the person on different dates or under different
+conditions is separate incomes, each with its own expected_date, amount and condition; never add
+installments together. Only combine items whose date the document states and which share it. If a
+deduction applies to one of the combined charges, link it to the combined obligation.
 Leave `source_document_ids`, `source_document_id` and evidence `document_id` empty; the server
 fills them in. Never put the attachment name there.
 If the document states, for paying an obligation, a beneficiary name, a bank identifier (SWIFT/BIC

@@ -334,6 +334,14 @@ B 只改了測試，D 的程式沒動：
   10. 訂金不是自己的抵扣（2026-12-03 新增）：實測 01_admission_letter 時，模型把「訂金之後會抵學費」建成掛在訂金本身的 500 抵扣，使用者勾選確認後訂金淨額變成 0，而學費（03）也正確扣了 500，造成重複扣抵。prompt 補上：之後會抵其他帳單的訂金或付款不是它自己的抵扣，不可連到它所屬的款項；要抵的帳單不在文件內時放 `excluded`。只改 prompt，**尚未用 AWS 重新驗證**；`expected/sample_01` 本就沒有這筆抵扣，實測比對可抓到同類錯誤。
   9. 使用者看得到的文字（2026-12-03 新增）：prompt 要求 `reason` 與 `condition` 用繁體中文撰寫，名稱、金額、日期與證據原文照文件保留。實測 04_insurance_notice 時理由是英文。這只改 prompt，**尚未用 AWS 重新驗證**。同次實測模型還把已含在學費帳單內的 SHIP 保險費 1,450 建成新款項（違反既有 prompt 規則）；確認頁因此新增「移除此款項」，讓使用者能手動排除。
   8. 文件來源（2026-12-03 新增）：模型寫的 `source_document_ids`、`source_document_id` 與證據的 `document_id` 一律移除，由伺服器依實際上傳的檔案填入。實測 02_housing_contract 時，模型把附件名稱「uploaded_document」抄進這些欄位，整份草稿因不是 UUID 而驗證失敗；而且 `_draft_with_sources` 只在欄位空白時才填入，所以模型若編出格式正確的假 UUID，會被存成錯誤來源。證據原文與頁碼保留。
+  11. 已套用的折扣不是抵扣（2026-12-03 新增）：文件說已套用或已包含在金額內的折扣、減免，不建立抵扣。實測 13 號時模型把「USD 40 早鳥折扣已套用」建成 40 的抵扣，使用者確認後會少付 40。
+  12. 一個日期一筆（2026-12-03 新增，A 決定）：同一份文件中，付給同一收款方、截止日相同的費用合為一筆款項（金額相加）；截止日不同就分開。收入同理：不同日期或不同條件的分期是多筆收入，不可加總。只有文件寫明且相同的日期才合併；抵扣若針對其中一項，連到合併後的款項。理由：後續資金與換匯計算以日期為單位，同一天付出或收到的錢就是一筆。實測 16 號時模型把兩期津貼合成 2,400、日期取第二期，第一期 9-15 的 1,200 消失。`a_demo` 預期因此改為 11 號 2 筆（訂金 400；尾款 1,800＋教材 150＝1,950）、13 號 1 筆（445），全組 6 筆款項、6 個截止日，總額 3,985 不變。
+  13. `excluded` 的 `reason` 也要用繁體中文（2026-12-03 補強第 9 條）：實測 12、15 號時理由是英文。
+  - **AWS PDF 實測（2026-12-03，Haiku 4.5，us-west-2，經網頁同一支 import API 上傳 PDF，一次一份）：**
+    - `a_demo` 11–16：加第 11–13 條前 4/6 通過（13、16 失敗）；加入後 **6/6 通過**，並人工核對日期、抵扣連結（500 連到 09-01 那筆）、16 號兩期日期與條件、`excluded` 原因為中文。
+    - B 的 01–06（同一時段、同一版程式）：新 prompt **2/6 通過**（01、05）；換回 HEAD 的舊 prompt 對照為 **0/6**（舊版另把 05 兩期獎學金合成 150,000、02 三期住宿合成 7,600、01 憑空多出一筆 25,830）。所以第 11–13 條沒有造成退步。
+    - B 組仍失敗、**尚未處理**的情形（新舊 prompt 都有）：02 把「押金已計入總費用」的 300 建成抵扣；03 以 16,830 加 500 抵扣表示（淨額同為 16,330，但預期是 16,330 且訂金放 `excluded`）；04 把保險 1,450 另建款項，並把豁免建成 1,450 抵扣；06 在補助通知裡自建一筆學費款項（會和 03 的學費重複）。另外 02 文件寫有受款人、SWIFT、帳號，模型照抄，但 `expected/sample_02` 沒有收款資料，預期檔可能要補，需對照原文確認。
+    - 每份只跑一次，模型輸出每次可能不同。共 18 次推論，全為合成文件。
   7. 收款資料（2026-12-02 新增）：prompt 要求文件寫明收款人、銀行代碼（SWIFT/BIC）、帳號時照原文抄寫，沒寫就省略，不推測、不補齊、不改格式。抽取層只保留 D 的 H2 讀取的三個鍵 `recipient_name`、`recipient_bank_code`、`account_number`，去除前後空白，丟棄其他鍵與非字串值；一個都沒有時整個 `recipient_details` 省略，由使用者在確認頁手動輸入。
 - **決定（A）：**文件寫「Potential award … subject to approval」這類尚未核准、尚未確定要支出的金額，放 `excluded`，不是抵扣。使用者核准後可在確認頁連結，淨額 16,330 → 14,330。
 - **影響範圍：**只有 A 的 `documents/extractor.py`；不改 API、schema、migration、金融公式或 Gateway。對 D：Gateway 不需因此改動，但請審查規則 3 與 5 是否與 H2 取用收款資料的假設一致（H2 只讀已確認款項，不受影響）。
@@ -427,7 +435,7 @@ B 只改了測試，D 的程式沒動：
 - **請 D 確認：**是否接受新增 `scripts/` 共用目錄；以及是否在 API 映像檔加入 `botocore[crt]` 並改為可寫入的 `~/.aws` 掛載，讓容器自行更新 `aws login` 憑證（官方文件：CLI 與 SDK 每 15 分鐘自動更新，整體工作階段最長 12 小時）。若採用，腳本可簡化為不需匯出憑證。
 - **狀態：**A 已實作，待 D 確認。
 
-## 2026-12-03｜A 請 D 把 demo 文件組 `a_demo` 加入 AWS 白名單（待 D 處理）
+## 2026-12-03｜A 請 D 把 demo 文件組 `a_demo` 加入 AWS 白名單（A 已代改，待 D 事後審查）
 - **請求：**`backend/app/integrations/bedrock/approved_documents.py` 目前只放行 manifest 中 `set == "b_student_exchange"` 的 PDF。請把允許的組別擴充為 `b_student_exchange` 與 `a_demo`，其餘條件（`synthetic: true`、`mime_type == "application/pdf"`、伺服器端比對大小與 SHA-256）不變。先前提過的 `a_edge_cases`（A 的 7 份邊界案例）可一併評估，非必要。
 - **為什麼：**demo 情境是交換學生要繳多筆費用。B 的 01–06 有抵扣但抵扣對象多在別份文件裡（會被放進「不列入的項目」），也沒有一份同時具備多筆款項、同文件內抵扣與完整收款資料。`a_demo` 的 11 號補上這個缺口：上傳後確認頁直接帶出 3 筆款項、已連到尾款的 500 補助，以及受款人、SWIFT、帳號、參考編號，可一路接到付款比較與 H2 匯款草稿。
 - **內容：**5 份完全虛構的英文繳費單（學生沿用 B 的 Yi-An Lin，只含 01–06 沒有的費用，不影響 22,430 驗收），每份有「SAMPLE」浮水印與虛構聲明，A 製作，不需 B 授權。8 筆款項、6 個截止日、4 種付款方式，原始合計 USD 3,985。說明見 `fixtures/documents/README.md` 的「Demo set」。
@@ -442,7 +450,12 @@ B 只改了測試，D 的程式沒動：
 - **影響範圍：**只改 D 的白名單條件；不改 Gateway 傳輸、API、schema 或 migration。`backend/Dockerfile` 已複製整個 `fixtures/`，映像檔內已有這 5 份（A 驗證雜湊一致）。
 - **補充（2026-12-03）：**`a_demo` 新增第 6 份 `16_living_stipend_letter.pdf`（生活津貼通知，只有收入：USD 1,200 於 2027-09-15、1,200 於 2027-11-15，第二筆須仍為全時註冊）。用 `build_demo_pdfs.py --only` 單獨產生，11–15 的 PDF 與雜湊沒有改變。白名單若照請求以組別放行，D 不需要另外處理。
 - **A 已驗證：**`tests/integration/test_demo_set_acceptance.py` 以預期 JSON 走匯入與確認 API（8 筆款項、淨額 3,485、尾款 1,300、收款資料、付款方式、兩個陷阱不重複計算）；`tests/unit/test_document_fixtures.py` 檢查雜湊、原文與 demo 需求。API 映像檔內全套 333 passed、6 skipped。尚未用 AWS 實測；加入白名單前可用 `check_extraction.py --demo` 先測文字版。
-- **狀態：**待 D 處理。D 完成後，A 會在 D 協調的時段用 AWS 實測 11 號。
+- **狀態：**~~待 D 處理。~~ A 已代改（2026-12-03，A 的使用者決定先改、再請 D 審查），見下一點。
+- **A 代改紀錄（請 D 審查，D 可調整或還原）：**
+  - **改了什麼：**D 的 `backend/app/integrations/bedrock/approved_documents.py` 只改一行，組別條件由 `item.get("set") == "b_student_exchange"` 改為 `item.get("set") in {"b_student_exchange", "a_demo"}`。`synthetic: true`、`mime_type`、大小與 SHA-256 比對、`BEDROCK_APPROVED_PDF_DEMO=true` 開關都不變；Gateway 送出前的第二道檢查（`provider._allowed_block`）用同一份清單，所以一起生效。
+  - **沒改的：**`a_edge_cases`（含 prompt injection 等陷阱的 7 份）仍不放行；D 先前提的三點（邊界案例、timeout、`read_text()` 未指定 UTF-8）沒有動，仍待 D。
+  - **測試：**新增 `tests/unit/test_document_extractor.py::test_allowlist_covers_the_demo_set_but_not_the_edge_cases`：`a_demo` 6 份都通過白名單、`a_edge_cases` 都不通過。D 原有的 `test_gateway_checks_pdf_bytes_even_when_caller_marks_synthetic` 與 A 的 `test_only_approved_demo_pdfs_reach_the_aws_extractor` 仍通過。
+  - **之後：**A 在 D 協調的時段（全隊單一 Gateway、1 RPS）從網頁上傳 11–16 號實測 PDF 抽取。
 
 ## 2026-12-03｜A 新增：刪除待繳款項（A 實作，請 B、C、D 審查）
 - **背景：**使用者確認了不該建立的款項（例如 AI 重複建立、已含在其他帳單內的費用），之前只能編輯，不能移除。
@@ -473,7 +486,7 @@ B 只改了測試，D 的程式沒動：
 | D | 確認 A 修改 `backend/Dockerfile`（多複製 `fixtures/documents/`，修正 CI 失敗） | 「A 修正 CI：API 映像檔加入 fixtures/documents/」 | 已解決（D 改為 `COPY fixtures/`） |
 | A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | A 已回覆（2026-12-03），待 D 回覆三點 |
 | D | 確認新增 `scripts/aws-demo/` 一鍵切換腳本；評估映像檔加入 `botocore[crt]` 讓容器自行更新 `aws login` 憑證 | 「A 新增 scripts/aws-demo/ 一鍵切換 AWS 模式」 | 待回覆 |
-| D | 把 demo 文件組 `a_demo`（A 的 5 份英文繳費單與 1 份生活津貼通知）加入 AWS 白名單 | 「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」 | 待回覆 |
+| D | 把 demo 文件組 `a_demo`（A 的 5 份英文繳費單與 1 份生活津貼通知）加入 AWS 白名單 | 「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」 | **A 已代改 D 的 `approved_documents.py` 一行（2026-12-03），請 D 事後審查** |
 | B、C、D | 審查新端點 DELETE /obligations/{id}（刪除待繳款項）；B 決定是否提供不 commit、不通知的 `clear_selection`；C 決定是否新增 `obligation_deleted`；D 決定是否擋下已有 H2 模擬交易的款項 | 「A 新增：刪除待繳款項」 | 待回覆 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |

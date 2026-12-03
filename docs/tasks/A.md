@@ -67,6 +67,13 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 **2026-12-01 切回 Bedrock：**A 確認主辦方明確允許使用完全虛構的合成財務文件開發／測試，Region 為 `us-west-2`。已停用 Gemini provider 與其 runtime dependency，文件抽取改以 Bedrock 為預設；模型及新 Sandbox profile 尚待本機驗證。這項許可不代表可將任意使用者上傳送往 AWS：通用上傳仍走手動輸入，待 D 審查可信 fixture provenance 與共用 Gateway 支援後再做文件推論。
 
 ## 進度紀錄
+- 2026-12-03 AWS 實測 demo set PDF，新增抽取規則第 11–13 條
+  - 經網頁同一支 import API 上傳 PDF（白名單已含 `a_demo`）。第一次 4/6 通過：13 號把已套用的 40 折扣建成抵扣、16 號兩期津貼被合成一筆。prompt 加上「已套用的折扣不是抵扣」「一個日期一筆」「excluded 原因用中文」後 **6/6 通過**。
+  - A 決定同一收款方、同一截止日的費用算一筆款項（後續計算以日期為單位），`a_demo` 預期與測試改為 6 筆款項。
+  - 同時段重跑 B 的 01–06：新 prompt 2/6、舊 prompt 0/6，沒有退步；02–04、06 仍有抵扣與保險的判斷錯誤，尚未處理，細節見 DECISIONS「A 文件抽取層」的 AWS PDF 實測。
+  - 驗證：本機全套 356 passed、9 skipped。共 18 次推論，測完已回到 Mock。
+- 2026-12-03 代 D 把 `a_demo` 加入 AWS 白名單（A 的使用者決定先改）
+  - D 的 `integrations/bedrock/approved_documents.py` 改一行：放行的組別加上 `a_demo`。`a_edge_cases` 仍不放行。新增單元測試確認 6 份 demo PDF 通過、邊界案例不通過。已記在 DECISIONS「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」並在索引標示待 D 事後審查。
 - 2026-12-03 demo 文件組新增收入文件 `16_living_stipend_letter.pdf`
   - 內容：同一位學生的生活津貼通知，只有收入（USD 1,200 於 2027-09-15；1,200 於 2027-11-15，須在 11-01 仍為全時註冊），文件明寫不抵扣任何帳單。用來示範「直接給學生的錢是收入，不是抵扣」，對照 11 號的 travel award（抵扣尾款）。
   - 檔案：`build_demo_pdfs.py` 新增這份與 `--only` 參數（只產生指定文件，其他 PDF 與 manifest 項目不動；11–15 的雜湊確認未變）；`expected/demo_16_living_stipend_letter.json`；manifest 與 README。

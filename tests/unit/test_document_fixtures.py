@@ -226,10 +226,10 @@ def test_demo_quotes_and_facts_appear_in_the_document_text(entry):
 def test_demo_centrepiece_meets_the_demo_requirements():
     """Several obligations, a deduction linked inside the same document, all recipient fields stated."""
     draft = _by_id("demo-11-study-tour-statement")
-    assert len(draft.proposed_obligations) == 3
+    assert len(draft.proposed_obligations) == 2  # balance and materials share 2027-09-01
     [award] = draft.deductions
     balance = next(o for o in draft.proposed_obligations if o.id == award.obligation_id)
-    assert balance.name == "Program balance" and balance.gross_amount - award.amount == Decimal("1300")
+    assert str(balance.due_date) == "2027-09-01" and balance.gross_amount - award.amount == Decimal("1450")
     assert all(o.reference_no and len(o.recipient_details) == 3 for o in draft.proposed_obligations)
     assert draft.excluded == []  # nothing for the user to fix by hand
 
@@ -237,7 +237,7 @@ def test_demo_centrepiece_meets_the_demo_requirements():
 def test_demo_set_covers_different_deadlines_and_payment_methods():
     obligations = [o for e in DEMO_ENTRIES for o in _expected(e).proposed_obligations]
     # Feb 15, Mar 31, Jun 30, Aug 10, Aug 20, Sep 1
-    assert len(obligations) == 8 and len({o.due_date for o in obligations}) == 6
+    assert len(obligations) == 6 and len({o.due_date for o in obligations}) == 6  # one per payee and date
     assert sum((o.gross_amount for o in obligations), Decimal("0")) == Decimal("3985")
     assert {m for o in obligations for m in o.allowed_methods} == {"wire", "card", "third_party", "ach"}
 

@@ -18,7 +18,7 @@ def _approved_pdfs() -> frozenset[tuple[int, str]]:
     return frozenset(
         (item["size_bytes"], item["sha256"])
         for item in manifest.get("documents", [])
-        if item.get("set") == "b_student_exchange" and item.get("mime_type") == "application/pdf"
+        if item.get("set") in {"b_student_exchange", "a_demo"} and item.get("mime_type") == "application/pdf"
     )
 
 
