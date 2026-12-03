@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   createFxEvent, errorText, getHistory, getPlans, localTime, money, newEventId, processPending, replan,
-  riskProfiles, type FxPlan, type History, type ReplanResult, type RiskProfile,
+  riskProfiles, type FxPlan, type History, type Rate, type ReplanResult, type RiskProfile,
 } from './api'
 import './fx.css'
 
@@ -49,15 +49,23 @@ function Chart({ history }: { history: History }) {
   </figure>
 }
 
+function rateSource(rate: Rate): string {
+  if (rate.source === 'demo_event') return '示範匯率事件（模擬）'
+  if (rate.source === 'bank_board_average') return `${rate.provider}（計算基準）`
+  return '示範匯率（離線，非真實報價）'
+}
+
 function RatePanel({ history }: { history: History }) {
   const { current, range } = history
+  const real = current?.source === 'bank_board_average'
   return <section className="c-panel">
-    <div className="c-head"><h2>USD / TWD 匯率</h2><span className="c-tag">模擬資料</span></div>
+    <div className="c-head"><h2>USD / TWD 匯率</h2>
+      <span className={real ? 'c-tag' : 'c-tag c-tag-warn'}>{real ? '官網牌告' : '模擬資料'}</span></div>
     {current ? <div className="c-tiles">
       <div className="c-tile"><span>銀行賣出價（換美元用）</span><strong>{current.ask}</strong></div>
       <div className="c-tile"><span>銀行買入價</span><strong>{current.bid}</strong></div>
       <div className="c-tile"><span>資料時間</span><strong className="c-small">{localTime(current.as_of)}</strong>
-        <small>{current.source === 'demo_event' ? '示範匯率事件' : '示範匯率（fixture）'}</small></div>
+        <small>{rateSource(current)}</small></div>
       {current.reference && <div className="c-tile c-tile-ref"><span>公開中間價（僅供參考，不用於計算）</span>
         <strong>{current.reference.mid}</strong><small>{current.reference.provider}</small></div>}
     </div> : <p className="c-muted">目前沒有 USD 匯率。</p>}
@@ -71,6 +79,7 @@ function RatePanel({ history }: { history: History }) {
         <dd>區間的 {range.current_percentile_position}%</dd></div>}
     </dl> : <p className="c-muted">{range.reason}</p>}
     {range.disclaimer && <p className="c-note">{range.disclaimer}</p>}
+    {history.note && <p className="c-note">走勢圖：{history.note}</p>}
   </section>
 }
 
@@ -86,11 +95,19 @@ function PlanView({ plan }: { plan: FxPlan }) {
       <div className="c-tile"><span>計畫版本</span><strong className="c-small">
         {plan.stored ? `已儲存 · 款項版本 ${plan.revision}` : '即時試算（尚未儲存）'}</strong></div>
     </div>
-    {plan.warnings.map((w) => <p key={w.code + w.message} role="alert" className="c-banner c-banner-warn">{w.message}</p>)}
+    {plan.warnings.map((w) => w.code === 'NO_FX_NEEDED'
+      ? <p key={w.code + w.message} className="c-banner c-banner-ok">{w.message}</p>
+      : <p key={w.code + w.message} role="alert" className="c-banner c-banner-warn">{w.message}</p>)}
+    {plan.steps.some((s) => s.bank_name) && <p className="c-note">
+      外幣不跨行轉帳：每一批都在同一家銀行買、存進該行外幣帳戶，最後從同一家匯出。
+      換匯銀行由付款比較決定（你選的電匯方案，或目前最便宜、你有帳戶的銀行）；估計台幣已加上該行相對牌告平均的差價。</p>}
     <div className="c-table-wrap"><table className="c-table">
-      <thead><tr><th>換匯日</th><th>用途</th><th>金額</th><th>估計台幣</th><th>最晚安全日</th><th>提示</th></tr></thead>
+      <thead><tr><th>換匯日</th><th>用途</th><th>在哪家換</th><th>金額</th><th>估計台幣</th><th>最晚安全日</th><th>提示</th></tr></thead>
       <tbody>{plan.steps.map((s) => <tr key={`${s.obligation_id}-${s.date}`} className={s.urgent ? 'c-urgent' : undefined}>
-        <td>{s.date}</td><td>{s.reason}</td><td>{money(s.amount, plan.currency)}</td>
+        <td>{s.date}</td><td>{s.reason}</td>
+        <td>{s.bank_name ? <>{s.bank_name}<small className="c-bank-src">
+          {s.bank_source === 'selected' ? '你選的方案' : '目前最便宜'}</small></> : '—'}</td>
+        <td>{money(s.amount, plan.currency)}</td>
         <td>{s.twd_low && s.twd_high ? `${money(s.twd_low)} – ${money(s.twd_high)}` : '—'}</td>
         <td>{s.latest_safe_date}</td>
         <td>{s.urgent ? '已逾安全日，請立即處理'

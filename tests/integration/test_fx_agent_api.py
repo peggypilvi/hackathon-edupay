@@ -270,3 +270,66 @@ def test_gateway_agent_invented_numbers_or_failure_fall_back(env, monkeypatch):
     data = _replan(client, "manual-1", "manual_refresh", first["revision"]).json()["data"]
     assert data["status"] == "completed" and data["reasoner"] == "bedrock→deterministic"
     assert data["explanation"].startswith("AI 說明暫時無法產生。")
+
+
+HNCB_BOARD = ('[{"DATE":"2026-12-02","BUY_AMT_BOARD":"32.965","SELL_AMT_BOARD":"33.065","TIME":"15:34:30",'
+              '"DESC_ENG":"USD","TYPE":""}]')
+
+
+def _seed_board(engine) -> None:
+    """模擬抓到華南官網牌告，並把使用者的帳戶放在華南（B 只在有帳戶的銀行排電匯）。"""
+    from app.modules.funding.models import FinancialAccount
+    from app.modules.optimizer import bank_rates
+    with Session(engine) as session:
+        bank_rates.refresh(session, fetch=lambda url, body=None: HNCB_BOARD if "hncb" in url else "[]",
+                           force=True)
+        for row in session.query(FinancialAccount):
+            row.bank_id = "hncb"
+        session.commit()
+
+
+def test_bank_board_is_the_base_and_batches_name_the_exchange_bank(env):
+    client, other, engine = env
+    _seed(client)
+    _seed_board(engine)
+
+    rate = client.get("/api/v1/fx/rates?currency=USD").json()["data"][0]
+    assert rate["source"] == "bank_board_average" and rate["ask"] == "33.065" and rate["is_mock"] is False
+    history = client.get("/api/v1/fx/history?currency=USD").json()["data"]
+    assert history["points"][-1]["ask"] == "33.065" and history["is_mock"] is True
+    assert history["range"]["current_ask"] == "33.065"
+
+    revision = client.get("/api/v1/fx/rates").json()["revision"]
+    run = _replan(client, str(uuid4()), "manual_refresh", revision, risk_profile="aggressive").json()["data"]
+    [plan] = run["plans"]
+    assert plan["rate"]["source"] == "bank_board_average"
+    assert {s["bank_name"] for s in plan["steps"]} == {"華南"}
+    assert {s["bank_source"] for s in plan["steps"]} == {"cheapest"}
+
+    # 示範匯率事件仍覆蓋在牌告上；歷史序列維持對齊事件前的牌告平均
+    ev = client.post("/api/v1/demo/fx-event", json={"currency": "USD", "ask": "32.5"}).json()["data"]
+    assert ev["rate"]["bid"] == "32.4"  # 用牌告價差 0.1 推算
+    history = client.get("/api/v1/fx/history?currency=USD").json()["data"]
+    assert history["current"]["ask"] == "32.5" and history["points"][-1]["ask"] == "33.065"
+
+    # A、B 自動送的事件不帶 risk_profile：沿用使用者上次選的「積極」
+    edited = _replan(client, str(uuid4()), "obligation_edited", revision).json()["data"]
+    assert edited["plans"][0]["risk_profile"] == "aggressive"
+
+
+def test_automatic_events_without_changes_do_not_notify(env):
+    client, _, _ = env
+    _, first = _seed(client)
+    revision = first["revision"]
+    assert _replan(client, first["data"]["event_id"], "document_confirmed", revision).status_code == 200
+    before = len(client.get("/api/v1/notifications").json()["data"])
+
+    for kind in ("funding_changed", "selection_changed", "obligation_edited"):
+        quiet = _replan(client, str(uuid4()), kind, revision)
+        assert quiet.status_code == 200, quiet.text
+        assert quiet.json()["data"]["changed_fields"] == [] and quiet.json()["data"]["notifications"] == []
+    assert len(client.get("/api/v1/notifications").json()["data"]) == before
+
+    manual = _replan(client, str(uuid4()), "manual_refresh", revision).json()["data"]
+    assert manual["notifications"][0]["type"] == "manual_refresh"   # 使用者自己按的仍回報「無變化」
+    assert manual["notifications"][0]["new_summary"] == "無變化"

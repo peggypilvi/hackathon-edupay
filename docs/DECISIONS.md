@@ -91,6 +91,7 @@
 - **驗證：** `tests/integration/test_funding_api.py` 新增 7 項。C 原有的測試沒有修改，全部通過。
 - **選定方案與資金版本（給 A）：** A 的 `latest_send_date` 會在 `selection.funding_revision` 和目前版本不同時，退回預設 5 天。為了讓新增帳戶這類不影響到帳日的變更不會讓選擇失效，B 在通知 C 之前先跑 `refresh_selections`：方案仍可用就更新快照的 `funding_revision`，不可用就維持過期。A 的程式不必修改。測試：`test_selection_survives_unrelated_funding_change`。
 - **待 C（Rita）確認：** `funding_changed` 的通知文案；B 改在 C 前端「重新規劃」之外自動觸發，是否需要合併短時間內的多次變更（目前每次變更送一次）。
+- **C 審查結果（2026-12-03）：同意。**標題改為「帳戶或資金變動，計畫已更新」，說明改為「你的帳戶或連結有變動，已依新的可用外幣與台幣重算…」。不合併短時間內的多次變更：每個事件各自去重與檢查版本，數字沒變的自動事件不發通知（見「C 回覆：重規劃事件與換匯分工」）。B 不必改程式。
 
 ## 提案：B 公開銀行參考資料、帳戶細節、華南模擬帳戶 API（待 C、D 審查）
 
@@ -291,6 +292,7 @@ B 只改了測試，D 的程式沒動：
   4. 原構想的「確認前影響預覽」（確認頁顯示確認後淨額）是 A 自己提出的選配項目，不在任何任務清單，暫不做。
 - **驗收案例：**確認含補助的文件後，不開換匯頁即可在 AI 通知頁看到學費淨額 USD 16,330 → 14,330 的舊值與新值；補助使金額減少與費用使金額增加都會觸發；重複確認同一文件（`event_id` 為空）回 `skipped`；重規劃失敗時確認仍成功、回 `failed` 且事件可重試；跨使用者不互相影響。
 - **狀態：**A 已決定採 B 的做法；等 C 確認後實作，尚未修改程式。
+- **C 審查結果（2026-12-03）：同意，A 可以實作。**① 可在確認 commit 後同步呼叫 `replan`。② 不合併。③ 同意 A 的傾向：`changed_fields` 為空時，C 不產生主通知（第一次規劃除外），計畫仍會存下。④ 不傳 `risk_profile` 時沿用使用者上一次的風險偏好，第一次才用「平衡」。C 端已實作，詳見「C 回覆：重規劃事件與換匯分工」。
 
 ## 2026-12-01｜A 回覆 D：H2 收款資料來源（A 已決定，2026-12-02 依 D 的實作修訂）
 - **回覆：**A 只提供使用者已確認的收款資料。`PaymentObligation` 只在使用者按下確認後才建立，所以 `get_obligations(user_id, session)` 回傳的每筆款項都已確認；未確認的草稿不會出現在這個 service。沿用 D 在 `huanan/draft_inputs.py` 已使用的讀法，不新增 API、schema 或 migration。
@@ -345,6 +347,7 @@ B 只改了測試，D 的程式沒動：
   - **B：**選定付款方案的 `plan_revision` 會和目前版本不同，A 的最晚匯出日回到預設（電匯 5 個工作日），使用者需重新選方案。這是預期行為，因為原方案是依舊金額計算。B 是否要在款項編輯後自動重驗方案（類似 `refresh_selections`），請 B 決定。
   - **C：**換匯計畫的版本會過期，但 **A 目前不建立重規劃事件**。原因：C 的 `process_pending_documents` 會把所有待處理事件都當作 `document_confirmed`，通知文字是「新文件已確認」，用在手動修正上不正確。請 C 決定要新增事件類型（例如 `obligation_edited`），或併入「A→C 文件確認後重規劃」一節的同步呼叫做法；決定前，使用者需在智慧換匯頁手動重新規劃。
   - **D：**H2 草稿記錄的 `obligation_revision` 會不同，D 現有的版本檢查會拒絕舊草稿；`lock_obligation` 與編輯使用同一把列鎖。
+  - **C 審查結果（2026-12-03）：同意，新增事件類型 `obligation_edited`。**做法同「A→C 文件確認後重規劃」：A 在 PATCH 有實際變更並 commit 後同步呼叫 `agent.orchestrator.replan`，送 `{event_id: 新 UUID, type: "obligation_edited", expected_revision: 編輯後的使用者 revision}`。沒有變更（版本沒遞增）時不送。通知標題為「款項已修改，計畫已更新」。C 不需要 A 另建 outbox 事件。
 - **刻意不動的部分：**`source_key`（去重用）、`source_document_ids`、`source_evidence` 都不變，所以重傳同一份文件仍不會多出一筆。**注意：**重傳同一份文件並再次按確認時，確認流程會用該次確認頁上的值覆蓋款項，包括先前的手動修正。這是使用者自己確認的動作，A 不另外阻擋。
 - **前端：**繳費總覽每筆款項有「編輯」按鈕，已匯出或已收款時停用；表單提示幣別不能改，以及改金額或截止日後付款方案與換匯計畫需重新確認、文件原文僅供參考。
 - **不在這次範圍：**刪除款項；編輯抵扣與收入；記錄「已手動修改」的旗標（需要 migration）。
@@ -433,9 +436,9 @@ B 只改了測試，D 的程式沒動：
 | D | 確認 A 的回覆（2026-12-02 修訂）：只提供已確認的收款資料，三個鍵對齊 `load_draft_inputs`；確認頁已加收款欄位與參考編號；新增 `lock_obligation` 供確認交易鎖款項；請決定 H2 確認後是否把款項改成 `sent` | 「A 回覆 D：H2 收款資料來源」 | 待回覆 |
 | D | Gateway 錯誤訊息帶出底層例外類型（不含憑證），並在啟動時把 `AWS_REGION` 同步給 `AWS_DEFAULT_REGION`；`aws login` 的 profile 需要 `botocore[crt]`，是否列入共用依賴請決定 | `docs/AWS_SETUP.md` 的 A 驗證段落 | 待回覆 |
 | D | 排一個 Bedrock 時段，用 PDF 做受控推論，比對 `fixtures/documents/expected/` | 「A 合成文件 fixture 與 provenance 清單」 | 待 PDF 路徑完成 |
-| C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | 待回覆，C 同意前 A 不實作 |
+| C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | C 已回覆（2026-12-03 同意，A 可實作） |
 | D、全隊 | 討論 demo 時是否放寬「只送 manifest 內合成文件」的上傳限制，三個選項見該節；選項三需問主辦方 | 「A 提案：demo 上傳限制是否放寬」 | 待討論 |
-| B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | B 已回覆（不自動重驗）；C、D 待回覆 |
+| B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | B 已回覆（不自動重驗）；C 已回覆（新增 `obligation_edited`）；D 待回覆 |
 | D、全隊 | 參考正式版的去識別化設計（只記錄、不實作）；若要寫進 AGENT_DESIGN.md 需 D 同意 | 「A 提案：正式版文件上傳的去識別化設計」 | 僅供參考 |
 | D | 確認 A 修改 `backend/Dockerfile`（多複製 `fixtures/documents/`，修正 CI 失敗） | 「A 修正 CI：API 映像檔加入 fixtures/documents/」 | 已解決（D 改為 `COPY fixtures/`） |
 | A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | A 已回覆（2026-12-03），待 D 回覆三點 |
@@ -506,6 +509,35 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
 - **B 沒做、限制：**B 的現金流仍以台幣總額計算，不分銀行；某行台幣不夠時，付款比較已加計跨行轉帳 NT$15 並提醒非約定轉帳上限。
 - **驗證：**`tests/unit/test_b_reference.py::test_market_rate_for_c_averages_bank_boards`、`tests/integration/test_funding_api.py::test_exchange_bank_for_c_follows_selection`。
 - **狀態：**B 端已實作於 `peggy`，待 C 確認第 1–4 點。
+- **C 審查結果（2026-12-03）：第 1、2、4 點已實作；第 3 點暫緩，待全隊確認資料來源。**細節見下一節「C 回覆：重規劃事件與換匯分工」。第 2 點的追問：請 B 在 `select_option` 成功後也呼叫 `replan`，type 用 C 新增的 `selection_changed`（不要沿用 `funding_changed`，通知文案不同）。
+
+## 2026-12-03｜C 回覆：重規劃事件與換匯分工（C 實作，待 A、B、D 審查）
+
+- **提案人／審查**：C（Rita）。需 A、B 確認呼叫方式，D 確認對 H2 草稿的影響。
+- **事件類型（只新增，原有 4 種不變）**：`POST /agent/replan` 與 `replan(user_id, event)` 的 `type` 新增兩種。
+  - `obligation_edited`：A 編輯款項後送出，標題「款項已修改，計畫已更新」。
+  - `selection_changed`：B 的 `select_option` 成功後送出，標題「付款方案已變更，計畫已更新」。
+  - `funding_changed` 的標題改為「帳戶或資金變動，計畫已更新」，說明文字改為帳戶變動專用。
+- **自動事件不洗版**：`document_confirmed`、`funding_changed`、`obligation_edited`、`selection_changed` 視為系統自動送出。重算後沒有任何變動（`changed_fields` 為空）時不產生主通知，計畫照樣儲存；第一次規劃一定通知。使用者自己按的 `manual_refresh` 與 `fx_changed` 一律通知。短時間連續變更不合併：每個事件各自去重（同 `event_id` 只算一次）並檢查 `expected_revision`。
+- **風險偏好預設**：事件沒有 `risk_profile` 時，沿用使用者最近一次儲存的計畫；第一次才用 `balanced`。原本 A、B 自動送的事件會把使用者選的「積極」重設成「平衡」，這次一併修正。
+- **匯率基準（換匯分工第 1 點）**：`fx.rates.get_rates` 有 `session` 時，基準改用 B 的 `market_rate`（各行官網即期牌告平均），`source="bank_board_average"`、`is_mock=false`。抓不到牌告（離線、測試、還沒抓過）就退回 fixture 示範匯率並標示。使用者的示範匯率事件仍覆蓋在上面。
+  - 重規劃與 D 的確認交易中只讀已存的牌告（`auto_refresh=False`），因為 B 的自動更新會 commit，不能在別人的交易中途發生。只有唯讀的 `GET /fx/rates`、`GET /fx/history` 會觸發更新（B 的 TTL 15 分鐘）。
+  - 影響 B：資金分配、現金流的匯率改成牌告平均。B 的付款比較本來就用各行牌告，不受影響。
+  - 歷史區間：合成序列整段平移到目前牌告平均，只保留波動形狀，畫面註明「合成示範序列，已平移…不是真實歷史行情」。示範匯率事件時仍對齊事件前的牌告平均，事件價才看得出偏離。
+- **換匯銀行（第 2 點）**：建計畫時，對每筆有外幣缺口的款項呼叫 B 的 `exchange_bank`。
+  - `needs_fx=false`（選了刷卡或第三方支付）：這筆不排換匯批次，計畫中加一則 `NO_FX_NEEDED` 說明。
+  - 其他款項：每一批新增 `bank_id`、`bank_name`、`bank_source`（`selected`／`cheapest`），畫面顯示「在哪家換」。台幣估算加上該行賣出價相對牌告平均的差價；基準不是牌告平均時（示範事件或 fixture）不加。
+  - B 回不出銀行時不標示，照基準估算。換匯銀行改變也列入通知的舊值與新值。
+  - 已知限制：某幣別的款項全部改刷卡時，該幣別不會有計畫，說明也不會出現。
+- **歷史資料改用 FRED（第 3 點）：暫緩。** FRED `DEXTAUS` 是否能不註冊下載、比賽規則是否允許外部行情資料，都要先由全隊（D 協調）確認，C 不自行接外部來源。目前維持合成序列並標示。
+- **文案（第 4 點）**：維持「趨勢與區間」，所有說明都寫「不是預測」。
+- **契約與相容性**：只新增 enum 值與欄位（步驟的 `bank_*`、匯率的 `bank_count`／`base_ask`／`base_source`、warning code `NO_FX_NEEDED`），既有欄位不變，沒有 migration。D 的 H2 只讀 C 計畫的 ID 和 revision，不受影響。
+- **給 A**：可以照「A→C 文件確認後重規劃」實作 `document_confirmed` 的同步呼叫；編輯款項改送 `obligation_edited`。
+- **給 B**：請在 `select_option` 成功後呼叫 `replan(type="selection_changed")`，失敗時處理方式同 `funding_changed`。
+- **驗證**：
+  - `tests/unit/test_c_strategy.py` 新增 4 項：刷卡款項不排批次並標示換匯銀行與差價、歷史平移、平移規則、換匯銀行差異。
+  - `tests/integration/test_fx_agent_api.py` 新增 2 項：牌告平均為基準與批次標示銀行、示範事件覆蓋與歷史對齊、自動事件沿用風險偏好；以及自動事件無變化時不通知、手動仍通知。
+  - 後端全套 310 passed、6 skipped；前端 `tsc --noEmit` 通過。測試用假牌告（不連網），未在 PostgreSQL 與瀏覽器實測真實牌告。
 
 ## 共用前端主題改版：參考華南官網風格（C 提案，待 D 審查）
 

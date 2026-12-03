@@ -181,6 +181,9 @@ def build_fx_plan(snapshot: Mapping[str, Any], risk_profile: str = DEFAULT_RISK_
       rates         get_rates 的報價（currency, bid, ask, provider, as_of, is_mock）
       ranges        {currency: volatility_range(...)}（可省略）
       send_dates    {obligation_id: "YYYY-MM-DD"}：B 選定方案的最晚匯出日（優先使用）
+      exchange_banks {obligation_id: {needs_fx, bank_id, bank_name, source, bank_ask, adjust}}：
+                    B exchange_bank 的結果（可省略）。needs_fx=False 的款項不排批次；
+                    有 bank_name 的批次標示換匯銀行，台幣估算加上 adjust（該行賣出價 − 基準）。
       today, revision
     回傳每個幣別一份計畫；金額為字串。台幣是否足夠由呼叫端用 B 的現金流另行檢查。
     """
@@ -193,6 +196,8 @@ def build_fx_plan(snapshot: Mapping[str, Any], risk_profile: str = DEFAULT_RISK_
     rates = {r["currency"]: r for r in snapshot.get("rates", [])}
     ranges = snapshot.get("ranges") or {}
     send_dates = snapshot.get("send_dates") or {}
+    banks = snapshot.get("exchange_banks") or {}
+    skipped: list[dict] = []
 
     gaps_by_currency: dict[str, list[tuple[Mapping[str, Any], Decimal]]] = {}
     for gap in snapshot.get("gaps", []):
@@ -201,6 +206,12 @@ def build_fx_plan(snapshot: Mapping[str, Any], risk_profile: str = DEFAULT_RISK_
             continue
         obligation = obligations.get(str(gap["obligation_id"]),
                                      {"id": str(gap["obligation_id"]), "currency": gap["currency"]})
+        bank = banks.get(str(gap["obligation_id"])) or {}
+        if bank.get("needs_fx") is False:  # 刷卡／第三方支付以清算日匯率計價，不必事先換匯
+            skipped.append({"obligation_id": str(obligation["id"]), "name": obligation.get("name"),
+                            "currency": gap["currency"], "amount": fmt(amount),
+                            "method": bank.get("method"), "reason": bank.get("reason")})
+            continue
         gaps_by_currency.setdefault(gap["currency"], []).append((obligation, amount))
 
     plans = []
@@ -222,11 +233,21 @@ def build_fx_plan(snapshot: Mapping[str, Any], risk_profile: str = DEFAULT_RISK_
         low = dec(rng["low"]) if rng.get("low") else (dec(rate["ask"]) if rate else None)
         high = dec(rng["high"]) if rng.get("high") else (dec(rate["ask"]) if rate else None)
         for step in steps:
-            step["twd_low"] = fmt((step["amount"] * low).quantize(Decimal("1"), ROUND_HALF_UP)) if low else None
-            step["twd_high"] = fmt((step["amount"] * high).quantize(Decimal("1"), ROUND_HALF_UP)) if high else None
+            bank = banks.get(str(step["obligation_id"])) or {}
+            adjust = dec(bank["adjust"]) if bank.get("adjust") else ZERO
+            step["bank_id"] = bank.get("bank_id")
+            step["bank_name"] = bank.get("bank_name")
+            step["bank_source"] = bank.get("source") if bank.get("bank_name") else None
+            step["twd_low"] = fmt((step["amount"] * (low + adjust)).quantize(Decimal("1"), ROUND_HALF_UP)) if low else None
+            step["twd_high"] = fmt((step["amount"] * (high + adjust)).quantize(Decimal("1"), ROUND_HALF_UP)) if high else None
             step["amount"] = fmt(step["amount"])
         if rate is None:
             warnings.append({"code": "NO_RATE", "message": f"目前沒有 {currency} 匯率，無法估算台幣金額。"})
+        for item in skipped:
+            if item["currency"] == currency:
+                warnings.append({"code": "NO_FX_NEEDED", "obligation_id": item["obligation_id"],
+                                 "message": f"{item['name'] or item['obligation_id']} 選擇刷卡或第三方支付，"
+                                            "以清算日匯率計價，不排換匯批次。"})
         required = sum((a for _, a in gaps_by_currency[currency]), ZERO)
         plans.append({
             "currency": currency, "required_amount": fmt(required), "steps": steps,

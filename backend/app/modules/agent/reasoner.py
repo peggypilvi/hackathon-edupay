@@ -26,6 +26,8 @@ EVENT_TOOLS = {
     "document_confirmed": REQUIRED_TOOLS + ("compare_with_previous_plan", "read_huanan_quote"),
     "fx_changed": REQUIRED_TOOLS + ("compare_with_previous_plan", "read_huanan_quote"),
     "funding_changed": REQUIRED_TOOLS + ("compare_with_previous_plan",),
+    "obligation_edited": REQUIRED_TOOLS + ("compare_with_previous_plan", "read_huanan_quote"),
+    "selection_changed": REQUIRED_TOOLS + ("compare_with_previous_plan",),
     "manual_refresh": REQUIRED_TOOLS + ("compare_with_previous_plan", "read_huanan_quote"),
 }
 SYSTEM_PROMPT = (
