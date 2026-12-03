@@ -559,6 +559,46 @@ def test_malformed_bedrock_output_is_marked_for_correction(api):
     assert data["validation_errors"]
 
 
+def test_model_document_ids_are_replaced_by_the_uploaded_document(api):
+    """Reproduces the 02_housing_contract failure: the model copied the attachment name
+    ("uploaded_document") into document id fields, and could also invent a valid-looking UUID."""
+    invented = str(uuid4())
+    model_output = {
+        "proposed_obligations": [{
+            "id": str(uuid4()), "name": "Housing deposit", "currency": "USD", "gross_amount": "300",
+            "due_date": "2027-02-26", "allowed_methods": ["wire"],
+            "source_document_ids": ["uploaded_document"],
+            "evidence": [{"document_id": "uploaded_document", "page_number": 1, "quote": "Housing deposit"},
+                         {"document_id": invented, "page_number": 1, "quote": "USD 300.00"}],
+        }],
+        "deductions": [],
+        "excluded": [{"item_type": "obligation", "reason": "Estimate", "source_document_id": "uploaded_document",
+                      "evidence": [{"document_id": "uploaded_document", "quote": "estimate"}]}],
+        "evidence": [{"document_id": invented}],
+    }
+
+    class ModelClient:
+        def converse(self, **_):
+            text = "```json\n" + json.dumps(model_output) + "\n```"
+            return {"output": {"message": {"content": [{"text": text}]}}}
+
+    client, _, _ = api
+    app.state.document_extractor = BedrockDocumentExtractor(client=ModelClient(), model_id="test")
+    response = client.post(
+        "/api/v1/documents/import",
+        files={"files": ("02_housing_contract.pdf", b"%PDF-1.7 synthetic housing", "application/pdf")},
+    )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["validation_errors"] == []
+    [document_id] = data["document_ids"]
+    [obligation] = data["proposed_obligations"]
+    assert obligation["source_document_ids"] == [document_id]
+    assert {e["document_id"] for e in obligation["evidence"]} == {document_id}
+    assert invented not in json.dumps(data)  # an invented id is never kept as a source
+    assert data["excluded"][0]["evidence"][0]["document_id"] == document_id
+
+
 def test_bedrock_provider_failure_is_reported_as_unavailable(api):
     class FailingExtractor:
         async def extract(self, *, content: bytes, mime_type: str) -> dict:

@@ -25,6 +25,8 @@ Omit `allowed_methods` unless the document states payment methods; never return 
 `allowed_methods` may only contain these codes: "wire" (international wire or bank transfer),
 "card" (credit or debit card), "third_party" (a named third-party payment service), "ach" (ACH or
 e-check). Do not write the document's wording there.
+Leave `source_document_ids`, `source_document_id` and evidence `document_id` empty; the server
+fills them in. Never put the attachment name there.
 If the document states, for paying an obligation, a beneficiary name, a bank identifier (SWIFT/BIC
 or bank code) or an account number, copy each one exactly as written into that obligation's
 `recipient_details` with the keys recipient_name, recipient_bank_code and account_number. Include
@@ -127,6 +129,41 @@ def _parse_json_payload(text: str) -> dict[str, object]:
     return cast(dict[str, object], payload)
 
 
+def _strip_evidence_document_ids(evidence: object) -> object:
+    if not isinstance(evidence, list):
+        return evidence
+    return [
+        {key: value for key, value in entry.items() if key != "document_id"}
+        if isinstance(entry, dict) else entry
+        for entry in evidence
+    ]
+
+
+def _without_model_document_ids(payload: dict[str, object]) -> dict[str, object]:
+    """Remove every document reference the model wrote.
+
+    Document ids are issued by the server when a file is uploaded. Models copy the attachment name
+    ("uploaded_document") or invent ids, and the router only fills these fields when they are empty,
+    so any model value would either fail validation or be stored as a false source.
+    """
+    cleaned = dict(payload)
+    if "evidence" in cleaned:
+        cleaned["evidence"] = _strip_evidence_document_ids(cleaned["evidence"])
+    for key in ("proposed_obligations", "deductions", "incomes", "excluded"):
+        items = cleaned.get(key)
+        if not isinstance(items, list):
+            continue
+        cleaned[key] = [
+            {
+                **{k: v for k, v in item.items() if k not in ("source_document_ids", "source_document_id")},
+                **({"evidence": _strip_evidence_document_ids(item["evidence"])} if "evidence" in item else {}),
+            }
+            if isinstance(item, dict) else item
+            for item in items
+        ]
+    return cleaned
+
+
 def _clean_model_payload(payload: dict[str, object]) -> dict[str, object]:
     """Fix known, harmless model quirks. The result is still validated by ImportDraft.
 
@@ -134,7 +171,7 @@ def _clean_model_payload(payload: dict[str, object]) -> dict[str, object]:
     - Model-supplied ids are not trusted: models copy the example UUID into every document, which
       would collide when several files are merged. New ids are issued and deduction links remapped.
     """
-    cleaned = dict(payload)
+    cleaned = _without_model_document_ids(payload)
     id_map: dict[str, str] = {}
     for key in ("proposed_obligations", "incomes"):
         items = cleaned.get(key)

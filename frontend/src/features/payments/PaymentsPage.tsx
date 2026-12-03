@@ -44,6 +44,41 @@ const RECIPIENT_FIELDS: { key: string; label: string }[] = [
 ]
 
 const LOCKED: Status[] = ['sent', 'received']
+const PENDING: Status[] = ['funding_pending', 'funding_partial', 'ready']
+
+// Sent and received stay separate: sending money does not mean the payee has received it (F8).
+const OBLIGATION_GROUPS: {
+  key: string
+  title: string
+  statuses: Status[]
+  newestFirst: boolean
+  collapsed: boolean
+  note?: string
+}[] = [
+  { key: 'pending', title: '待繳款項', statuses: PENDING, newestFirst: false, collapsed: false },
+  {
+    key: 'sent', title: '已匯出，等待收款確認', statuses: ['sent'], newestFirst: false, collapsed: false,
+    note: '匯出不代表對方已收到款項；確認收到後，請把狀態改為「已收款」。',
+  },
+  { key: 'received', title: '已繳清', statuses: ['received'], newestFirst: true, collapsed: true },
+]
+
+// Local calendar date as YYYY-MM-DD, comparable with the API's due_date strings.
+function localToday(): string {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+function isOverdue(item: Obligation, today: string): boolean {
+  return PENDING.includes(item.status) && item.due_date < today
+}
+
+function groupRows(items: Obligation[], group: (typeof OBLIGATION_GROUPS)[number]): Obligation[] {
+  return items
+    .filter((item) => group.statuses.includes(item.status))
+    .sort((a, b) => (group.newestFirst ? b.due_date.localeCompare(a.due_date) : a.due_date.localeCompare(b.due_date))
+      || a.name.localeCompare(b.name))
+}
 
 // Payment method codes the payment comparison (B) understands, in its order.
 const PAYMENT_METHODS: { code: string; label: string }[] = [
@@ -110,6 +145,7 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
   const [editing, setEditing] = useState<string | null>(null)
   const [form, setForm] = useState<EditForm | null>(null)
   const [saving, setSaving] = useState(false)
+  const today = localToday()
 
   async function load() {
     setState('loading')
@@ -206,9 +242,15 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
         {error && <p role="alert" className="a-error">{error}</p>}
         {!obligations.length
           ? <p>目前沒有已確認的款項。</p>
-          : <ul className="a-records">{obligations.map((item) => <li key={item.id}>
+          : <>{OBLIGATION_GROUPS.map((group) => {
+            const rows = groupRows(obligations, group)
+            if (!rows.length && group.key !== 'pending') return null
+            const list = !rows.length
+              ? <p className="a-muted">目前沒有待繳款項。</p>
+              : <ul className="a-records">{rows.map((item) => <li key={item.id}>
             <div className="a-record-title">
               <strong>{item.name}</strong>
+              {isOverdue(item, today) && <span className="a-error">已過截止日，尚未繳款</span>}
               <span>{item.payee ?? '收款方未提供'} · 截止 {item.due_date}</span>
               <span>最晚匯出 {item.latest_send_date}</span>
               {unknownMethods(item).length > 0 && <span className="a-error">
@@ -264,7 +306,12 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
                 <button type="button" className="a-secondary" disabled={saving} onClick={() => { setEditing(null); setForm(null) }}>取消</button>
               </div>
             </form>}
-          </li>)}</ul>}
+          </li>)}</ul>
+            const heading = <h3>{group.title}（{rows.length}）</h3>
+            return group.collapsed
+              ? <details className="a-group" key={group.key}><summary>{heading}</summary>{group.note && <p className="a-muted">{group.note}</p>}{list}</details>
+              : <section className="a-group" key={group.key}>{heading}{group.note && <p className="a-muted">{group.note}</p>}{list}</section>
+          })}</>}
         <h3>收入</h3>
         {!incomes.length
           ? <p>目前沒有收入資料。</p>

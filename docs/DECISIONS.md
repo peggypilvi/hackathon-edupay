@@ -310,6 +310,7 @@ B 只改了測試，D 的程式沒動：
   4. 模型輸出的抵扣與收入一律強制為 `pending_review`。只有使用者能確認。
   5. 找不到對應款項（連結指向文件內不存在的款項，或沒有連結）的抵扣，移到 `excluded`，附原因、金額、幣別、條件與原文證據，由使用者在確認頁連結。
   6. prompt 補充：抵扣帳單的補助、獎學金、訂金是抵扣不是收入；有條件或未核准的金額不建立抵扣；未載明付款方式時省略 `allowed_methods`。
+  8. 文件來源（2026-12-03 新增）：模型寫的 `source_document_ids`、`source_document_id` 與證據的 `document_id` 一律移除，由伺服器依實際上傳的檔案填入。實測 02_housing_contract 時，模型把附件名稱「uploaded_document」抄進這些欄位，整份草稿因不是 UUID 而驗證失敗；而且 `_draft_with_sources` 只在欄位空白時才填入，所以模型若編出格式正確的假 UUID，會被存成錯誤來源。證據原文與頁碼保留。
   7. 收款資料（2026-12-02 新增）：prompt 要求文件寫明收款人、銀行代碼（SWIFT/BIC）、帳號時照原文抄寫，沒寫就省略，不推測、不補齊、不改格式。抽取層只保留 D 的 H2 讀取的三個鍵 `recipient_name`、`recipient_bank_code`、`account_number`，去除前後空白，丟棄其他鍵與非字串值；一個都沒有時整個 `recipient_details` 省略，由使用者在確認頁手動輸入。
 - **決定（A）：**文件寫「Potential award … subject to approval」這類尚未核准、尚未確定要支出的金額，放 `excluded`，不是抵扣。使用者核准後可在確認頁連結，淨額 16,330 → 14,330。
 - **影響範圍：**只有 A 的 `documents/extractor.py`；不改 API、schema、migration、金融公式或 Gateway。對 D：Gateway 不需因此改動，但請審查規則 3 與 5 是否與 H2 取用收款資料的假設一致（H2 只讀已確認款項，不受影響）。

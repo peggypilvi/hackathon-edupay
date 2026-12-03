@@ -296,6 +296,27 @@ def test_clean_payload_drops_non_string_recipient_values() -> None:
     assert parsed.proposed_obligations[0].recipient_details == {"recipient_name": "N"}
 
 
+def test_clean_payload_removes_every_model_document_reference() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    name = "uploaded_document"
+    old = "550e8400-e29b-41d4-a716-446655440000"
+    cleaned = _clean_model_payload({
+        "proposed_obligations": [_model_obligation(
+            source_document_ids=[name], evidence=[{"document_id": name, "quote": "q"}])],
+        "deductions": [{"obligation_id": old, "amount": "5", "currency": "USD",
+                        "source_document_id": name, "evidence": [{"document_id": name}]}],
+        "incomes": [{"name": "Pay", "currency": "TWD", "amount": "1", "source_document_id": str(uuid4())}],
+        "excluded": [{"reason": "r", "source_document_id": name, "evidence": [{"document_id": name}]}],
+        "evidence": [{"document_id": name, "quote": "top"}],
+    })
+    text = json.dumps(cleaned)
+    assert name not in text and "source_document_id" not in text and '"document_id"' not in text
+    assert cleaned["proposed_obligations"][0]["evidence"] == [{"quote": "q"}]  # quote kept
+    ImportDraft.model_validate(cleaned)  # previously failed: "uploaded_document" is not a UUID
+
+
 def test_clean_payload_leaves_malformed_items_for_validation() -> None:
     from app.modules.documents.extractor import _clean_model_payload
 

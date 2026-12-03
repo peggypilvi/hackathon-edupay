@@ -112,6 +112,14 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 修正：`backend/Dockerfile` 加一行 `COPY fixtures/documents/ /workspace/fixtures/documents/`。這是 D 的共用檔案，已記入 DECISIONS 待 D 審查。
   - 驗證（與 CI 相同指令）：`docker compose run --rm --no-deps api python -m pytest` 301 passed、6 skipped；映像檔內 13 份文件的 SHA-256 與 manifest 全部一致；`docker compose run --rm --no-deps web npm run build` 成功。先前記錄的「Vite build 在 Windows 本機崩潰」只是本機環境問題，Linux 容器內正常。
   - 之後 A 驗證時改用 CI 的指令，不只跑本機 `.venv`。
+- 2026-12-03 繳費總覽依狀態分組，保留歷史款項
+  - 只改前端（`PaymentsPage.tsx`、`payments.css`），API 本來就回傳所有狀態的款項，不需修改。
+  - 三組：待繳款項（待備款／部分備款／可付款，截止日由近到遠，過了截止日標「已過截止日，尚未繳款」）；已匯出、等待收款確認（依 F8，匯出不等於收款）；已繳清（已收款，由新到舊，預設收合）。各組顯示筆數。
+  - 刻意不在前端加總金額，避免在瀏覽器以浮點數計算金額。沒有顯示「繳清日期」，因為 API 未提供狀態變更時間，需要的話要另提 API 變更。
+  - 驗證：`tsc --noEmit` 通過；重建 web 映像檔後 `npm run build` 成功。未在瀏覽器以實際資料點擊確認。
+- 2026-12-03 首次以 PDF 實測 AWS 抽取（D 的白名單路徑，Haiku 4.5）
+  - 01_admission_letter 抽取成功。前端確認頁版面爆框，已修 CSS（`fieldset` 可縮小、付款方式獨立一行、長原文斷行、窄螢幕一欄）；以無頭 Chrome 在 360／420／1100px 量測無水平溢出。繳費總覽的編輯表單一併修正。
+  - 02_housing_contract 失敗：模型把附件名稱「uploaded_document」填進文件 id 欄位。抽取層改為移除模型寫的所有文件 id，由伺服器填入（見 DECISIONS 抽取規則第 8 條）。API 映像檔內 306 passed、6 skipped。**修正後尚未用 AWS 重跑 02。**
 - 2026-12-03 合併 `origin/Annie`（`88fc68d`）修正 H2 PostgreSQL 測試
   - CI 的 `run_h2_review.sh --backend` 有 3 個 D 的 PostgreSQL 測試失敗：migration 版本寫死 `0006`、資金變動後錯誤碼由 `STALE_SELECTION` 變 `DRAFT_CHANGED`、新增帳戶會自動重規劃所以不再缺換匯計畫。三者都是 D 的測試遇上 B 的 `0007`／`0008`、`refresh_selections` 與自動重規劃，不是 A 的修改造成；D 已在 `54e9f60` 修正。
   - 衝突：`backend/Dockerfile` 採用 D 的 `COPY fixtures/`（涵蓋 A 原本加的 `fixtures/documents/`）；`docs/DECISIONS.md` 兩處 A 側皆空白，保留 D 新增內容。

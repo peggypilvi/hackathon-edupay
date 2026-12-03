@@ -2,8 +2,16 @@
 .a-heading h2 { margin-bottom: .35rem; }
 .a-secondary { color: #263650; background: #eff2f7; }
 .a-records, .a-income-list { list-style: none; margin: .5rem 0 1rem; padding: 0; }
-.a-records li, .a-income-list li { display: flex; justify-content: space-between; gap: 1rem; padding: .9rem 0; border-bottom: 1px solid #dfe5ed; }
-.a-record-title, .a-record-amount { display: grid; gap: .35rem; }
+.a-records li, .a-income-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding: .9rem 0; border-bottom: 1px solid #dfe5ed; }
+.a-record-title, .a-record-amount { display: grid; gap: .35rem; min-width: 0; }
+.a-record-title { flex: 1 1 18rem; }
+.a-group { margin-top: 1.1rem; }
+.a-group h3 { margin: 0 0 .25rem; font-size: 1.05rem; }
+.a-group > .a-muted { margin: .2rem 0 .4rem; }
+.a-group summary { cursor: pointer; padding: .3rem 0; }
+.a-group summary h3 { display: inline; }
+/* The inline edit form takes its own full-width row under the record. */
+.a-records li > .a-form { flex: 1 1 100%; margin-top: 0; padding-top: .75rem; border-top: 1px dashed #dfe5ed; }
 .a-record-title span, .a-record-amount span { color: #506079; font-size: .9rem; }
 .a-evidence { color: #506079; font-size: .86rem; overflow-wrap: anywhere; }
 .a-income-details { display: grid; gap: .35rem; }
@@ -12,6 +20,8 @@
 .a-record-amount select { padding: .35rem; border: 1px solid #cbd4e0; border-radius: .35rem; font: inherit; }
 @media (max-width: 600px) {
   .a-records li { flex-direction: column; }
+  /* In a column the 18rem flex-basis would become a height; size by content instead. */
+  .a-record-title { flex: 0 0 auto; }
   .a-record-amount { justify-items: start; text-align: left; }
   .a-income-list li { align-items: flex-start; flex-direction: column; }
 }
