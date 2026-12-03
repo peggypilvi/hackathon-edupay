@@ -392,6 +392,7 @@ B 只改了測試，D 的程式沒動：
 - **大小與內容：**`fixtures/documents/` 約 517 KB，全為虛構合成文件（A 的 7 份與 B 的 01–06）與 JSON，沒有憑證或真實資料。`.dockerignore` 未排除此目錄。
 - **驗證（與 CI 相同指令）：**`docker compose build api` 後，`docker compose run --rm --no-deps api python -m pytest` 301 passed、6 skipped；映像檔內 13 份文件的 SHA-256 與 manifest 全部一致；`docker compose run --rm --no-deps web npm run build` 成功。
 - **狀態：**A 已在 `Tina` 修改（因 CI 失敗會擋住全隊），待 D 確認；D 若偏好其他做法（例如只在測試映像檔複製），A 配合調整。
+- **後續（2026-12-03）：**D 在 `54e9f60` 把同一行改為 `COPY fixtures/ /workspace/fixtures/`（涵蓋 `fixtures/documents/`）。A 合併 `origin/Annie` 時採用 D 的寫法、移除 A 的那行，問題已由 D 的版本解決。
 
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
@@ -407,7 +408,8 @@ B 只改了測試，D 的程式沒動：
 | D、全隊 | 討論 demo 時是否放寬「只送 manifest 內合成文件」的上傳限制，三個選項見該節；選項三需問主辦方 | 「A 提案：demo 上傳限制是否放寬」 | 待討論 |
 | B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | B 已回覆（不自動重驗）；C、D 待回覆 |
 | D、全隊 | 參考正式版的去識別化設計（只記錄、不實作）；若要寫進 AGENT_DESIGN.md 需 D 同意 | 「A 提案：正式版文件上傳的去識別化設計」 | 僅供參考 |
-| D | 確認 A 修改 `backend/Dockerfile`（多複製 `fixtures/documents/`，修正 CI 失敗） | 「A 修正 CI：API 映像檔加入 fixtures/documents/」 | 待回覆 |
+| D | 確認 A 修改 `backend/Dockerfile`（多複製 `fixtures/documents/`，修正 CI 失敗） | 「A 修正 CI：API 映像檔加入 fixtures/documents/」 | 已解決（D 改為 `COPY fixtures/`） |
+| A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | 待 A 回覆 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |

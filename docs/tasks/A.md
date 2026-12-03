@@ -112,6 +112,11 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 修正：`backend/Dockerfile` 加一行 `COPY fixtures/documents/ /workspace/fixtures/documents/`。這是 D 的共用檔案，已記入 DECISIONS 待 D 審查。
   - 驗證（與 CI 相同指令）：`docker compose run --rm --no-deps api python -m pytest` 301 passed、6 skipped；映像檔內 13 份文件的 SHA-256 與 manifest 全部一致；`docker compose run --rm --no-deps web npm run build` 成功。先前記錄的「Vite build 在 Windows 本機崩潰」只是本機環境問題，Linux 容器內正常。
   - 之後 A 驗證時改用 CI 的指令，不只跑本機 `.venv`。
+- 2026-12-03 合併 `origin/Annie`（`88fc68d`）修正 H2 PostgreSQL 測試
+  - CI 的 `run_h2_review.sh --backend` 有 3 個 D 的 PostgreSQL 測試失敗：migration 版本寫死 `0006`、資金變動後錯誤碼由 `STALE_SELECTION` 變 `DRAFT_CHANGED`、新增帳戶會自動重規劃所以不再缺換匯計畫。三者都是 D 的測試遇上 B 的 `0007`／`0008`、`refresh_selections` 與自動重規劃，不是 A 的修改造成；D 已在 `54e9f60` 修正。
+  - 衝突：`backend/Dockerfile` 採用 D 的 `COPY fixtures/`（涵蓋 A 原本加的 `fixtures/documents/`）；`docs/DECISIONS.md` 兩處 A 側皆空白，保留 D 新增內容。
+  - D 的 `88fc68d` 已實作伺服器端白名單（`integrations/bedrock/approved_documents.py`，比對 manifest 中 `b_student_exchange` 的大小與 SHA-256），並修改 A 的 `documents/extractor.py`、`router.py` 與測試；需設定 `BEDROCK_MODE=aws` 與 `BEDROCK_APPROVED_PDF_DEMO=true`。A 尚未回覆 DECISIONS 的「D/A｜核准的合成 PDF 辨識」，也尚未實測 PDF 推論。
+  - 驗證（合併後的 `Tina`，與 CI 相同）：API 映像檔內 pytest 304 passed、6 skipped；web `npm run build` 成功；臨時 PostgreSQL 下全套 310 passed。`run_h2_review.sh` 在 A 的 Windows 上因 `python3` 為 Store 捷徑（結束碼 49）無法直接執行，改依腳本步驟手動執行。
 - 2026-12-02 合併 B 的 `d5632fd`（快轉，無衝突）
   - B 在 DECISIONS 回覆 A 的三項請求：sample_set 書面同意（含測試與 demo）；款項編輯後選定方案失效是正確行為，B 不自動重驗；付款方式代碼同意 `wire`／`card`／`third_party`／`ach`，之後新增會先通知 A。B 也改了 `fixtures/documents/README.md` 的授權說明。
   - A 跟著更新 manifest 的 `use_approved_by`，並在 DECISIONS 原「請 B 補書面確認」處註明已完成。B 的付款比較新增機會成本等計算，未改 A 的模組。
