@@ -182,8 +182,10 @@ def test_recipient_details_only_where_the_document_states_them():
     keys = {"recipient_name", "recipient_bank_code", "account_number"}
     stated = _by_id("demo-07-wire-instructions").proposed_obligations[0].recipient_details
     assert set(stated) == keys and stated["recipient_bank_code"] == "SYNTHUS00"
-    # Documents whose text states beneficiary, SWIFT and account number.
-    stating = {"demo-07-wire-instructions", "demo-11-study-tour-statement", "demo-15-bookstore-preorder-invoice"}
+    # Documents whose text states beneficiary, SWIFT and account number. B's 02 states them in its
+    # payment methods section (checked against B's Typst source on origin/backup-before-replace).
+    stating = {"demo-07-wire-instructions", "demo-11-study-tour-statement", "demo-15-bookstore-preorder-invoice",
+               "sample-02-housing-contract"}
     for entry in ENTRIES:
         for obligation in _expected(entry).proposed_obligations:
             if entry["id"] in stating:

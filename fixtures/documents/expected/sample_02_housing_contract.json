@@ -7,8 +7,16 @@
       "currency": "USD",
       "gross_amount": "300",
       "due_date": "2027-02-26",
-      "allowed_methods": ["wire", "card"],
-      "reference_no": "RL-27F-08841"
+      "allowed_methods": [
+        "wire",
+        "card"
+      ],
+      "reference_no": "RL-27F-08841",
+      "recipient_details": {
+        "recipient_name": "Calloway Ridge University — Residential Life",
+        "recipient_bank_code": "CSFBUS00",
+        "account_number": "0000-4417-2093"
+      }
     },
     {
       "id": "b0000002-0000-4000-8000-000000000002",
@@ -17,8 +25,16 @@
       "currency": "USD",
       "gross_amount": "3650",
       "due_date": "2027-08-13",
-      "allowed_methods": ["wire", "card"],
-      "reference_no": "RL-27F-08841"
+      "allowed_methods": [
+        "wire",
+        "card"
+      ],
+      "reference_no": "RL-27F-08841",
+      "recipient_details": {
+        "recipient_name": "Calloway Ridge University — Residential Life",
+        "recipient_bank_code": "CSFBUS00",
+        "account_number": "0000-4417-2093"
+      }
     },
     {
       "id": "b0000002-0000-4000-8000-000000000003",
@@ -27,8 +43,16 @@
       "currency": "USD",
       "gross_amount": "3650",
       "due_date": "2027-10-15",
-      "allowed_methods": ["wire", "card"],
-      "reference_no": "RL-27F-08841"
+      "allowed_methods": [
+        "wire",
+        "card"
+      ],
+      "reference_no": "RL-27F-08841",
+      "recipient_details": {
+        "recipient_name": "Calloway Ridge University — Residential Life",
+        "recipient_bank_code": "CSFBUS00",
+        "account_number": "0000-4417-2093"
+      }
     }
   ],
   "deductions": [],

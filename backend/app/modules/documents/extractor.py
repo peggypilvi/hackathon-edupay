@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import re
+from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 from collections.abc import Mapping
 from functools import lru_cache
@@ -39,6 +40,21 @@ separate obligations. Likewise, money paid to the person on different dates or u
 conditions is separate incomes, each with its own expected_date, amount and condition; never add
 installments together. Only combine items whose date the document states and which share it. If a
 deduction applies to one of the combined charges, link it to the combined obligation.
+Only a bill creates an obligation: create one only for a charge that this document asks the person
+to pay. A charge the document says is billed on another statement or account, or for which no
+separate payment is required, is not an obligation here; put it in `excluded`. A letter that only
+mentions a balance from another bill (for example "your updated balance is ...") creates no
+obligation either; an award, grant or scholarship letter is not a bill, even when it states the
+remaining balance. A reduction of such a charge, such as a grant or an insurance waiver, then also
+goes to `excluded`, because the bill it reduces is not in this document.
+A payment schedule whose payments add up to the total lists the obligations, one per payment. A
+deposit in that schedule ("credited to the total") is one of those payments; the other payments
+already exclude it, so never create a deduction for it.
+When the document states the amount due after a credit it lists (for example "amount due after
+deposit credit"), use that amount due as gross_amount and put the credit in `excluded` as already
+applied; do not create a deduction for it. For example, total charges 10,000, a deposit credit
+(1,000) and "amount due after deposit credit: 9,000" give one obligation of 9,000, no deduction, and
+the 1,000 credit in `excluded`.
 Leave `source_document_ids`, `source_document_id` and evidence `document_id` empty; the server
 fills them in. Never put the attachment name there.
 If the document states, for paying an obligation, a beneficiary name, a bank identifier (SWIFT/BIC
@@ -178,6 +194,25 @@ def _without_model_document_ids(payload: dict[str, object]) -> dict[str, object]
     return cleaned
 
 
+def _decimal(value: object) -> Decimal | None:
+    try:
+        return Decimal(str(value)) if value is not None else None
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _excluded_deduction(item: dict[str, object], reason: str) -> dict[str, object]:
+    evidence = item.get("evidence")
+    return {
+        "item_type": "deduction",
+        "reason": reason,
+        "candidate_data": {
+            key: str(item[key]) for key in ("amount", "currency", "condition") if item.get(key) is not None
+        },
+        "evidence": evidence if isinstance(evidence, list) else [],
+    }
+
+
 def _clean_model_payload(payload: dict[str, object]) -> dict[str, object]:
     """Fix known, harmless model quirks. The result is still validated by ImportDraft.
 
@@ -235,6 +270,10 @@ def _clean_model_payload(payload: dict[str, object]) -> dict[str, object]:
         known_ids = {
             item["id"] for item in obligations or [] if isinstance(item, dict) and "id" in item
         }
+        gross_by_id = {
+            item["id"]: _decimal(item.get("gross_amount"))
+            for item in obligations or [] if isinstance(item, dict) and "id" in item
+        }
         kept: list[object] = []
         orphaned: list[dict[str, object]] = []
         for item in deductions:
@@ -248,22 +287,22 @@ def _clean_model_payload(payload: dict[str, object]) -> dict[str, object]:
             if isinstance(target, str) and target in id_map:
                 item["obligation_id"] = id_map[target]
             if item.get("obligation_id") in known_ids:
+                amount, gross = _decimal(item.get("amount")), gross_by_id.get(item["obligation_id"])
+                if amount is not None and gross is not None and amount >= gross:
+                    # A deduction that cancels its whole obligation is almost always a payment
+                    # mistaken for its own credit (a deposit "credited toward tuition" linked to the
+                    # deposit). The prompt forbids it, but models still do it, so it is not offered
+                    # as a deduction; the user can link it at review if it really applies.
+                    orphaned.append(_excluded_deduction(
+                        item, "這筆抵扣會把它所屬的款項整筆扣到 0，可能是把這筆付款本身當成了抵扣（例如之後會抵學費的訂金）。"
+                              "若確實要抵扣，請在確認頁手動連結到正確的款項。"))
+                    continue
                 kept.append(item)
                 continue
             # The bill is not in this document. A dangling link cannot be confirmed, so the
             # candidate goes to `excluded` and the user links it at review.
-            evidence = item.get("evidence")
-            orphaned.append({
-                "item_type": "deduction",
-                "reason": "The bill this deduction applies to is not in this document. "
-                          "Link it to the right obligation at review.",
-                "candidate_data": {
-                    key: str(item[key])
-                    for key in ("amount", "currency", "condition")
-                    if item.get(key) is not None
-                },
-                "evidence": evidence if isinstance(evidence, list) else [],
-            })
+            orphaned.append(_excluded_deduction(
+                item, "這筆抵扣要扣的帳單不在這份文件裡，請在確認頁連結到正確的款項。"))
         cleaned["deductions"] = kept
         if orphaned:
             existing = cleaned.get("excluded")

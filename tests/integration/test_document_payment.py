@@ -1119,3 +1119,184 @@ def test_delete_is_kept_when_replan_fails(api, monkeypatch):
     assert deleted.status_code == 200
     assert deleted.json()["data"]["plan_update"]["status"] == "failed"
     assert [o["name"] for o in client.get("/api/v1/obligations").json()["data"]] == ["Housing"]
+
+
+# --- Single deductions and incomes (DECISIONS「A 新增：編輯與刪除單筆抵扣與收入」) -------------
+
+
+def _deductions(client) -> list[dict]:
+    response = client.get("/api/v1/deductions")
+    assert response.status_code == 200
+    return response.json()["data"]
+
+
+def test_deductions_are_listed_and_confirming_one_lowers_the_net(api, no_auto_replan):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    listed = _deductions(client)
+    assert sorted((d["amount"], d["effective_status"]) for d in listed) == [
+        ("2000", "pending_review"), ("500", "confirmed")]
+    assert {d["obligation_id"] for d in listed} == {item["id"]}
+
+    award = next(d for d in listed if d["amount"] == "2000")
+    edited = client.patch(f"/api/v1/deductions/{award['id']}", json={
+        "expected_revision": item["revision"], "effective_status": "confirmed"})
+    assert edited.status_code == 200, edited.text
+    data = edited.json()["data"]
+    assert data["deduction"]["effective_status"] == "confirmed"
+    assert data["obligation"]["net_amount"] == "14330"
+    assert data["obligation"]["revision"] == item["revision"] + 1
+    assert data["plan_update"]["status"] == "updated"
+
+    same = client.patch(f"/api/v1/deductions/{award['id']}", json={
+        "expected_revision": data["obligation"]["revision"], "effective_status": "confirmed"})
+    assert same.json()["data"]["plan_update"] == {"status": "skipped", "reason": "NO_CHANGES"}
+    assert same.json()["data"]["obligation"]["revision"] == data["obligation"]["revision"]
+
+
+def test_editing_a_deduction_amount_and_condition(api, no_auto_replan):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    deposit = next(d for d in _deductions(client) if d["amount"] == "500")
+    edited = client.patch(f"/api/v1/deductions/{deposit['id']}", json={
+        "expected_revision": item["revision"], "amount": "450", "condition": "  訂金扣除匯費後  "})
+    assert edited.status_code == 200, edited.text
+    data = edited.json()["data"]
+    assert data["deduction"]["amount"] == "450" and data["deduction"]["condition"] == "訂金扣除匯費後"
+    assert data["obligation"]["net_amount"] == "16380"
+
+
+def test_deleting_a_wrong_deduction_restores_the_net(api, no_auto_replan):
+    """The case of a deposit wrongly confirmed as a deduction of itself."""
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    deposit = next(d for d in _deductions(client) if d["amount"] == "500")
+    deleted = client.delete(f"/api/v1/deductions/{deposit['id']}?expected_revision={item['revision']}")
+    assert deleted.status_code == 200, deleted.text
+    data = deleted.json()["data"]
+    assert data["removed"] is True and data["obligation"]["net_amount"] == "16830"
+    assert data["plan_update"]["status"] == "updated"
+    assert [d["amount"] for d in _deductions(client)] == ["2000"]
+
+
+@pytest.mark.parametrize("body", [
+    {"amount": 450},  # a number, not a decimal string
+    {"amount": "0"},
+    {"currency": "TWD"},
+    {"obligation_id": str(uuid4())},
+    {"effective_status": "approved"},
+    {},
+])
+def test_deduction_edit_rejects_invalid_changes(api, body):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    deduction = _deductions(client)[0]
+    response = client.patch(f"/api/v1/deductions/{deduction['id']}",
+                            json={"expected_revision": item["revision"], **body})
+    assert response.status_code == 422
+
+
+def test_deduction_changes_check_the_obligation_version_lock_and_owner(api):
+    client, engine, user_id = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    deduction = _deductions(client)[0]
+    route = f"/api/v1/deductions/{deduction['id']}"
+
+    stale = client.patch(route, json={"expected_revision": item["revision"] + 1, "amount": "1"})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "STALE_REVISION"
+    assert client.delete(f"/api/v1/deductions/{uuid4()}?expected_revision=1").status_code == 404
+    assert client.delete(route).status_code == 422  # expected_revision is required
+
+    other_user = uuid4()
+    with Session(engine) as session:
+        session.add(User(id=other_user, customer_status="guest", is_mock=True))
+        session.commit()
+    app.dependency_overrides[require_user_id] = lambda: other_user
+    assert client.patch(route, json={"expected_revision": item["revision"], "amount": "1"}).status_code == 404
+    assert client.get("/api/v1/deductions").json()["data"] == []
+    app.dependency_overrides[require_user_id] = lambda: user_id
+
+    sent = client.patch(f"/api/v1/obligations/{item['id']}/status",
+                        json={"status": "sent", "expected_revision": item["revision"]}).json()["data"]
+    locked = client.delete(f"{route}?expected_revision={sent['revision']}")
+    assert locked.status_code == 409 and locked.json()["error"]["code"] == "OBLIGATION_LOCKED"
+
+
+def test_incomes_can_be_edited_and_deleted_with_the_user_revision(api, no_auto_replan):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    listed = client.get("/api/v1/incomes").json()
+    [income], revision = listed["data"], listed["revision"]
+    route = f"/api/v1/incomes/{income['id']}"
+
+    edited = client.patch(route, json={"expected_revision": revision, "amount": "12000",
+                                       "expected_date": "2027-07-01", "condition": "需維持成績"})
+    assert edited.status_code == 200, edited.text
+    data = edited.json()["data"]
+    assert (data["income"]["amount"], data["income"]["expected_date"]) == ("12000", "2027-07-01")
+    assert data["income"]["condition"] == "需維持成績"
+    assert edited.json()["revision"] == revision  # incomes do not bump the user revision
+    assert data["plan_update"]["status"] == "updated"
+
+    same = client.patch(route, json={"expected_revision": revision, "amount": "12000"})
+    assert same.json()["data"]["plan_update"] == {"status": "skipped", "reason": "NO_CHANGES"}
+
+    # Another A change (an obligation edit) bumps the user revision, so the old page must reload.
+    item = _first_obligation(client)
+    assert client.patch(f"/api/v1/obligations/{item['id']}", json={
+        "expected_revision": item["revision"], "name": "Tuition (edited)"}).status_code == 200
+    stale = client.patch(route, json={"expected_revision": revision, "name": "X"})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "STALE_REVISION"
+
+    current = client.get("/api/v1/incomes").json()["revision"]
+    deleted = client.delete(f"{route}?expected_revision={current}")
+    assert deleted.status_code == 200 and deleted.json()["data"]["removed"] is True
+    assert deleted.json()["revision"] == current
+    assert client.get("/api/v1/incomes").json()["data"] == []
+    assert _first_obligation(client)["net_amount"] == "16330"  # incomes never touch obligations
+
+
+def test_income_changes_keep_the_selected_payment_option(api, no_auto_replan):
+    """B's selection records the user revision; an income change must not make it stale."""
+    client, engine, user_id = api
+    assert _confirm(client, _manual_import(client, allowed_methods=["wire", "card"])).status_code == 200
+    obligation_id = UUID(_first_obligation(client)["id"])
+    _save_payment_selection(engine, user_id, obligation_id)
+    assert _first_obligation(client)["latest_send_date"] == "2027-07-14"  # selection in use
+
+    listed = client.get("/api/v1/incomes").json()
+    route = f"/api/v1/incomes/{listed['data'][0]['id']}"
+    assert client.patch(route, json={"expected_revision": listed["revision"], "amount": "9000"}).status_code == 200
+    assert _first_obligation(client)["latest_send_date"] == "2027-07-14"
+    assert client.delete(f"{route}?expected_revision={listed['revision']}").status_code == 200
+    assert _first_obligation(client)["latest_send_date"] == "2027-07-14"
+
+
+@pytest.mark.parametrize("body", [{"currency": "USD"}, {"amount": 1}, {"name": ""}, {"status": None}, {}])
+def test_income_edit_rejects_invalid_changes(api, body):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    listed = client.get("/api/v1/incomes").json()
+    response = client.patch(f"/api/v1/incomes/{listed['data'][0]['id']}",
+                            json={"expected_revision": listed["revision"], **body})
+    assert response.status_code == 422
+
+
+def test_incomes_of_other_users_are_not_found(api):
+    client, engine, user_id = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    listed = client.get("/api/v1/incomes").json()
+    other_user = uuid4()
+    with Session(engine) as session:
+        session.add(User(id=other_user, customer_status="guest", is_mock=True))
+        session.commit()
+    app.dependency_overrides[require_user_id] = lambda: other_user
+    route = f"/api/v1/incomes/{listed['data'][0]['id']}"
+    assert client.delete(f"{route}?expected_revision=1").status_code == 404
+    app.dependency_overrides[require_user_id] = lambda: user_id
+    assert len(client.get("/api/v1/incomes").json()["data"]) == 1

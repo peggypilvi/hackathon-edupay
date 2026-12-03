@@ -207,6 +207,135 @@ def update_obligation(
     return serialize_obligation(session, row)
 
 
+def _serialize_deduction(row: Deduction) -> dict:
+    return {
+        "id": str(row.id),
+        "obligation_id": str(row.obligation_id),
+        "amount": money_text(row.amount),
+        "currency": row.currency,
+        "condition": row.condition,
+        "effective_status": row.effective_status,
+        "source_document_id": str(row.source_document_id) if row.source_document_id else None,
+        "source_evidence": row.source_evidence,
+    }
+
+
+def get_deductions(user_id: UUID, session: OrmSession) -> list[dict]:
+    rows = session.scalars(
+        select(Deduction)
+        .where(Deduction.user_id == user_id)
+        .order_by(Deduction.obligation_id, Deduction.created_at)
+    ).all()
+    return [_serialize_deduction(row) for row in rows]
+
+
+def _bump_user_revision(session: OrmSession, user_id: UUID) -> None:
+    row = session.scalar(select(UserRevision).where(UserRevision.user_id == user_id).with_for_update())
+    if row is None:
+        row = UserRevision(user_id=user_id, revision=1)
+        session.add(row)
+    row.revision += 1
+
+
+def _owned_deduction(session: OrmSession, user_id: UUID, deduction_id: UUID) -> Deduction:
+    row = session.scalar(select(Deduction).where(Deduction.id == deduction_id, Deduction.user_id == user_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Deduction not found."})
+    return row
+
+
+DEDUCTION_EDITABLE_FIELDS = ("amount", "condition", "effective_status")
+
+
+def update_deduction(
+    session: OrmSession, *, user_id: UUID, deduction_id: UUID, changes: dict, expected_revision: int
+) -> dict:
+    """Edit one deduction (DECISIONS「A 新增：編輯與刪除單筆抵扣與收入」).
+
+    A deduction has no revision of its own: it changes its obligation's net amount, so the
+    obligation's revision is the version checked and bumped, under the same row lock as
+    `lock_obligation`. Sent or received obligations are locked, as for obligation edits.
+    """
+    row = _owned_deduction(session, user_id, deduction_id)
+    obligation = _locked_open_obligation(session, user_id, row.obligation_id, expected_revision)
+    changed = False
+    for field in DEDUCTION_EDITABLE_FIELDS:
+        if field in changes and getattr(row, field) != changes[field]:
+            setattr(row, field, changes[field])
+            changed = True
+    if changed:
+        obligation.revision += 1
+        _bump_user_revision(session, user_id)
+        session.commit()
+        session.refresh(row)
+        session.refresh(obligation)
+    return {"deduction": _serialize_deduction(row), "obligation": serialize_obligation(session, obligation),
+            "changed": changed}
+
+
+def delete_deduction(
+    session: OrmSession, *, user_id: UUID, deduction_id: UUID, expected_revision: int
+) -> dict:
+    row = _owned_deduction(session, user_id, deduction_id)
+    obligation = _locked_open_obligation(session, user_id, row.obligation_id, expected_revision)
+    session.delete(row)
+    obligation.revision += 1
+    _bump_user_revision(session, user_id)
+    session.commit()
+    session.refresh(obligation)
+    return {"id": str(deduction_id), "removed": True, "obligation": serialize_obligation(session, obligation)}
+
+
+INCOME_EDITABLE_FIELDS = ("name", "amount", "expected_date", "condition", "status")
+
+
+def _locked_income(session: OrmSession, user_id: UUID, income_id: UUID, expected_revision: int) -> Income:
+    """Incomes have no revision of their own; the user revision (what `GET /incomes` returns) is
+    checked, so a page that missed another A change has to reload first.
+
+    Income edits deliberately do NOT bump the user revision: incomes do not change any payment
+    cost, but B's selected option and D's drafts record the user revision, so a bump would make
+    the user pick their payment options again for no reason (DECISIONS「A 新增：編輯與刪除單筆
+    抵扣與收入」). Two tabs editing the same income at once is assumed not to happen; the row lock
+    only keeps the two writes from interleaving.
+    """
+    row = session.scalar(
+        select(Income).where(Income.id == income_id, Income.user_id == user_id).with_for_update()
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Income not found."})
+    if current_user_revision(session, user_id) != expected_revision:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "STALE_REVISION", "message": "Refresh the incomes before changing them."},
+        )
+    return row
+
+
+def update_income(
+    session: OrmSession, *, user_id: UUID, income_id: UUID, changes: dict, expected_revision: int
+) -> dict:
+    row = _locked_income(session, user_id, income_id, expected_revision)
+    changed = False
+    for field in INCOME_EDITABLE_FIELDS:
+        if field in changes and getattr(row, field) != changes[field]:
+            setattr(row, field, changes[field])
+            changed = True
+    if changed:
+        session.commit()
+    else:
+        session.rollback()  # release the row lock
+    return {"income": next(i for i in get_incomes(user_id, session) if i["id"] == str(income_id)),
+            "changed": changed}
+
+
+def delete_income(session: OrmSession, *, user_id: UUID, income_id: UUID, expected_revision: int) -> dict:
+    row = _locked_income(session, user_id, income_id, expected_revision)
+    session.delete(row)
+    session.commit()
+    return {"id": str(income_id), "removed": True}
+
+
 def _locked_open_obligation(
     session: OrmSession, user_id: UUID, obligation_id: UUID, expected_revision: int
 ) -> PaymentObligation:
@@ -222,14 +351,14 @@ def _locked_open_obligation(
     if row.revision != expected_revision:
         raise HTTPException(
             status_code=409,
-            detail={"code": "STALE_REVISION", "message": "Refresh the obligation before deleting it."},
+            detail={"code": "STALE_REVISION", "message": "Refresh the obligation before changing it."},
         )
     if row.status in LOCKED_STATUSES:
         raise HTTPException(
             status_code=409,
             detail={
                 "code": "OBLIGATION_LOCKED",
-                "message": "Sent or received obligations cannot be deleted.",
+                "message": "Sent or received obligations cannot be changed.",
             },
         )
     return row

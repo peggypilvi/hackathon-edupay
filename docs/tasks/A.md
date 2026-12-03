@@ -18,6 +18,7 @@ Owner: A · branch `feat/document-payment`（A 實際使用 `Tina`）· F1 F2 F8
 - [x] F2 在款項總覽依 B 已選方案的到帳工作日計算最晚匯出日；未選、取消或款項／資金版本過期時回到原本計算，並有整合測試。
 - [x] F2 新增編輯已確認款項（`PATCH /obligations/{id}`，不可改幣別、已匯出／已收款鎖定、版本衝突 409），前端繳費總覽可編輯；待 B、C、D 審查，見 DECISIONS。
 - [x] F2 刪除待繳款項（`DELETE /obligations/{id}`，硬刪除款項與其抵扣，先經 B 的 `clear_selection` 移除選定方案，已匯出／已收款不可刪）；待 B、C、D 審查，見 DECISIONS。
+- [x] F2 編輯與刪除單筆抵扣與收入（`GET/PATCH/DELETE /deductions`、`PATCH/DELETE /incomes`；抵扣以所屬款項 revision、收入以使用者 revision 檢查版本，不需 migration）；待 B、C、D 審查，見 DECISIONS。
 - [x] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
 - [x] 建立確認事件 outbox，驗證確認重試與事件失敗後可重試。
 - [x] 由 C 消費文件確認事件並執行重規劃，完成端到端整合（API／後端層）。C 的 `process_pending_documents` 與 `/agent/replan/pending` 讀取 A 的 `get_pending_document_events`；`tests/integration/test_fx_agent_api.py` 涵蓋確認→重規劃（16330→14330）、事件去重、過期 revision 409、失敗後重試與使用者隔離。確認後自動重規劃已於 2026-12-03 實作（A 確認 commit 後同步呼叫 C 的 `replan`，見進度紀錄）。
@@ -67,6 +68,11 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 **2026-12-01 切回 Bedrock：**A 確認主辦方明確允許使用完全虛構的合成財務文件開發／測試，Region 為 `us-west-2`。已停用 Gemini provider 與其 runtime dependency，文件抽取改以 Bedrock 為預設；模型及新 Sandbox profile 尚待本機驗證。這項許可不代表可將任意使用者上傳送往 AWS：通用上傳仍走手動輸入，待 D 審查可信 fixture provenance 與共用 Gateway 支援後再做文件推論。
 
 ## 進度紀錄
+- 2026-12-03 編輯與刪除單筆抵扣與收入；修正 B 的 01–06 抽取
+  - 功能：新增抵扣列表與編輯／刪除、收入編輯／刪除 API，繳費總覽每筆款項下列出抵扣並可編輯、刪除，收入也可編輯、刪除；刪除共用確認對話框。本機那筆錯誤的 Enrollment Deposit 500 抵扣現在可以從畫面刪除。
+  - 抽取：prompt 新增第 14–16 條（只有帳單建立款項、付款時程表的押金是其中一期、寫出扣除後應繳就用應繳金額），程式新增第 17 條（會把整筆款項扣到 0 的抵扣移到 excluded）；`expected/sample_02` 依 B 的原始 Typst 檔補上收款資料。AWS 重跑：B 從 2/6 → 4/6，`a_demo` 維持 6/6；03、06 用 prompt 修不掉（見 DECISIONS）。
+  - 驗證：Docker 全套 373 passed、10 skipped；PostgreSQL 全套 383 passed；`tsc` 通過；Chrome 自動操作實際畫面確認抵扣確認、刪除與收入編輯、刪除都正確。
+  - A 決定：編輯或刪除收入只檢查、不遞增使用者 revision，B 的選定方案不會因此過期，B 不需改（假設不會兩個分頁同時改同一筆收入）。新增測試確認編輯與刪除收入後選定方案仍有效；Docker 378 passed、10 skipped；PostgreSQL 388 passed。
 - 2026-12-03 AWS 實測 demo set PDF，新增抽取規則第 11–13 條
   - 經網頁同一支 import API 上傳 PDF（白名單已含 `a_demo`）。第一次 4/6 通過：13 號把已套用的 40 折扣建成抵扣、16 號兩期津貼被合成一筆。prompt 加上「已套用的折扣不是抵扣」「一個日期一筆」「excluded 原因用中文」後 **6/6 通過**。
   - A 決定同一收款方、同一截止日的費用算一筆款項（後續計算以日期為單位），`a_demo` 預期與測試改為 6 筆款項。

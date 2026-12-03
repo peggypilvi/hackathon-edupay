@@ -154,3 +154,21 @@ def test_delete_with_deductions_and_a_selected_option_passes_foreign_keys(pg_api
         assert session.query(Deduction).filter_by(user_id=user_id).count() == 0
         assert session.query(PaymentSelection).filter_by(user_id=user_id).count() == 0
     assert client.get("/api/v1/obligations").json()["data"] == []
+
+
+def test_deduction_edit_waits_for_the_h2_obligation_lock(pg_api):
+    client, engine, user_id = pg_api
+    ref = str(uuid4())
+    assert _confirm(client, _import(client, _bill_with_award(ref)),
+                    deduction_status="pending_review").status_code == 200
+    [obligation] = client.get("/api/v1/obligations").json()["data"]
+    [award] = client.get("/api/v1/deductions").json()["data"]
+    body = {"expected_revision": obligation["revision"], "effective_status": "confirmed"}
+    with Session(engine) as holder:  # stands in for an H2 confirmation in progress
+        assert lock_obligation(holder, user_id, UUID(obligation["id"])) is not None
+        with pytest.raises(OperationalError, match="lock timeout"):
+            client.patch(f"/api/v1/deductions/{award['id']}", json=body)
+        holder.rollback()
+    edited = client.patch(f"/api/v1/deductions/{award['id']}", json=body)
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["data"]["obligation"]["net_amount"] == "14830"

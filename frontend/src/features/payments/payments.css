@@ -69,6 +69,10 @@
 /* The inline edit form takes its own full-width row under the record. */
 .a-record > .a-form { grid-column: 1 / -1; margin-top: 0; padding-top: .75rem; border-top: 1px dashed #dfe5ed; }
 .a-form-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+/* Deduction and income forms: the short note on the left, the buttons on the right of the same row. */
+.a-form-footer { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
+.a-form-footer .a-muted { flex: 1 1 16rem; margin: 0; font-size: .9rem; }
+.a-form-footer .a-form-actions { margin-left: auto; }
 
 @media (max-width: 600px) {
   .a-record { grid-template-columns: minmax(0, 1fr); }
@@ -93,3 +97,14 @@
 .a-danger { color: #fff; background: #b3000e; }
 .a-danger:hover:not(:disabled) { background: #df0011; }
 @media (max-width: 480px) { .a-dialog-columns { grid-template-columns: 1fr; } }
+
+/* Deductions listed under their obligation (PaymentsPage renderDeductions). */
+.a-subitems { grid-column: 1 / -1; padding-top: .6rem; border-top: 1px dashed #dde3ec; }
+.a-subitems summary { width: fit-content; cursor: pointer; list-style-position: inside; font-size: .9rem; color: #263650; }
+.a-subitems[open] summary { margin-bottom: .5rem; }
+.a-subitems ul { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.a-subitem { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.a-subitem-main { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: 1 1 18rem; font-variant-numeric: tabular-nums; }
+.a-subitem-main .a-muted { font-size: .88rem; }
+.a-subitem-actions { display: flex; gap: .5rem; margin-left: auto; }
+.a-subitem > .a-form { flex-basis: 100%; }

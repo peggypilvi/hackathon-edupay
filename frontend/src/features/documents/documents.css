@@ -13,7 +13,8 @@
 .a-form label, .a-review label { display: grid; align-content: end; gap: .35rem; min-width: 0; font-size: .92rem; }
 /* min(9rem, 100%) stops a single column from being wider than a narrow screen. */
 .a-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: .75rem; }
-.a-panel input:not([type="file"]):not([type="checkbox"]) {
+.a-panel input:not([type="file"]):not([type="checkbox"]),
+.a-panel .a-form select {
   width: 100%;
   min-width: 0;
   padding: .6rem;
@@ -21,6 +22,8 @@
   border-radius: .4rem;
   font: inherit;
 }
+/* Chrome draws a <select> 2px taller than an input with the same padding; trim it so a row lines up. */
+.a-panel .a-form select { padding-block: calc(.6rem - 1px); color: inherit; background-color: #fff; }
 .a-review { display: grid; gap: .8rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid #dfe5ed; }
 .a-review h3 { margin: 0; }
 /* Browsers give <fieldset> min-inline-size: min-content, so long quotes would widen it past the

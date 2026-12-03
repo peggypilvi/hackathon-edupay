@@ -248,8 +248,41 @@ def test_clean_payload_keeps_deduction_that_points_at_an_obligation_in_the_docum
 
     old = "550e8400-e29b-41d4-a716-446655440000"
     parsed = ImportDraft.model_validate(_clean_model_payload({
-        "proposed_obligations": [_model_obligation()],
-        "deductions": [{"obligation_id": old, "amount": "500", "currency": "USD"}],
+        "proposed_obligations": [_model_obligation()],  # gross 80
+        "deductions": [{"obligation_id": old, "amount": "50", "currency": "USD"}],
+    }))
+    assert len(parsed.deductions) == 1 and parsed.excluded == []
+
+
+@pytest.mark.parametrize("amount", ["500", "500.00", "600"])
+def test_clean_payload_excludes_a_deduction_that_cancels_its_whole_obligation(amount) -> None:
+    """AWS run 2026-12-03 on B's 01: the 500 deposit "credited toward tuition" was linked to the
+    deposit itself, so confirming it made the deposit 0."""
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    old = "550e8400-e29b-41d4-a716-446655440000"
+    deposit = {**_model_obligation(), "name": "Enrollment Deposit", "gross_amount": "500"}
+    parsed = ImportDraft.model_validate(_clean_model_payload({
+        "proposed_obligations": [deposit],
+        "deductions": [{"obligation_id": old, "amount": amount, "currency": "USD",
+                        "condition": "credited toward tuition"}],
+    }))
+    assert parsed.deductions == []
+    [excluded] = parsed.excluded
+    assert excluded.item_type == "deduction" and excluded.candidate_data["amount"] == amount
+    assert "扣到 0" in excluded.reason
+
+
+def test_clean_payload_keeps_a_partial_deduction_of_an_obligation() -> None:
+    from app.modules.documents.extractor import _clean_model_payload
+    from app.modules.documents.schemas import ImportDraft
+
+    old = "550e8400-e29b-41d4-a716-446655440000"
+    bill = {**_model_obligation(), "gross_amount": "500"}
+    parsed = ImportDraft.model_validate(_clean_model_payload({
+        "proposed_obligations": [bill],
+        "deductions": [{"obligation_id": old, "amount": "499.99", "currency": "USD"}],
     }))
     assert len(parsed.deductions) == 1 and parsed.excluded == []
 

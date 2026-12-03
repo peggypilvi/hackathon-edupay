@@ -551,7 +551,7 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
         <button disabled={busy || !(
           review.data.proposed_obligations.length || review.data.deductions.length || review.data.incomes.length
         ) || review.data.proposed_obligations.some((item) => !item.allowed_methods.length)} onClick={confirmImport}>
-          {busy ? '確認中…' : '確認並加入繳費清單'}
+          {busy ? '確認中…' : '確認並加入清單'}
         </button>
       </div>}
     </section>

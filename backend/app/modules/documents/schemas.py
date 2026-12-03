@@ -171,6 +171,75 @@ class UpdateObligationRequest(StrictModel):
         return self
 
 
+def _require_fields(model: BaseModel, not_null: tuple[str, ...]) -> None:
+    if not model.model_fields_set - {"expected_revision"}:
+        raise ValueError("Provide at least one field to change.")
+    for field in not_null:
+        if field in model.model_fields_set and getattr(model, field) is None:
+            raise ValueError(f"{field} cannot be null.")
+
+
+class UpdateDeductionRequest(StrictModel):
+    """Partial edit of one deduction. `expected_revision` is its obligation's revision.
+
+    Currency and the linked obligation are not editable: delete the deduction and add it again
+    from the document instead.
+    """
+
+    expected_revision: int = Field(ge=1)
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=6)
+    condition: str | None = Field(default=None, max_length=500)
+    effective_status: Literal["pending_review", "confirmed"] | None = None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def amount_must_be_a_string(cls, value: object) -> object:
+        if value is not None and not isinstance(value, str):
+            raise ValueError("Amount must be a decimal string.")
+        return value
+
+    @field_validator("condition")
+    @classmethod
+    def blank_condition_is_none(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
+
+    @model_validator(mode="after")
+    def at_least_one_field(self) -> "UpdateDeductionRequest":
+        _require_fields(self, ("amount", "effective_status"))
+        return self
+
+
+class UpdateIncomeRequest(StrictModel):
+    """Partial edit of one income. `expected_revision` is the user revision from `GET /incomes`.
+
+    Currency is not editable, as for obligations.
+    """
+
+    expected_revision: int = Field(ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=6)
+    expected_date: date | None = None
+    condition: str | None = Field(default=None, max_length=500)
+    status: Literal["pending_review", "confirmed"] | None = None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def amount_must_be_a_string(cls, value: object) -> object:
+        if value is not None and not isinstance(value, str):
+            raise ValueError("Amount must be a decimal string.")
+        return value
+
+    @field_validator("condition")
+    @classmethod
+    def blank_condition_is_none(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
+
+    @model_validator(mode="after")
+    def at_least_one_field(self) -> "UpdateIncomeRequest":
+        _require_fields(self, ("name", "amount", "status"))
+        return self
+
+
 class UpdateObligationStatusRequest(StrictModel):
     status: Literal[
         "funding_pending",

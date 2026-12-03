@@ -1,14 +1,20 @@
 import { useEffect, useRef } from 'react'
 
-type Target = { name: string; currency: string; net_amount: string; due_date: string }
+/** What one delete confirmation says. `null` closes the dialog. */
+export type DeleteTarget = {
+  title: string
+  summary: string
+  removed: string[]
+  kept: string[]
+  note: string
+}
 
 /**
- * Confirmation before deleting an open obligation. Uses the native <dialog> in modal mode, so the
- * browser handles the backdrop, focus trapping and closing with Esc.
+ * Confirmation before deleting an obligation, a deduction or an income. Uses the native <dialog> in
+ * modal mode, so the browser handles the backdrop, focus trapping and closing with Esc.
  */
-export function DeleteObligationDialog({ target, amount, busy, error, onCancel, onConfirm }: {
-  target: Target | null
-  amount: string
+export function DeleteObligationDialog({ target, busy, error, onCancel, onConfirm }: {
+  target: DeleteTarget | null
   busy: boolean
   error: string
   onCancel: () => void
@@ -37,26 +43,19 @@ export function DeleteObligationDialog({ target, amount, busy, error, onCancel, 
         if (event.target === event.currentTarget && !busy) onCancel()  // click on the backdrop
       }}>
       {target && <div className="a-dialog-body">
-        <h3 id="a-delete-title">刪除「{target.name}」？</h3>
-        <p className="a-dialog-summary">{target.currency} {amount} · 截止日 {target.due_date}</p>
+        <h3 id="a-delete-title">{target.title}</h3>
+        <p className="a-dialog-summary">{target.summary}</p>
         <div className="a-dialog-columns">
           <div className="a-dialog-list a-dialog-removed">
             <strong>會一起刪除</strong>
-            <ul>
-              <li>這筆款項</li>
-              <li>掛在這筆款項上的抵扣</li>
-              <li>已選的付款方案</li>
-            </ul>
+            <ul>{target.removed.map((line) => <li key={line}>{line}</li>)}</ul>
           </div>
           <div className="a-dialog-list a-dialog-kept">
             <strong>會保留</strong>
-            <ul>
-              <li>收入</li>
-              <li>其他款項</li>
-            </ul>
+            <ul>{target.kept.map((line) => <li key={line}>{line}</li>)}</ul>
           </div>
         </div>
-        <p className="a-muted">付款方案與換匯計畫會重新規劃。刪錯了可以重新上傳並確認同一份文件，款項會再建立。</p>
+        <p className="a-muted">{target.note}</p>
         {error && <p role="alert" className="a-error">{error}</p>}
         <div className="a-dialog-actions">
           <button ref={cancelButton} type="button" className="a-secondary" disabled={busy} onClick={onCancel}>

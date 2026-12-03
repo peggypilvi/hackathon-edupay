@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DeleteObligationDialog } from './DeleteObligationDialog'
+import { DeleteObligationDialog, type DeleteTarget } from './DeleteObligationDialog'
 import { planUpdateMessage } from './planUpdate'
 import './payments.css'
 
@@ -133,8 +133,67 @@ type Income = {
   currency: string
   amount: string
   expected_date: string | null
+  condition: string | null
   status: 'pending_review' | 'confirmed'
   source_evidence: Evidence[]
+}
+
+type Deduction = {
+  id: string
+  obligation_id: string
+  amount: string
+  currency: string
+  condition: string | null
+  effective_status: 'pending_review' | 'confirmed'
+  source_evidence: Evidence[]
+}
+
+type ReviewStatus = 'pending_review' | 'confirmed'
+const REVIEW_STATUS_NAMES: Record<ReviewStatus, string> = { pending_review: '待確認', confirmed: '已確認' }
+
+// One inline form at a time for a deduction or an income.
+type ItemEdit =
+  | { kind: 'deduction'; id: string; amount: string; condition: string; status: ReviewStatus }
+  | { kind: 'income'; id: string; name: string; amount: string; expected_date: string; condition: string; status: ReviewStatus }
+
+// What the delete dialog is about to remove.
+type PendingDelete =
+  | { kind: 'obligation'; item: Obligation }
+  | { kind: 'deduction'; item: Deduction; obligation: Obligation }
+  | { kind: 'income'; item: Income }
+
+function deleteTarget(pending: PendingDelete | null): DeleteTarget | null {
+  if (!pending) return null
+  if (pending.kind === 'obligation') {
+    const { item } = pending
+    return {
+      title: `刪除「${item.name}」？`,
+      summary: `${item.currency} ${formatMoney(item.net_amount)} · 截止日 ${item.due_date}`,
+      removed: ['這筆款項', '掛在這筆款項上的抵扣', '已選的付款方案'],
+      kept: ['收入', '其他款項'],
+      note: '付款方案與換匯計畫會重新規劃。刪錯了可以重新上傳並確認同一份文件，款項會再建立。',
+    }
+  }
+  if (pending.kind === 'deduction') {
+    const { item, obligation } = pending
+    return {
+      title: `刪除「${obligation.name}」的這筆抵扣？`,
+      summary: `${item.currency} ${formatMoney(item.amount)} · ${REVIEW_STATUS_NAMES[item.effective_status]}`,
+      removed: ['這筆抵扣'],
+      kept: ['這筆款項與它的其他抵扣', '收入'],
+      note: item.effective_status === 'confirmed'
+        ? `刪除後應繳金額會增加 ${item.currency} ${formatMoney(item.amount)}，付款方案與換匯計畫會重新規劃。`
+        : '這筆抵扣尚未確認，刪除不會改變應繳金額。',
+    }
+  }
+  const { item } = pending
+  return {
+    title: `刪除收入「${item.name}」？`,
+    summary: `${item.currency} ${formatMoney(item.amount)} · 預計入帳 ${item.expected_date ?? '日期未定'}`,
+    removed: ['這筆收入'],
+    kept: ['所有款項與抵扣', '其他收入'],
+    note: '現金流會改用剩下的收入計算。刪錯了可以重新上傳並確認同一份文件，收入會再建立。',
+  }
 }
 
 type Envelope<T> = { data: T; revision: number }
@@ -163,9 +222,13 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
   const [state, setState] = useState<PageState>('loading')
   const [obligations, setObligations] = useState<Obligation[]>([])
   const [incomes, setIncomes] = useState<Income[]>([])
+  const [incomeRevision, setIncomeRevision] = useState(1)
+  const [deductions, setDeductions] = useState<Deduction[]>([])
+  const [itemEdit, setItemEdit] = useState<ItemEdit | null>(null)
+  const [itemSaving, setItemSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [deleting, setDeleting] = useState<Obligation | null>(null)
+  const [deleting, setDeleting] = useState<PendingDelete | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -173,20 +236,96 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
   const [saving, setSaving] = useState(false)
   const today = localToday()
 
+  async function fetchAll() {
+    const [obligationData, incomeData, deductionData] = await Promise.all([
+      getData<Obligation[]>('/api/v1/obligations'),
+      getData<Income[]>('/api/v1/incomes'),
+      getData<Deduction[]>('/api/v1/deductions'),
+    ])
+    setObligations(obligationData.data)
+    setIncomes(incomeData.data)
+    setIncomeRevision(incomeData.revision)
+    setDeductions(deductionData.data)
+  }
+
   async function load() {
     setState('loading')
     setError('')
     try {
-      const [obligationData, incomeData] = await Promise.all([
-        getData<Obligation[]>('/api/v1/obligations'),
-        getData<Income[]>('/api/v1/incomes'),
-      ])
-      setObligations(obligationData.data)
-      setIncomes(incomeData.data)
+      await fetchAll()
       setState('ready')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '無法載入繳費資料。')
       setState('error')
+    }
+  }
+
+  // Every A write bumps the user revision that incomes are checked against, so reload quietly
+  // after a change instead of patching each list by hand.
+  async function refresh() {
+    try {
+      await fetchAll()
+    } catch {
+      setError('資料已更新，但重新載入失敗，請按「重新載入」。')
+    }
+  }
+
+  async function send(path: string, method: 'PATCH' | 'DELETE', body?: object) {
+    const response = await fetch(path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    const payload = await response.json()
+    if (!response.ok) {
+      const code = payload.error?.code
+      if (code === 'STALE_REVISION') throw new Error('資料已在別處更新，請重新載入後再試一次。')
+      if (code === 'OBLIGATION_LOCKED') throw new Error('已匯出或已收款的款項與其抵扣不能修改。')
+      if (code === 'VALIDATION_ERROR') throw new Error('資料格式不正確：名稱不可空白，金額須大於 0。')
+      throw new Error(payload.error?.message ?? '更新失敗。')
+    }
+    return payload.data
+  }
+
+  function startItemEdit(edit: ItemEdit) {
+    setError('')
+    setNotice('')
+    setItemEdit(edit)
+  }
+
+  async function saveItemEdit() {
+    if (!itemEdit) return
+    setItemSaving(true)
+    setError('')
+    try {
+      let data
+      if (itemEdit.kind === 'deduction') {
+        const deduction = deductions.find((row) => row.id === itemEdit.id)
+        const obligation = obligations.find((row) => row.id === deduction?.obligation_id)
+        if (!deduction || !obligation) throw new Error('找不到這筆抵扣，請重新載入。')
+        data = await send(`/api/v1/deductions/${itemEdit.id}`, 'PATCH', {
+          expected_revision: obligation.revision,
+          amount: itemEdit.amount,
+          condition: itemEdit.condition,
+          effective_status: itemEdit.status,
+        })
+      } else {
+        data = await send(`/api/v1/incomes/${itemEdit.id}`, 'PATCH', {
+          expected_revision: incomeRevision,
+          name: itemEdit.name,
+          amount: itemEdit.amount,
+          expected_date: itemEdit.expected_date || null,
+          condition: itemEdit.condition,
+          status: itemEdit.status,
+        })
+      }
+      setItemEdit(null)
+      setNotice(planUpdateMessage(data.plan_update) ?? '已儲存。')
+      await refresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '更新失敗。')
+    } finally {
+      setItemSaving(false)
     }
   }
 
@@ -235,6 +374,7 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
       setNotice(planUpdateMessage(planUpdate) ?? '')
       setEditing(null)
       setForm(null)
+      await refresh()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '款項更新失敗。')
     } finally {
@@ -254,43 +394,148 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
       if (!response.ok) throw new Error(payload.error?.message ?? '狀態更新失敗。')
       setObligations((current) => current.map((row) =>
         row.id === item.id ? payload.data : row))
+      await refresh()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '狀態更新失敗。')
     }
   }
 
-  function askDelete(item: Obligation) {
+  function askDelete(pending: PendingDelete) {
     setDeleteError('')
-    setDeleting(item)
+    setDeleting(pending)
   }
   async function confirmDelete() {
-    const item = deleting
-    if (!item) return
+    const pending = deleting
+    if (!pending) return
     setDeleteBusy(true)
     setDeleteError('')
     try {
-      const response = await fetch(
-        `/api/v1/obligations/${item.id}?expected_revision=${item.revision}`, { method: 'DELETE' })
-      const payload = await response.json()
-      if (!response.ok) {
-        if (payload.error?.code === 'STALE_REVISION') throw new Error('款項已在別處更新，請關閉視窗、重新載入後再刪除。')
-        if (payload.error?.code === 'OBLIGATION_LOCKED') throw new Error('已匯出或已收款的款項不能刪除。')
-        throw new Error(payload.error?.message ?? '刪除失敗。')
+      let data
+      let label
+      if (pending.kind === 'obligation') {
+        data = await send(`/api/v1/obligations/${pending.item.id}?expected_revision=${pending.item.revision}`, 'DELETE')
+        label = `已刪除「${pending.item.name}」。`
+        if (editing === pending.item.id) {
+          setEditing(null)
+          setForm(null)
+        }
+      } else if (pending.kind === 'deduction') {
+        data = await send(`/api/v1/deductions/${pending.item.id}?expected_revision=${pending.obligation.revision}`, 'DELETE')
+        label = `已刪除「${pending.obligation.name}」的一筆抵扣。`
+      } else {
+        data = await send(`/api/v1/incomes/${pending.item.id}?expected_revision=${incomeRevision}`, 'DELETE')
+        label = `已刪除收入「${pending.item.name}」。`
       }
-      setObligations((current) => current.filter((row) => row.id !== item.id))
-      if (editing === item.id) {
-        setEditing(null)
-        setForm(null)
-      }
+      if (itemEdit?.id === pending.item.id) setItemEdit(null)
       setError('')
-      setNotice(`已刪除「${item.name}」。${planUpdateMessage(payload.data.plan_update) ?? ''}`)
+      setNotice(`${label}${planUpdateMessage(data.plan_update) ?? ''}`)
       setDeleting(null)
+      await refresh()
     } catch (caught) {
       setDeleteError(caught instanceof Error ? caught.message : '刪除失敗。')
     } finally {
       setDeleteBusy(false)
     }
   }
+
+  function itemEditFooter(note: string) {
+    return <div className="a-form-footer">
+      <p className="a-muted">{note}</p>
+      <div className="a-form-actions">
+        <button disabled={itemSaving}>{itemSaving ? '儲存中…' : '儲存修改'}</button>
+        <button type="button" className="a-secondary" disabled={itemSaving} onClick={() => setItemEdit(null)}>取消</button>
+      </div>
+    </div>
+  }
+
+  function renderDeductions(item: Obligation, locked: boolean) {
+    const rows = deductions.filter((row) => row.obligation_id === item.id)
+    if (!rows.length) return null
+    const confirmed = rows.filter((row) => row.effective_status === 'confirmed').length
+    const pending = rows.length - confirmed
+    const counts = [confirmed && `${confirmed} 筆已確認`, pending && `${pending} 筆待確認`].filter(Boolean).join('、')
+    // Uncontrolled on purpose: once opened it stays open across saves and quiet reloads.
+    return <details className="a-subitems">
+      <summary>抵扣（{counts}）</summary>
+      <ul>{rows.map((row) => {
+        const edit = itemEdit?.kind === 'deduction' && itemEdit.id === row.id ? itemEdit : null
+        return <li key={row.id} className="a-subitem">
+          <div className="a-subitem-main">
+            <strong>− {row.currency} {formatMoney(row.amount)}</strong>
+            <span className={`a-badge ${row.effective_status === 'confirmed' ? 'a-badge-received' : ''}`}>
+              {REVIEW_STATUS_NAMES[row.effective_status]}</span>
+            {row.condition && <span className="a-muted">{row.condition}</span>}
+            {row.effective_status !== 'confirmed' && <span className="a-muted">（未確認的抵扣不會從應繳金額扣除）</span>}
+          </div>
+          {!edit && !locked && <div className="a-subitem-actions">
+            <button className="a-secondary" onClick={() => startItemEdit({
+              kind: 'deduction', id: row.id, amount: row.amount, condition: row.condition ?? '', status: row.effective_status,
+            })}>編輯</button>
+            <button className="a-delete" onClick={() => askDelete({ kind: 'deduction', item: row, obligation: item })}>刪除</button>
+          </div>}
+          {edit && <form className="a-form" onSubmit={(event) => { event.preventDefault(); void saveItemEdit() }}>
+            <div className="a-fields">
+              <label>金額（{row.currency}）<input inputMode="decimal" value={edit.amount}
+                onChange={(event) => setItemEdit({ ...edit, amount: event.target.value })} /></label>
+              <label>條件<input value={edit.condition} onChange={(event) => setItemEdit({ ...edit, condition: event.target.value })} /></label>
+              <label>狀態<select value={edit.status} onChange={(event) => setItemEdit({ ...edit, status: event.target.value as ReviewStatus })}>
+                <option value="pending_review">待確認（不扣除）</option>
+                <option value="confirmed">已確認（從應繳金額扣除）</option>
+              </select></label>
+            </div>
+            {itemEditFooter('幣別與對應的款項不能修改；掛錯款項請刪除後重新匯入。')}
+          </form>}
+        </li>
+      })}</ul>
+    </details>
+  }
+
+  function renderIncome(item: Income) {
+    const edit = itemEdit?.kind === 'income' && itemEdit.id === item.id ? itemEdit : null
+    return <li className="a-record" key={item.id}>
+      <div className="a-record-main">
+        <div className="a-record-head">
+          <strong>{item.name}</strong>
+          <span className={`a-badge ${item.status === 'confirmed' ? 'a-badge-received' : ''}`}>
+            {REVIEW_STATUS_NAMES[item.status]}</span>
+        </div>
+        <dl className="a-record-meta">
+          <div><dt>預計入帳</dt><dd>{item.expected_date ?? '日期未定'}</dd></div>
+          {item.condition && <div><dt>條件</dt><dd>{item.condition}</dd></div>}
+        </dl>
+      </div>
+      <div className="a-record-amount">
+        <span className="a-amount-label">金額</span>
+        <strong>{item.currency} {formatMoney(item.amount)}</strong>
+      </div>
+      <div className="a-record-footer">
+        <SourceList evidence={item.source_evidence} />
+        {!edit && <div className="a-record-actions">
+          <button className="a-secondary" onClick={() => startItemEdit({
+            kind: 'income', id: item.id, name: item.name, amount: item.amount,
+            expected_date: item.expected_date ?? '', condition: item.condition ?? '', status: item.status,
+          })}>編輯</button>
+          <button className="a-delete" onClick={() => askDelete({ kind: 'income', item })}>刪除</button>
+        </div>}
+      </div>
+      {edit && <form className="a-form" onSubmit={(event) => { event.preventDefault(); void saveItemEdit() }}>
+        <div className="a-fields">
+          <label>名稱<input value={edit.name} onChange={(event) => setItemEdit({ ...edit, name: event.target.value })} /></label>
+          <label>金額（{item.currency}）<input inputMode="decimal" value={edit.amount}
+            onChange={(event) => setItemEdit({ ...edit, amount: event.target.value })} /></label>
+          <label>預計入帳日<input type="date" value={edit.expected_date}
+            onChange={(event) => setItemEdit({ ...edit, expected_date: event.target.value })} /></label>
+          <label>條件<input value={edit.condition} onChange={(event) => setItemEdit({ ...edit, condition: event.target.value })} /></label>
+          <label>狀態<select value={edit.status} onChange={(event) => setItemEdit({ ...edit, status: event.target.value as ReviewStatus })}>
+            <option value="pending_review">待確認</option>
+            <option value="confirmed">已確認</option>
+          </select></label>
+        </div>
+        {itemEditFooter('幣別不能修改，幣別錯誤請刪除後重新匯入。日期留空代表日期未定。')}
+      </form>}
+    </li>
+  }
+
   function renderRecord(item: Obligation) {
     const net = formatMoney(item.net_amount)
     const gross = formatMoney(item.gross_amount)
@@ -329,9 +574,10 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
           {editing !== item.id && <button className="a-secondary" disabled={locked}
             title={locked ? '已匯出或已收款的款項不能編輯' : undefined}
             onClick={() => startEdit(item)}>編輯</button>}
-          {!locked && <button className="a-delete" onClick={() => askDelete(item)}>刪除</button>}
+          {!locked && <button className="a-delete" onClick={() => askDelete({ kind: 'obligation', item })}>刪除</button>}
         </div>
       </div>
+      {renderDeductions(item, locked)}
       {editing === item.id && form && <form className="a-form" onSubmit={(event) => {
         event.preventDefault()
         void saveEdit(item)
@@ -394,24 +640,10 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
           <h3>收入<span className="a-count">{incomes.length}</span></h3>
           {!incomes.length
             ? <p className="a-empty">目前沒有收入資料。</p>
-            : <ul className="a-records">{incomes.map((item) => <li className="a-record" key={item.id}>
-              <div className="a-record-main">
-                <div className="a-record-head">
-                  <strong>{item.name}</strong>
-                  <span className={`a-badge ${item.status === 'confirmed' ? 'a-badge-received' : ''}`}>
-                    {item.status === 'confirmed' ? '已確認' : '待確認'}</span>
-                </div>
-                <dl className="a-record-meta"><div><dt>預計入帳</dt><dd>{item.expected_date ?? '日期未定'}</dd></div></dl>
-              </div>
-              <div className="a-record-amount">
-                <span className="a-amount-label">金額</span>
-                <strong>{item.currency} {formatMoney(item.amount)}</strong>
-              </div>
-              <div className="a-record-footer"><SourceList evidence={item.source_evidence} /></div>
-            </li>)}</ul>}
+            : <ul className="a-records">{incomes.map(renderIncome)}</ul>}
         </section>
       </>}
-      <DeleteObligationDialog target={deleting} amount={deleting ? formatMoney(deleting.net_amount) : ''}
+      <DeleteObligationDialog target={deleteTarget(deleting)}
         busy={deleteBusy} error={deleteError} onCancel={() => setDeleting(null)} onConfirm={() => void confirmDelete()} />
     </section>
   )

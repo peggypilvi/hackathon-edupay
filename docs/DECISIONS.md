@@ -337,10 +337,21 @@ B 只改了測試，D 的程式沒動：
   11. 已套用的折扣不是抵扣（2026-12-03 新增）：文件說已套用或已包含在金額內的折扣、減免，不建立抵扣。實測 13 號時模型把「USD 40 早鳥折扣已套用」建成 40 的抵扣，使用者確認後會少付 40。
   12. 一個日期一筆（2026-12-03 新增，A 決定）：同一份文件中，付給同一收款方、截止日相同的費用合為一筆款項（金額相加）；截止日不同就分開。收入同理：不同日期或不同條件的分期是多筆收入，不可加總。只有文件寫明且相同的日期才合併；抵扣若針對其中一項，連到合併後的款項。理由：後續資金與換匯計算以日期為單位，同一天付出或收到的錢就是一筆。實測 16 號時模型把兩期津貼合成 2,400、日期取第二期，第一期 9-15 的 1,200 消失。`a_demo` 預期因此改為 11 號 2 筆（訂金 400；尾款 1,800＋教材 150＝1,950）、13 號 1 筆（445），全組 6 筆款項、6 個截止日，總額 3,985 不變。
   13. `excluded` 的 `reason` 也要用繁體中文（2026-12-03 補強第 9 條）：實測 12、15 號時理由是英文。
+  14. 只有帳單建立款項（2026-12-03 新增）：只為「這份文件要求付款」的費用建立款項。文件說已列在別張帳單或帳戶上、不需另外付款，或只是提到別張帳單的餘額（例如「你更新後的學費餘額是…」），都不建立款項，放進 `excluded`；對這種費用的減免（補助、保險豁免）也放 `excluded`，因為它要減的帳單不在這份文件。針對 B 的 04（保險通知被建成 1,450 款項，又把豁免建成 1,450 抵扣）與 06（補助通知自建 16,830 的學費款項，會和 03 重複）。
+  15. 付款時程表裡的押金是其中一期（2026-12-03 新增）：各期加總等於總額的付款表，每一期都是一筆款項；表裡「計入總額」的押金也是其中一期，其他各期已經扣掉它，不可再建成抵扣。針對 B 的 02（把 300 押金建成第一期的抵扣，確認後會重複扣）。
+  16. 文件寫出「扣除後應繳」時用應繳金額（2026-12-03 新增）：文件寫明扣掉某筆抵用後的應繳金額（例如「扣除訂金後應繳」），`gross_amount` 用那個應繳金額，該抵用放 `excluded` 視為已套用，不建抵扣。針對 B 的 03（模型抽成 16,830 加 500 抵扣；預期是 16,330、訂金放 `excluded`，與 B 的 answer key 一致）。
+  - **預期檔修正（2026-12-03）：**`expected/sample_02_housing_contract.json` 補上收款資料。對照 B 在 `origin/backup-before-replace` 的原始檔 `data/mock_docs/src/02_housing_contract.typ`，付款方式段落寫有 Beneficiary「Calloway Ridge University — Residential Life」、Account No.「0000-4417-2093」、SWIFT「CSFBUS00」，模型照抄正確，是 A 寫預期檔時漏了。三期住宿款都帶這三個鍵；單元測試的「文件有寫收款資料」清單加入 02。
+  17. 會把整筆款項扣到 0 的抵扣不採用（2026-12-03 新增，程式規則，不靠 prompt）：抵扣連到同文件的款項、且金額大於或等於該款項時，移到 `excluded`（中文原因：可能是把這筆付款本身當成了抵扣，若確實要抵扣請在確認頁手動連結）。針對 B 的 01：第 10 條 prompt 規則已禁止，模型仍會把「之後會抵學費的 500 訂金」連到訂金自己。部分抵扣（小於款項金額）照常保留。同時把「帳單不在這份文件」的原因改成中文。
+  - 第 14、16 條的 prompt 另加具體說明：補助／獎學金通知不是帳單，即使寫了剩餘餘額；「扣除後應繳」附一個與測試資料無關的數字範例（10,000、1,000、9,000）。
+  - **AWS PDF 重跑（2026-12-03，同一時段）：**
+    - 加第 14–16 條後：B 3/6（02、04、05 通過）；`a_demo` 6/6。01 這次又把訂金連到自己（前一輪通過，模型每次不穩定），因此加了第 17 條。
+    - 加第 17 條與具體說明後：**B 4/6**（01、02、04、05 通過）；**`a_demo` 6/6**，11 號同文件內的 500 補助仍正確連到 09-01 那筆。
+    - **仍失敗、不再用 prompt 追：**03 用了扣除後的 16,330，卻同時建 500 抵扣（待確認；使用者若勾選確認會重複扣到 15,830）；06 仍從補助通知建一筆 14,330 學費（會和 03 重複，使用者需在確認頁按「移除此款項」）。三版 prompt 都改不過來，判斷是 Haiku 4.5 的限制。可行的後續：換較強的模型（需 D 與全隊同意、確認配額），或在確認頁加提醒；demo 若只用 `a_demo` 不受影響。
+    - 本節今天共 42 次推論，全為合成文件，每次測完回到 Mock。
   - **AWS PDF 實測（2026-12-03，Haiku 4.5，us-west-2，經網頁同一支 import API 上傳 PDF，一次一份）：**
     - `a_demo` 11–16：加第 11–13 條前 4/6 通過（13、16 失敗）；加入後 **6/6 通過**，並人工核對日期、抵扣連結（500 連到 09-01 那筆）、16 號兩期日期與條件、`excluded` 原因為中文。
     - B 的 01–06（同一時段、同一版程式）：新 prompt **2/6 通過**（01、05）；換回 HEAD 的舊 prompt 對照為 **0/6**（舊版另把 05 兩期獎學金合成 150,000、02 三期住宿合成 7,600、01 憑空多出一筆 25,830）。所以第 11–13 條沒有造成退步。
-    - B 組仍失敗、**尚未處理**的情形（新舊 prompt 都有）：02 把「押金已計入總費用」的 300 建成抵扣；03 以 16,830 加 500 抵扣表示（淨額同為 16,330，但預期是 16,330 且訂金放 `excluded`）；04 把保險 1,450 另建款項，並把豁免建成 1,450 抵扣；06 在補助通知裡自建一筆學費款項（會和 03 的學費重複）。另外 02 文件寫有受款人、SWIFT、帳號，模型照抄，但 `expected/sample_02` 沒有收款資料，預期檔可能要補，需對照原文確認。
+    - B 組仍失敗的情形（新舊 prompt 都有；2026-12-03 以第 14–16 條與 02 預期檔修正處理，待 AWS 重跑）：02 把「押金已計入總費用」的 300 建成抵扣；03 以 16,830 加 500 抵扣表示（淨額同為 16,330，但預期是 16,330 且訂金放 `excluded`）；04 把保險 1,450 另建款項，並把豁免建成 1,450 抵扣；06 在補助通知裡自建一筆學費款項（會和 03 的學費重複）。另外 02 文件寫有受款人、SWIFT、帳號，模型照抄，但 `expected/sample_02` 沒有收款資料，預期檔可能要補，需對照原文確認。
     - 每份只跑一次，模型輸出每次可能不同。共 18 次推論，全為合成文件。
   7. 收款資料（2026-12-02 新增）：prompt 要求文件寫明收款人、銀行代碼（SWIFT/BIC）、帳號時照原文抄寫，沒寫就省略，不推測、不補齊、不改格式。抽取層只保留 D 的 H2 讀取的三個鍵 `recipient_name`、`recipient_bank_code`、`account_number`，去除前後空白，丟棄其他鍵與非字串值；一個都沒有時整個 `recipient_details` 省略，由使用者在確認頁手動輸入。
 - **決定（A）：**文件寫「Potential award … subject to approval」這類尚未核准、尚未確定要支出的金額，放 `excluded`，不是抵扣。使用者核准後可在確認頁連結，淨額 16,330 → 14,330。
@@ -469,6 +480,46 @@ B 只改了測試，D 的程式沒動：
 - **驗證：**`tests/integration/test_document_payment.py` 新增 5 個（刪除款項與抵扣但保留收入與文件、重新確認可復原、409／404／422 與跨使用者、清除 B 選定方案並重規劃其餘款項、重規劃失敗仍刪除）；`tests/integration/test_document_payment_postgres.py` 新增 1 個，在 PostgreSQL 16 驗證有抵扣與選定方案時外鍵不會擋下刪除。Docker 全套 349 passed、9 skipped；PostgreSQL 全套 358 passed；前端 `tsc` 與 container build 通過。沒有在瀏覽器實際操作。
 - **不在這次範圍：**編輯或刪除單筆抵扣與收入；確認頁上「移除此款項」按鈕的位置。
 
+## 2026-12-03｜A 回報：總覽頁顯示固定示範資料，與其他頁不一致（請 D 處理）
+- **問題：**總覽頁（`/dashboard`）的數字和其他頁對不上。使用者上傳、確認、編輯或刪除款項，連結或新增帳戶後，總覽頁都不會變。
+- **原因：**`frontend/src/app/main.tsx` 的 `FixturePage` 以 `getDemo()` 呼叫 `GET /api/v1/dashboard`，而 `backend/app/main.py` 的 `/dashboard` 直接回傳 `fixtures/demo.json`（註解寫明「只提供固定的合成 fixture，不含使用者資料」）。所以總覽頁永遠顯示：
+  - 付款時程：學費 USD 16,830（2027-07-15）、住宿 USD 4,000（2027-08-15），而且是原始金額（`gross_amount`），不扣抵扣。
+  - 可用資金：BANK_A TWD 500,000、BANK_B USD 5,000。
+  - 參考匯率：USD 32.0，時間固定為 2026-12-02 10:00。
+- **其他頁的來源（使用者自己的即時資料）：**繳費管理用 A 的 `GET /obligations`、`/incomes`（淨額）；資金與現金流用 B 的 `GET /accounts`、`/funding/summary`；付款方案與智慧換匯用 C 的 `get_rates`（各銀行牌告平均，抓不到才退回 fixture）。
+- **A 的建議（D 決定）：**總覽頁改讀各模組既有的 API，不需要新增後端端點：
+  - 付款時程：A 的 `GET /api/v1/obligations`，顯示 `net_amount` 與 `due_date`（必要時加 `latest_send_date`），排除 `sent`／`received` 或分開標示。
+  - 可用資金：B 的 `GET /api/v1/funding/summary`（`balances_by_currency`、`accounts[]`）或 `GET /api/v1/accounts`，由 B 決定哪個適合總覽。
+  - 參考匯率：C 的 `GET /api/v1/fx/rates`（不帶 `currency` 時回所有幣別）。
+  - 以上端點都需要 session，總覽頁要和其他頁一樣先建立 session；沒有資料時顯示空狀態，例如「尚未建立款項，請到繳費管理上傳文件」。
+  - 改完後 `/api/v1/dashboard` 與 `fixtures/demo.json` 是否保留（B 的 `market_inputs` 仍讀 `fixtures/demo.json` 的付款規則，不能直接刪檔），以及 `tests/test_starter.py` 對 `/dashboard` 的檢查要不要調整，由 D 決定。
+- **影響範圍：**D 的 `frontend/src/app/main.tsx`（`FixturePage`）與 `frontend/src/shared/api.ts`（`getDemo`）；可能還有 `backend/app/main.py` 的 `/dashboard` 與 `tests/test_starter.py`。A、B、C 的 API 不用改，只是多一個讀取的地方。
+- **狀態：**待 D 回覆。A 沒有修改任何檔案。
+
+## 2026-12-03｜A 新增：編輯與刪除單筆抵扣與收入（A 實作，請 B、C、D 審查）
+- **背景：**確認後的抵扣與收入之前不能改，只能刪掉整筆款項重新匯入。例如模型把訂金建成它自己的抵扣、使用者又勾了確認，淨額就錯了而且清不掉；待核准的補助核准後，也沒有地方把它改成已確認。
+- **新增端點（只新增，不改既有端點）：**
+  - `GET /api/v1/deductions`：使用者的所有抵扣（`id`、`obligation_id`、`amount`、`currency`、`condition`、`effective_status`、來源）。`GET /obligations` 的格式不變。
+  - `PATCH /api/v1/deductions/{id}`：可改 `amount`（十進位字串、大於 0）、`condition`、`effective_status`（`pending_review`／`confirmed`）。幣別與所屬款項不能改（掛錯款項就刪掉重新匯入）。
+  - `DELETE /api/v1/deductions/{id}?expected_revision=N`。
+  - `PATCH /api/v1/incomes/{id}`：可改 `name`、`amount`、`expected_date`（可清空）、`condition`、`status`；幣別不能改。
+  - `DELETE /api/v1/incomes/{id}?expected_revision=N`。
+  - 回應都帶 `plan_update`；抵扣的回應另帶更新後的 `obligation`。
+- **版本（不需要 migration）：**抵扣與收入表沒有自己的 `revision` 欄位。
+  - 抵扣改變的是所屬款項的淨額，所以 `expected_revision` 用**所屬款項的 revision**。在同一把款項列鎖（`lock_obligation` 的 `FOR UPDATE`）下檢查並遞增款項 revision 與使用者 `UserRevision`。所屬款項為 `sent`／`received` 時回 409 `OBLIGATION_LOCKED`，比照編輯款項。
+  - 收入不屬於任何款項，`expected_revision` 用**使用者 revision**（就是 `GET /incomes` 回傳的 `revision`），只檢查、**不遞增**（2026-12-03 A 決定）。理由：收入不影響任何付款成本，但 B 的選定方案與 D 的草稿都記錄使用者 revision，遞增會讓使用者無故重選付款方案。檢查仍保留，所以 A 的其他修改（例如編輯款項）之後，舊頁面要重新載入才能改收入。編輯時鎖住該筆收入列。A 假設不會有同一人在兩個分頁同時改同一筆收入；真要擋住需在收入表加 revision 欄位（migration）。
+  - 沒有實際變更時不遞增，回 `skipped`（`NO_CHANGES`）。錯誤：409 `STALE_REVISION`、404（不存在或屬於別人）、422（格式錯誤、帶不可改的欄位）。
+- **給 B：**B 不需要改。編輯或刪除收入不遞增使用者 revision，所以 B 的選定付款方案不會過期（測試 `test_income_changes_keep_the_selected_payment_option`）；B 的現金流照常即時讀 `get_incomes`。編輯或刪除抵扣會改款項淨額，選定方案照常過期，與編輯款項相同。
+- **給 C：**C 沒有抵扣或收入的事件，A 暫時送 `obligation_edited`（與刪除款項相同）。抵扣變動確實會改款項淨額，說明文字大致合適；收入變動則不精確。請 C 一併考慮「A 新增：刪除待繳款項」提到的新事件類型（例如 `obligation_deleted`、`income_changed`）。
+- **給 D：**抵扣的編輯與刪除使用和 H2 確認相同的款項列鎖；PostgreSQL 測試確認 H2 持鎖時，A 的抵扣編輯會等待。D 的草稿記錄的款項 revision 會因此改變，舊草稿會被版本檢查擋下（預期行為）。
+- **前端：**繳費總覽的每筆款項下方列出它的抵扣（金額、已確認／待確認、條件，未確認的會註明不從應繳扣除），每筆有「編輯」「刪除」；款項已匯出或已收款時不顯示。收入每筆也有「編輯」「刪除」。刪除共用原本的確認對話框，說明這次會刪掉與保留什麼，刪除已確認的抵扣時會寫出應繳金額會增加多少。每次修改後頁面會重新載入，避免拿舊版本送出。
+- **驗證：**
+  - `tests/integration/test_document_payment.py` 新增 8 個測試（展開後 21 個案例）：列出抵扣；把待核准補助改成已確認後淨額 16,330 → 14,330；改金額與條件；刪除錯誤抵扣後淨額回到原始金額；422 格式錯誤（數字金額、0、改幣別、改所屬款項、未知狀態、空 body）；款項版本 409、不存在 404、別人的抵扣 404、已匯出款項 409；收入的編輯、版本 409、沒變更不遞增、刪除；別人的收入 404。
+  - `tests/integration/test_document_payment_postgres.py` 新增 1 個：H2 持鎖時抵扣編輯會等待，放開後成功。
+  - Docker 全套 373 passed、10 skipped；PostgreSQL 全套 383 passed；`tsc` 通過。改為收入不遞增 revision 後：新增上述 B 選定方案測試，Docker 378 passed、10 skipped；PostgreSQL 388 passed。
+  - 以 Chrome 自動操作實際畫面（新的訪客 session、Mock 模式）：把待確認的 2,000 改成已確認後顯示 14,330；從對話框刪掉 500 抵扣後顯示 14,830；收入改成 1,300；刪除收入；頁面沒有錯誤訊息。
+- **不在這次範圍：**新增抵扣或收入（仍從文件匯入或手動表單建立）；把抵扣改掛到別的款項。
+
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
 
@@ -487,7 +538,9 @@ B 只改了測試，D 的程式沒動：
 | A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | A 已回覆（2026-12-03），待 D 回覆三點 |
 | D | 確認新增 `scripts/aws-demo/` 一鍵切換腳本；評估映像檔加入 `botocore[crt]` 讓容器自行更新 `aws login` 憑證 | 「A 新增 scripts/aws-demo/ 一鍵切換 AWS 模式」 | 待回覆 |
 | D | 把 demo 文件組 `a_demo`（A 的 5 份英文繳費單與 1 份生活津貼通知）加入 AWS 白名單 | 「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」 | **A 已代改 D 的 `approved_documents.py` 一行（2026-12-03），請 D 事後審查** |
+| D | 總覽頁改讀各模組的即時 API，不再顯示 `fixtures/demo.json` 的固定資料（與其他頁數字不一致） | 「A 回報：總覽頁顯示固定示範資料，與其他頁不一致」 | 待回覆 |
 | B、C、D | 審查新端點 DELETE /obligations/{id}（刪除待繳款項）；B 決定是否提供不 commit、不通知的 `clear_selection`；C 決定是否新增 `obligation_deleted`；D 決定是否擋下已有 H2 模擬交易的款項 | 「A 新增：刪除待繳款項」 | 待回覆 |
+| B、C、D | 審查新端點：抵扣的 GET／PATCH／DELETE、收入的 PATCH／DELETE（編輯與刪除單筆抵扣與收入）；C 決定是否新增事件類型（B 不需處理：編輯收入不會讓選定方案過期） | 「A 新增：編輯與刪除單筆抵扣與收入」 | 待回覆 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |

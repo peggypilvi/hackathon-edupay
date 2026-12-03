@@ -24,7 +24,12 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 | A | POST /documents/import | multipart files[]? and/or manual? | extraction_id, extraction_status, proposed_obligations[], deductions[], incomes[], excluded[], evidence[] |
 | A | POST /documents/{id}/confirm | edited extraction, expected_revision | obligations[], deductions[], incomes[], event_id, plan_update |
 | A | GET /obligations | — | obligations[] 含 net_amount/latest_send_date |
-| A | GET /incomes | — | incomes[] |
+| A | GET /incomes | — | incomes[]；envelope 的 revision 是使用者 revision，編輯或刪除收入時當 expected_revision |
+| A | GET /deductions | — | deductions[]（id,obligation_id,amount,currency,condition,effective_status,來源） |
+| A | PATCH /deductions/{id} | expected_revision（所屬款項的 revision）＋ amount／condition／effective_status；不可改幣別與所屬款項 | deduction,obligation,plan_update（A 提案，待 B/C/D 審查，見 DECISIONS） |
+| A | DELETE /deductions/{id} | expected_revision（query，所屬款項的 revision） | id,removed,obligation,plan_update |
+| A | PATCH /incomes/{id} | expected_revision（使用者 revision，只檢查不遞增，B 的選定方案不會因此過期）＋ name／amount／expected_date／condition／status；不可改幣別 | income,plan_update |
+| A | DELETE /incomes/{id} | expected_revision（query，使用者 revision） | id,removed,plan_update |
 | A | PATCH /obligations/{id}/status | status, expected_revision | obligation |
 | A | DELETE /obligations/{id} | expected_revision（query）；只限待繳款項，`sent`／`received` 回 409 `OBLIGATION_LOCKED` | id,removed,removed_deductions,selection_cleared,plan_update（A 提案，待 B/C/D 審查，見 DECISIONS） |
 | A | PATCH /obligations/{id} | expected_revision＋要改的欄位（name、payee、gross_amount、due_date、allowed_methods、reference_no、recipient_details；不可改 currency；allowed_methods 只接受 wire／card／third_party／ach） | obligation＋plan_update（A 提案，B/C 已同意，待 D 審查，見 DECISIONS） |
