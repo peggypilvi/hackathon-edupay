@@ -84,3 +84,5 @@ docker compose -f docker-compose.yml -f docker-compose.aws-demo.local up -d --no
 ```
 
 AWS 不可用或檔案未核准時，繼續使用人工確認。結束時以 `BEDROCK_MODE=mock docker compose up -d --no-deps --force-recreate api` 回到共用 Mock 設定。
+
+用 `aws login` 建立的 profile（設定檔有 `login_session`）掛進容器後讀不到，因為 API 映像檔沒有 `awscrt`。A 改用 CLI 匯出的短期憑證，完整的 Windows／PowerShell 步驟與常見錯誤見 [A 的 AWS 入口](tasks/A_DOCUMENT_PAYMENT.md)。
