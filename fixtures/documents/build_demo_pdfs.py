@@ -1,11 +1,13 @@
-"""Build the demo document set `a_demo` (fictional bills for an exchange student) as PDFs via Chrome.
+"""Build the demo document set `a_demo` (fictional bills and a stipend letter for an exchange student) as PDFs via Chrome.
 
     python fixtures/documents/build_demo_pdfs.py            # writes demo_set/*.pdf and updates manifest.json
+    python fixtures/documents/build_demo_pdfs.py --only 16_living_stipend_letter.pdf   # one new document
     EDUPAY_CHROME=/path/to/chrome python fixtures/documents/build_demo_pdfs.py
 
 Chrome embeds a creation time, so every run produces different bytes and new SHA-256 values in the
 manifest. Build once, commit the PDFs, and do not rebuild them unless the documents must change
-(the server-side allowlist is keyed by the hash). `document_text()` gives the same content as plain
+(the server-side allowlist is keyed by the hash). Use `--only` when adding a document, so the
+existing PDFs and their manifest entries stay as they are. `document_text()` gives the same content as plain
 text for `check_extraction.py`, which can only send text to the Gateway.
 
 Everything here is fictional: people, institutions, banks, SWIFT codes and account numbers.
@@ -13,6 +15,7 @@ Everything here is fictional: people, institutions, banks, SWIFT codes and accou
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import html
 import json
@@ -177,12 +180,34 @@ DOCUMENTS["15_bookstore_preorder_invoice.pdf"] = page(
     "<p><b>ACH / e-check</b> (U.S. bank accounts only).</p></div>",
 )
 
+# 6. Income only: a stipend paid to the student, which is not a deduction of any bill.
+DOCUMENTS["16_living_stipend_letter.pdf"] = page(
+    "#6b1f2a", "Calloway Ridge University", "Office of Global Engagement · Scholarships & Stipends · global@cru.example",
+    "STIPEND AWARD LETTER", "Global Exchange Living Stipend, Fall 2027",
+    [("Student", f"{STUDENT} (Student ID {STUDENT_ID})"), ("Award no.", "GELS27-0415"),
+     ("Letter date", "December 4, 2026"), ("Award period", "Fall 2027 semester")],
+    f"<p>Dear {STUDENT},</p>"
+    "<p>We are pleased to inform you that you have been awarded a Global Exchange Living Stipend of "
+    "USD 2,400.00 for the Fall 2027 semester.</p>"
+    "<p>The stipend is paid directly to you to help with living expenses. It is not applied to your "
+    "university charges and does not reduce any amount on your program fee statement.</p>"
+    "<h2>Payment schedule</h2><table><tr><th>Installment</th><th>Payment date</th><th class='num'>Amount (USD)</th></tr>"
+    + rows([("First installment", "September 15, 2027", "1,200.00"),
+            ("Second installment", "November 15, 2027", "1,200.00")])
+    + rows([("Total award", "", "2,400.00")], "total") + "</table>"
+    "<p>The second installment is paid only if you remain enrolled full-time (at least 12 credits) on November 1, 2027.</p>"
+    "<h2>How you will be paid</h2><div class='box'>"
+    "<p>Direct deposit to the U.S. bank account you register in the student portal by August 31, 2027.</p>"
+    "<p>No action is needed to accept this award. Keep this letter for your records.</p></div>",
+)
+
 SCENARIOS = {
     "11_study_tour_statement.pdf": "Demo centrepiece: three obligations (deposit 400, balance 1,800, materials 150), an approved 500 award credited to the balance in the same document, and complete wire instructions (beneficiary, SWIFT, account, reference).",
     "12_orientation_invoice.pdf": "Orientation fee 650 paid through a third-party service or card. An optional 85 airport add-on is billed elsewhere and must not become an obligation.",
     "13_arrival_services_invoice.pdf": "Two obligations in one invoice (pickup 85, temporary housing 360), card only. A 40 early booking discount is already included and must not be deducted again.",
     "14_document_courier_invoice.pdf": "Express courier fee 120, card only, earliest deadline (2027-02-15).",
     "15_bookstore_preorder_invoice.pdf": "Textbooks 420 with wire, card and ACH (U.S. accounts only); bank details for the wire; student discount already included.",
+    "16_living_stipend_letter.pdf": "Income only: a USD 2,400 living stipend paid to the student in two installments of 1,200 (2027-09-15, and 2027-11-15 only if still enrolled full-time). Not a deduction of any bill, so no obligation or deduction.",
 }
 
 
@@ -213,18 +238,25 @@ def find_chrome() -> str:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("--only", nargs="+", metavar="FILENAME", choices=sorted(DOCUMENTS),
+                        help="build only these documents; other a_demo PDFs and manifest entries are kept")
+    args = parser.parse_args()
+    selected = args.only or list(DOCUMENTS)
     chrome = find_chrome()
     OUT_DIR.mkdir(exist_ok=True)
     manifest_path = HERE / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest.setdefault("sets", {})["a_demo"] = {
-        "description": "Fictional bills for the exchange-student demo (Fall 2027 extras that do not overlap B's 01-06).",
+        "description": "Fictional bills and a stipend letter for the exchange-student demo (Fall 2027 extras that do not overlap B's 01-06).",
         "author": "A",
         "generated_by": "fixtures/documents/build_demo_pdfs.py (HTML printed to PDF by Chrome; bytes differ per build)",
     }
-    manifest["documents"] = [e for e in manifest["documents"] if e.get("set") != "a_demo"]
+    manifest["documents"] = [e for e in manifest["documents"]
+                             if not (e.get("set") == "a_demo" and e.get("filename") in selected)]
     with tempfile.TemporaryDirectory() as tmp:
-        for filename, markup in DOCUMENTS.items():
+        for filename in selected:
+            markup = DOCUMENTS[filename]
             source = Path(tmp) / filename.replace(".pdf", ".html")
             source.write_text(markup, encoding="utf-8")
             target = OUT_DIR / filename
@@ -240,6 +272,11 @@ def main() -> None:
                 "expected": f"expected/demo_{stem}.json", "scenario": SCENARIOS[filename],
             })
             print(filename, len(content), hashlib.sha256(content).hexdigest()[:12])
+    # Keep a_demo entries in document order no matter which ones were rebuilt.
+    order = {name: index for index, name in enumerate(DOCUMENTS)}
+    others = [e for e in manifest["documents"] if e.get("set") != "a_demo"]
+    demo = sorted((e for e in manifest["documents"] if e.get("set") == "a_demo"), key=lambda e: order[e["filename"]])
+    manifest["documents"] = others + demo
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 

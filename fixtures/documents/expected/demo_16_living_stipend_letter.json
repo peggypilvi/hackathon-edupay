@@ -1,0 +1,33 @@
+{
+  "proposed_obligations": [],
+  "deductions": [],
+  "incomes": [
+    {
+      "id": "d0000016-0000-4000-8000-000000000001",
+      "name": "Global Exchange Living Stipend - first installment",
+      "currency": "USD",
+      "amount": "1200",
+      "expected_date": "2027-09-15",
+      "condition": null,
+      "status": "pending_review",
+      "evidence": [
+        {"page_number": 1, "quote": "First installment September 15, 2027 1,200.00", "field_path": "amount"}
+      ]
+    },
+    {
+      "id": "d0000016-0000-4000-8000-000000000002",
+      "name": "Global Exchange Living Stipend - second installment",
+      "currency": "USD",
+      "amount": "1200",
+      "expected_date": "2027-11-15",
+      "condition": "須在 2027-11-01 仍為全時註冊（至少 12 學分）才會發放",
+      "status": "pending_review",
+      "evidence": [
+        {"page_number": 1, "quote": "Second installment November 15, 2027 1,200.00", "field_path": "amount"},
+        {"page_number": 1, "quote": "The second installment is paid only if you remain enrolled full-time (at least 12 credits) on November 1, 2027.", "field_path": "condition"}
+      ]
+    }
+  ],
+  "excluded": [],
+  "evidence": []
+}

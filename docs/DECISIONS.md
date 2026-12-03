@@ -440,6 +440,7 @@ B 只改了測試，D 的程式沒動：
   | `15_bookstore_preorder_invoice.pdf` | 97533 | `65c42ab761d83374…` |
   完整雜湊在 `fixtures/documents/manifest.json`。Chrome 產生的 PDF 每次位元組不同，A 不會再重新產生；若內容必須修改，A 會更新 manifest 並再通知 D。
 - **影響範圍：**只改 D 的白名單條件；不改 Gateway 傳輸、API、schema 或 migration。`backend/Dockerfile` 已複製整個 `fixtures/`，映像檔內已有這 5 份（A 驗證雜湊一致）。
+- **補充（2026-12-03）：**`a_demo` 新增第 6 份 `16_living_stipend_letter.pdf`（生活津貼通知，只有收入：USD 1,200 於 2027-09-15、1,200 於 2027-11-15，第二筆須仍為全時註冊）。用 `build_demo_pdfs.py --only` 單獨產生，11–15 的 PDF 與雜湊沒有改變。白名單若照請求以組別放行，D 不需要另外處理。
 - **A 已驗證：**`tests/integration/test_demo_set_acceptance.py` 以預期 JSON 走匯入與確認 API（8 筆款項、淨額 3,485、尾款 1,300、收款資料、付款方式、兩個陷阱不重複計算）；`tests/unit/test_document_fixtures.py` 檢查雜湊、原文與 demo 需求。API 映像檔內全套 333 passed、6 skipped。尚未用 AWS 實測；加入白名單前可用 `check_extraction.py --demo` 先測文字版。
 - **狀態：**待 D 處理。D 完成後，A 會在 D 協調的時段用 AWS 實測 11 號。
 
@@ -472,7 +473,7 @@ B 只改了測試，D 的程式沒動：
 | D | 確認 A 修改 `backend/Dockerfile`（多複製 `fixtures/documents/`，修正 CI 失敗） | 「A 修正 CI：API 映像檔加入 fixtures/documents/」 | 已解決（D 改為 `COPY fixtures/`） |
 | A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | A 已回覆（2026-12-03），待 D 回覆三點 |
 | D | 確認新增 `scripts/aws-demo/` 一鍵切換腳本；評估映像檔加入 `botocore[crt]` 讓容器自行更新 `aws login` 憑證 | 「A 新增 scripts/aws-demo/ 一鍵切換 AWS 模式」 | 待回覆 |
-| D | 把 demo 文件組 `a_demo`（A 的 5 份英文繳費單）加入 AWS 白名單 | 「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」 | 待回覆 |
+| D | 把 demo 文件組 `a_demo`（A 的 5 份英文繳費單與 1 份生活津貼通知）加入 AWS 白名單 | 「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」 | 待回覆 |
 | B、C、D | 審查新端點 DELETE /obligations/{id}（刪除待繳款項）；B 決定是否提供不 commit、不通知的 `clear_selection`；C 決定是否新增 `obligation_deleted`；D 決定是否擋下已有 H2 模擬交易的款項 | 「A 新增：刪除待繳款項」 | 待回覆 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |

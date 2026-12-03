@@ -202,6 +202,17 @@
       "size_bytes": 97533,
       "expected": "expected/demo_15_bookstore_preorder_invoice.json",
       "scenario": "Textbooks 420 with wire, card and ACH (U.S. accounts only); bank details for the wire; student discount already included."
+    },
+    {
+      "id": "demo-16-living-stipend-letter",
+      "set": "a_demo",
+      "filename": "16_living_stipend_letter.pdf",
+      "path": "demo_set/16_living_stipend_letter.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "e0e3884e5b0f0c12964e77978d507ad6e4d50146af722afc739a632e30cc0126",
+      "size_bytes": 95339,
+      "expected": "expected/demo_16_living_stipend_letter.json",
+      "scenario": "Income only: a USD 2,400 living stipend paid to the student in two installments of 1,200 (2027-09-15, and 2027-11-15 only if still enrolled full-time). Not a deduction of any bill, so no obligation or deduction."
     }
   ],
   "sets": {
@@ -220,7 +231,7 @@
       "bytes_unmodified": true
     },
     "a_demo": {
-      "description": "Fictional bills for the exchange-student demo (Fall 2027 extras that do not overlap B's 01-06).",
+      "description": "Fictional bills and a stipend letter for the exchange-student demo (Fall 2027 extras that do not overlap B's 01-06).",
       "author": "A",
       "generated_by": "fixtures/documents/build_demo_pdfs.py (HTML printed to PDF by Chrome; bytes differ per build)"
     }

@@ -203,7 +203,7 @@ def _demo_generator():
 
 
 def test_demo_set_is_registered_with_its_generator():
-    assert len(DEMO_ENTRIES) == 5
+    assert len(DEMO_ENTRIES) == 6
     assert {e["filename"] for e in DEMO_ENTRIES} == set(_demo_generator().DOCUMENTS)
     assert MANIFEST["sets"]["a_demo"]["author"] == "A"
 
@@ -240,6 +240,17 @@ def test_demo_set_covers_different_deadlines_and_payment_methods():
     assert len(obligations) == 8 and len({o.due_date for o in obligations}) == 6
     assert sum((o.gross_amount for o in obligations), Decimal("0")) == Decimal("3985")
     assert {m for o in obligations for m in o.allowed_methods} == {"wire", "card", "third_party", "ach"}
+
+
+def test_demo_stipend_letter_is_income_only():
+    """Paid to the student, so two incomes; it reduces no bill, so no obligation or deduction."""
+    draft = _by_id("demo-16-living-stipend-letter")
+    assert draft.proposed_obligations == [] and draft.deductions == [] and draft.excluded == []
+    first, second = draft.incomes
+    assert (first.currency, first.amount, str(first.expected_date)) == ("USD", Decimal("1200"), "2027-09-15")
+    assert (second.currency, second.amount, str(second.expected_date)) == ("USD", Decimal("1200"), "2027-11-15")
+    assert first.condition is None and second.condition  # only the second one depends on enrolment
+    assert {income.status for income in draft.incomes} == {"pending_review"}
 
 
 def test_checker_flags_missing_or_wrong_recipient_details():

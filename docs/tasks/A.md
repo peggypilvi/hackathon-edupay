@@ -67,6 +67,10 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 **2026-12-01 切回 Bedrock：**A 確認主辦方明確允許使用完全虛構的合成財務文件開發／測試，Region 為 `us-west-2`。已停用 Gemini provider 與其 runtime dependency，文件抽取改以 Bedrock 為預設；模型及新 Sandbox profile 尚待本機驗證。這項許可不代表可將任意使用者上傳送往 AWS：通用上傳仍走手動輸入，待 D 審查可信 fixture provenance 與共用 Gateway 支援後再做文件推論。
 
 ## 進度紀錄
+- 2026-12-03 demo 文件組新增收入文件 `16_living_stipend_letter.pdf`
+  - 內容：同一位學生的生活津貼通知，只有收入（USD 1,200 於 2027-09-15；1,200 於 2027-11-15，須在 11-01 仍為全時註冊），文件明寫不抵扣任何帳單。用來示範「直接給學生的錢是收入，不是抵扣」，對照 11 號的 travel award（抵扣尾款）。
+  - 檔案：`build_demo_pdfs.py` 新增這份與 `--only` 參數（只產生指定文件，其他 PDF 與 manifest 項目不動；11–15 的雜湊確認未變）；`expected/demo_16_living_stipend_letter.json`；manifest 與 README。
+  - 驗證：`test_document_fixtures.py`、`test_demo_set_acceptance.py`、`test_sample_set_acceptance.py` 共 100 passed（新增「只有收入」的單元測試，以及確認後款項不變、收入 2 筆合計 2,400 的整合測試）。PDF 為 1 頁。**未用 AWS 測試**；待 D 把 `a_demo` 加入白名單。
 - 2026-12-03 刪除待繳款項
   - 後端：`payments.service.delete_obligation` 與 `DELETE /obligations/{id}?expected_revision=N`。鎖住款項列並檢查版本與狀態；有 B 選定方案時先呼叫 B 的 `clear_selection`（會 commit 並送 `selection_changed`），再鎖一次重查；刪掉抵扣與款項、使用者版本 +1；之後送 `obligation_edited` 給 C（C 尚無刪除事件）。
   - 前端：繳費總覽待繳款項加「刪除」與確認對話框。

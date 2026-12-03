@@ -18,7 +18,7 @@ Real run (only inside a time slot agreed with D; one process owns the Gateway, t
     python fixtures/documents/check_extraction.py                 # one document (the smallest)
     python fixtures/documents/check_extraction.py --id demo-03-housing-invoice
     python fixtures/documents/check_extraction.py --all           # every a_edge_cases document, paced by the Gateway
-    python fixtures/documents/check_extraction.py --demo          # the five a_demo bills
+    python fixtures/documents/check_extraction.py --demo          # the six a_demo documents
     python fixtures/documents/check_extraction.py --id demo-11-study-tour-statement
 
 Credentials come only from the AWS SDK credential chain. Nothing here reads or prints them.
@@ -107,7 +107,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--id", help=f"manifest id (default {DEFAULT_ID})")
     parser.add_argument("--all", action="store_true", help="run every document in set a_edge_cases")
-    parser.add_argument("--demo", action="store_true", help="run every document in set a_demo (5 requests)")
+    parser.add_argument("--demo", action="store_true", help="run every document in set a_demo (6 requests)")
     parser.add_argument("--show", action="store_true", help="print the model's JSON")
     args = parser.parse_args()
 
