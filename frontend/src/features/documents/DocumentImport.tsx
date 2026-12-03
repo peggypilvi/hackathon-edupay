@@ -80,6 +80,21 @@ const PAYMENT_METHODS: { code: string; label: string }[] = [
 ]
 const METHOD_CODES = PAYMENT_METHODS.map(({ code }) => code)
 
+/** Thousands separators on a decimal string. String-only: amounts are never turned into numbers. */
+function formatMoney(value: string): string {
+  const [whole, fraction] = value.split('.')
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  const decimals = fraction?.replace(/0+$/, '')
+  return decimals ? `${grouped}.${decimals}` : grouped
+}
+
+/** candidate_data only holds non-empty strings. */
+function compact(values: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()))
+}
+
+const EXCLUDED_KIND: Record<string, string> = { obligation: '款項', deduction: '抵扣', income: '收入' }
+
 /** Collapsed list of the document quotes behind an item. Internal document ids are not shown. */
 function Sources({ evidence }: { evidence?: Evidence[] }) {
   const quoted = (evidence ?? []).filter((entry) => entry.quote)
@@ -237,6 +252,44 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
     } : current)
   }
 
+  /** Move a proposed obligation (and deductions that point at it) to the excluded list, so it can be restored. */
+  function removeObligation(index: number) {
+    setReview((current) => {
+      if (!current) return current
+      const item = current.data.proposed_obligations[index]
+      const linked = current.data.deductions.filter((d) => d.obligation_id === item.id)
+      const moved: Review['excluded'] = [
+        {
+          item_type: 'obligation',
+          reason: '你在確認頁移除了這筆款項，確認時不會建立。',
+          candidate_data: compact({
+            name: item.name, payee: item.payee ?? '', currency: item.currency, gross_amount: item.gross_amount,
+            due_date: item.due_date, allowed_methods: item.allowed_methods.join(','), reference_no: item.reference_no ?? '',
+          }),
+          source_document_id: item.source_document_ids?.[0] ?? null,
+          evidence: item.evidence ?? [],
+        },
+        ...linked.map((d) => ({
+          item_type: 'deduction' as const,
+          reason: `原本要從「${item.name}」扣除；該款項已移除，若仍要保留，請重新選擇要扣除的款項。`,
+          candidate_data: compact({ amount: d.amount, currency: d.currency, condition: d.condition ?? '' }),
+          source_document_id: d.source_document_id ?? null,
+          evidence: d.evidence ?? [],
+        })),
+      ]
+      setLinkTargets({}) // indexes shift
+      return {
+        ...current,
+        data: {
+          ...current.data,
+          proposed_obligations: current.data.proposed_obligations.filter((_, i) => i !== index),
+          deductions: current.data.deductions.filter((d) => d.obligation_id !== item.id),
+          excluded: [...current.data.excluded, ...moved],
+        },
+      }
+    })
+  }
+
   function restoreExcluded(index: number) {
     setReview((current) => {
       if (!current) return current
@@ -252,7 +305,10 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
           currency: fields.currency.toUpperCase(),
           gross_amount: fields.gross_amount,
           due_date: fields.due_date,
-          allowed_methods: ['wire'],
+          // Keeps what the user had when the item was removed on this page; defaults to wire otherwise.
+          allowed_methods: (fields.allowed_methods ?? '').split(',').filter((m) => METHOD_CODES.includes(m)).length
+            ? (fields.allowed_methods ?? '').split(',').filter((m) => METHOD_CODES.includes(m)) : ['wire'],
+          reference_no: fields.reference_no || null,
           source_document_ids: excluded.source_document_id ? [excluded.source_document_id] : [],
           evidence: sourceEvidence,
         }]
@@ -385,6 +441,12 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
         {!review.data.proposed_obligations.length && <p>沒有可確認的款項，請補上手動資料後重新匯入。</p>}
         {review.data.proposed_obligations.map((item, index) => <fieldset key={item.id ?? index}>
           <legend>款項 {index + 1}</legend>
+          <div className="a-item-actions">
+            <button type="button" className="a-remove" onClick={() => removeObligation(index)}>
+              移除此款項
+            </button>
+            <span className="a-muted">AI 抽錯或重複時使用（例如已包含在其他帳單內的費用）。</span>
+          </div>
           <label>名稱<input value={item.name} onChange={(event) => updateObligation(index, { name: event.target.value })} /></label>
           <label>收款方<input value={item.payee ?? ''} onChange={(event) => updateObligation(index, { payee: event.target.value })} /></label>
           <label>幣別<input value={item.currency} maxLength={3} onChange={(event) => updateObligation(index, { currency: event.target.value.toUpperCase() })} /></label>
@@ -430,28 +492,59 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
             onChange={(event) => updateIncome(index, { status: event.target.checked ? 'confirmed' : 'pending_review' })} />
             確認此收入</label>
         </fieldset>)}
-        {review.data.excluded.map((item, index) => {
-          const fields = item.candidate_data
-          const canRestore =
-            (item.item_type === 'obligation' && Boolean(fields.name && fields.currency && fields.gross_amount && fields.due_date))
-            || (item.item_type === 'deduction' && Boolean((fields.obligation_id || linkTargets[index]) && fields.amount && fields.currency))
-            || (item.item_type === 'income' && Boolean(fields.name && fields.amount && fields.currency))
-          return <div className="a-excluded" key={`${item.source_document_id ?? 'manual'}-${index}`}>
-            <strong>已排除：{item.reason}</strong>
-            <Sources evidence={item.evidence} />
-            {item.item_type === 'deduction' && !fields.obligation_id && <label>連結到款項
-              <select value={linkTargets[index] ?? ''} onChange={(event) => setLinkTargets({ ...linkTargets, [index]: event.target.value })}>
-                <option value="">請選擇</option>
-                {review.data.proposed_obligations.filter((o) => o.id && o.currency === fields.currency).map((o) =>
-                  <option key={o.id} value={o.id}>{o.name}（本次草稿，{o.due_date}）</option>)}
-                {existing.filter((o) => o.currency === fields.currency).map((o) =>
-                  <option key={o.id} value={o.id}>{o.name}（已確認，{o.due_date}，應付 {o.net_amount}）</option>)}
-              </select></label>}
-            <button type="button" className="a-secondary" disabled={!canRestore} onClick={() => restoreExcluded(index)}>
-              推翻排除並加入草稿
-            </button>
-          </div>
-        })}
+        {review.data.excluded.length > 0 && <section className="a-excluded-list">
+          <h4>不列入的項目（{review.data.excluded.length}）</h4>
+          <p className="a-muted">這些內容不會建立款項、抵扣或收入，只供你核對。若判斷錯了，可以展開把它加回草稿。</p>
+          {review.data.excluded.map((item, index) => {
+            const fields = item.candidate_data
+            const kind = EXCLUDED_KIND[item.item_type ?? ''] ?? '項目'
+            const amount = fields.gross_amount ?? fields.amount
+            const title = fields.name ?? (item.item_type === 'deduction' ? '抵扣' : kind)
+            const needsTarget = item.item_type === 'deduction' && !fields.obligation_id
+            const complete =
+              (item.item_type === 'obligation' && Boolean(fields.name && fields.currency && fields.gross_amount && fields.due_date))
+              || (item.item_type === 'deduction' && Boolean(fields.amount && fields.currency))
+              || (item.item_type === 'income' && Boolean(fields.name && fields.amount && fields.currency))
+            const canRestore = complete && (!needsTarget || Boolean(linkTargets[index]))
+            const targets = [
+              ...review.data.proposed_obligations.filter((o) => o.id && o.currency === fields.currency)
+                .map((o) => ({ id: o.id as string, label: `${o.name}（本次草稿，截止 ${o.due_date}）` })),
+              ...existing.filter((o) => o.currency === fields.currency)
+                .map((o) => ({ id: o.id, label: `${o.name}（已確認，截止 ${o.due_date}，應繳 ${o.currency} ${formatMoney(o.net_amount)}）` })),
+            ]
+            return <div className="a-excluded" key={`${item.source_document_id ?? 'manual'}-${index}`}>
+              <div className="a-excluded-head">
+                <span className="a-tag">{kind}</span>
+                <strong>{title}</strong>
+                {amount && <span className="a-excluded-amount">{fields.currency ?? ''} {formatMoney(amount)}</span>}
+              </div>
+              <p className="a-excluded-reason">不列入的原因：{item.reason}</p>
+              {fields.condition && <p className="a-muted">條件：{fields.condition}</p>}
+              <Sources evidence={item.evidence} />
+              {item.item_type && <details className="a-restore">
+                <summary>判斷錯了？把這筆加回草稿</summary>
+                {!complete
+                  ? <p className="a-muted">AI 沒有抽出足夠的資料（例如金額或截止日），無法直接加回；請改用「手動輸入款項」建立。</p>
+                  : <>
+                    <p className="a-muted">
+                      {item.item_type === 'deduction'
+                        ? '加回後會成為一筆待確認的抵扣；確認匯入時仍要勾選「抵扣已確定生效」，才會從應繳金額扣除。'
+                        : `加回後會成為一筆${kind}，確認匯入時才會建立。`}
+                    </p>
+                    {needsTarget && <label>要從哪一筆款項扣除？
+                      <select value={linkTargets[index] ?? ''} onChange={(event) => setLinkTargets({ ...linkTargets, [index]: event.target.value })}>
+                        <option value="">請選擇款項</option>
+                        {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                      </select></label>}
+                    {needsTarget && !targets.length && <p className="a-muted">沒有同幣別的款項可以扣除。</p>}
+                    <button type="button" className="a-secondary" disabled={!canRestore} onClick={() => restoreExcluded(index)}>
+                      加回草稿
+                    </button>
+                  </>}
+              </details>}
+            </div>
+          })}
+        </section>}
         <button disabled={busy || !(
           review.data.proposed_obligations.length || review.data.deductions.length || review.data.incomes.length
         ) || review.data.proposed_obligations.some((item) => !item.allowed_methods.length)} onClick={confirmImport}>

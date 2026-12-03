@@ -99,6 +99,29 @@
 /* The confirm checkbox has a long explanation, so it wraps unlike other checkboxes. */
 .a-confirm { align-items: flex-start !important; white-space: normal !important; }
 .a-confirm input { margin-top: .2rem; }
+/* Remove a proposed obligation on the confirm page */
+.a-item-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
+.a-item-actions .a-muted { font-size: .82rem; }
+.a-review .a-remove { padding: .3rem .85rem; font-size: .85rem; color: #9a1f32; background: #fff; border: 1px solid #e9b8bf; border-radius: 999px; cursor: pointer; }
+.a-review .a-remove:hover { background: #fde8ea; }
+
+/* Items the AI left out */
+.a-excluded-list { display: grid; gap: .6rem; margin-top: .3rem; }
+.a-excluded-list h4 { margin: 0; font-size: 1rem; }
+.a-excluded-list > .a-muted { margin: 0; font-size: .88rem; }
+.a-excluded-head { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; }
+.a-tag { padding: .05rem .5rem; font-size: .75rem; font-weight: 600; color: #506079; background: #e6eaf0; border-radius: 999px; }
+.a-excluded-amount { margin-left: auto; font-weight: 600; color: #263650; white-space: nowrap; }
+.a-excluded-reason { color: #263650; font-size: .9rem; overflow-wrap: anywhere; }
+.a-restore { font-size: .88rem; }
+.a-restore summary { width: fit-content; cursor: pointer; color: var(--accent, #b3000e); list-style-position: inside; }
+.a-restore[open] { display: grid; gap: .5rem; padding: .6rem .8rem; background: #fff; border-radius: .5rem; }
+.a-restore > button { justify-self: start; }
+/* A <select> is as wide as its longest option; let every level shrink so long option text cannot
+   push the excluded list wider than the screen. */
+.a-excluded-list > *, .a-excluded > *, .a-restore > * { min-width: 0; }
+.a-restore select { width: 100%; max-width: 100%; min-width: 0; padding: .45rem; font: inherit; border: 1px solid #cbd4e0; border-radius: .4rem; }
+.a-excluded { border-left: 3px solid #c5cfdc; }
 .a-excluded { display: grid; gap: .45rem; padding: .8rem; background: #f7f8fb; border-radius: .45rem; }
 .a-excluded p { margin: 0; }
 .a-error { color: #9a1f32; }

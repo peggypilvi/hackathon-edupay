@@ -25,6 +25,8 @@ Omit `allowed_methods` unless the document states payment methods; never return 
 `allowed_methods` may only contain these codes: "wire" (international wire or bank transfer),
 "card" (credit or debit card), "third_party" (a named third-party payment service), "ach" (ACH or
 e-check). Do not write the document's wording there.
+Write `reason` and `condition` in Traditional Chinese (zh-TW) for the user; keep names, amounts,
+dates and evidence quotes exactly as the document writes them.
 Leave `source_document_ids`, `source_document_id` and evidence `document_id` empty; the server
 fills them in. Never put the attachment name there.
 If the document states, for paying an obligation, a beneficiary name, a bank identifier (SWIFT/BIC

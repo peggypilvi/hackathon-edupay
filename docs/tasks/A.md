@@ -112,6 +112,11 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 修正：`backend/Dockerfile` 加一行 `COPY fixtures/documents/ /workspace/fixtures/documents/`。這是 D 的共用檔案，已記入 DECISIONS 待 D 審查。
   - 驗證（與 CI 相同指令）：`docker compose run --rm --no-deps api python -m pytest` 301 passed、6 skipped；映像檔內 13 份文件的 SHA-256 與 manifest 全部一致；`docker compose run --rm --no-deps web npm run build` 成功。先前記錄的「Vite build 在 Windows 本機崩潰」只是本機環境問題，Linux 容器內正常。
   - 之後 A 驗證時改用 CI 的指令，不只跑本機 `.venv`。
+- 2026-12-03 確認頁：重新設計「不列入的項目」並新增「移除此款項」
+  - 起因：實測 04_insurance_notice，模型把已含在學費帳單的 SHIP 保險費 1,450 建成新款項（重複計算），而確認頁無法移除單筆款項；「已排除」區塊的下拉選單與「推翻排除」按鈕看不懂。
+  - 前端（`DocumentImport.tsx`、`documents.css`）：排除項目集中在「不列入的項目（N）」，每筆顯示類型、名稱、金額、原因、條件與收合的文件來源；加回流程收在「判斷錯了？把這筆加回草稿」，說明加回後的結果，選單改為「要從哪一筆款項扣除？」並以幣別與千分位顯示應繳金額；資料不完整時說明無法加回的原因。每筆款項新增「移除此款項」，會連同掛在它下面的抵扣移到排除清單，可再加回（保留付款方式與參考編號）。
+  - prompt：理由與條件改用繁體中文（DECISIONS 抽取規則第 9 條），未用 AWS 重新驗證。
+  - 驗證：`tsc --noEmit` 通過；API 映像檔內後端 307 passed、6 skipped；Playwright 攔截匯入回應，以模擬 04 的草稿操作：選擇款項前「加回草稿」停用、選擇後可用；移除 SHIP 後款項剩 1 筆、其抵扣一併移出、排除項目 2 → 4；1280／400px 無水平溢出（修正下拉選單撐寬造成的 61px 溢出後）。
 - 2026-12-03 繳費總覽依狀態分組，保留歷史款項
   - 只改前端（`PaymentsPage.tsx`、`payments.css`），API 本來就回傳所有狀態的款項，不需修改。
   - 三組：待繳款項（待備款／部分備款／可付款，截止日由近到遠，過了截止日標「已過截止日，尚未繳款」）；已匯出、等待收款確認（依 F8，匯出不等於收款）；已繳清（已收款，由新到舊，預設收合）。各組顯示筆數。
