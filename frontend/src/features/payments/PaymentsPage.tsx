@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { planUpdateMessage } from './planUpdate'
 import './payments.css'
 
 type Status = 'funding_pending' | 'funding_partial' | 'ready' | 'sent' | 'received'
@@ -162,6 +163,7 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
   const [obligations, setObligations] = useState<Obligation[]>([])
   const [incomes, setIncomes] = useState<Income[]>([])
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const [form, setForm] = useState<EditForm | null>(null)
   const [saving, setSaving] = useState(false)
@@ -188,6 +190,7 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
 
   function startEdit(item: Obligation) {
     setError('')
+    setNotice('')
     setEditing(item.id)
     setForm(toForm(item))
   }
@@ -223,7 +226,9 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
         if (payload.error?.code === 'VALIDATION_ERROR') throw new Error('資料格式不正確：名稱不可空白，金額須大於 0。')
         throw new Error(payload.error?.message ?? '款項更新失敗。')
       }
-      setObligations((current) => current.map((row) => row.id === item.id ? payload.data : row))
+      const { plan_update: planUpdate, ...updated } = payload.data
+      setObligations((current) => current.map((row) => row.id === item.id ? updated : row))
+      setNotice(planUpdateMessage(planUpdate) ?? '')
       setEditing(null)
       setForm(null)
     } catch (caught) {
@@ -334,6 +339,7 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
       {state === 'error' && <p role="alert" className="a-error">{error}</p>}
       {state === 'ready' && <>
         {error && <p role="alert" className="a-error">{error}</p>}
+        {notice && <p role="status" className="a-success">{notice}</p>}
         {!obligations.length
           ? <p className="a-empty">目前沒有已確認的款項。上傳文件或手動輸入後，款項會出現在這裡。</p>
           : OBLIGATION_GROUPS.map((group) => {

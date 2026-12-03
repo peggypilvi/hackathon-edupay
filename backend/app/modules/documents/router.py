@@ -27,6 +27,7 @@ from app.modules.documents.service import (
     extraction_response,
     store_extraction,
 )
+from app.modules.payments.planning import replan_after_document_confirmed
 from app.shared.contracts import Envelope
 
 router = APIRouter(prefix="/api/v1", tags=["documents"])
@@ -361,4 +362,6 @@ def confirm_document_import(
         extraction_id=parsed_id,
         request=payload,
     )
-    return Envelope(data=result, revision=result["revision"])
+    # Committed above; ask C to re-plan now instead of waiting for the FX page (a failure is only reported).
+    plan_update = replan_after_document_confirmed(session, user_id, result["event_id"])
+    return Envelope(data={**result, "plan_update": plan_update}, revision=result["revision"])

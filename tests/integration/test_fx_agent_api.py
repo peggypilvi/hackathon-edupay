@@ -20,7 +20,11 @@ from app.modules.documents.service import get_pending_document_events
 
 
 @pytest.fixture
-def env():
+def env(monkeypatch):
+    # A 確認文件後會自動重規劃（DECISIONS「A→C 文件確認後重規劃」）；這裡關掉，讓測試自己驅動 replan
+    from app.modules.documents import router as documents_router
+    monkeypatch.setattr(documents_router, "replan_after_document_confirmed",
+                        lambda *_args: {"status": "skipped", "reason": "DISABLED_IN_TEST"})
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
 

@@ -5,8 +5,8 @@
 | 功能 | Owner | 實作狀態 | Mock 狀態 | API 完成度 | 待整合 |
 |---|---|---|---|---|---|
 | 共用骨架 | D | 可執行 | Dashboard 唯讀合成資料 | `/health`、`/dashboard`、`/demo/status`、`/session`、`/demo/link-huanan` 可用 | 華南 UI 已接 session；A/B 已透過 `attach_session_user` 接上 session |
-| F1 文件匯入與確認 | A | 可獨立驗證 | 預設 Mock；AWS 模式下只有 D 白名單（manifest 中 B 的 01–06）的 PDF 送 Bedrock，其他上傳走人工輸入；一鍵切換見 `scripts/aws-demo/` | import/confirm API 已實作；D demo session 已接入；01 以 AWS PDF 實測成功（2026-12-03） | 02–06 PDF 實測（02 修正後重跑）；確認後自動重規劃待 C 回覆；D 回覆 A 對白名單的三點意見 |
-| F2 繳款總覽 | A | 已整合 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；已使用 B 選定方案到帳工作日計算最晚匯出日；未選／取消／revision 過期會回退；新增 `PATCH /obligations/{id}` 編輯款項（待審查） | 編輯款項待 B／C／D 審查；C 決定編輯後的重規劃觸發方式；刪除款項與編輯抵扣／收入未做 |
+| F1 文件匯入與確認 | A | 可獨立驗證 | 預設 Mock；AWS 模式下只有 D 白名單（manifest 中 B 的 01–06）的 PDF 送 Bedrock，其他上傳走人工輸入；一鍵切換見 `scripts/aws-demo/` | import/confirm API 已實作；D demo session 已接入；01 以 AWS PDF 實測成功（2026-12-03） | 02–06 PDF 實測（02 修正後重跑）；確認後自動重規劃已實作（`document_confirmed`），A 已調整 C 測試的 `env` fixture，待 C 事後審查；D 回覆 A 對白名單的三點意見 |
+| F2 繳款總覽 | A | 已整合 | 合成款項可人工輸入 | obligations/incomes/status API 已實作；已使用 B 選定方案到帳工作日計算最晚匯出日；未選／取消／revision 過期會回退；新增 `PATCH /obligations/{id}` 編輯款項（待審查） | 編輯款項待 D 審查（B、C 已同意；編輯後送 `obligation_edited` 已實作）；刪除款項與編輯抵扣／收入未做 |
 | F3 跨行資金 | B | P0 可驗收：API＋「資金與現金流」頁；帳戶可編輯、卡片與定存細節、保留金額；資金版本與給 D 的快照 | 華南模擬帳戶 API（HNCB）＋合成 Mock 銀行 A/B | `/accounts`、`/connections`、`/funding/summary` 可用；帳戶變更送 C `funding_changed`（回應 `plan_update`） | D H2 接 `funding_snapshot` |
 | F4 現金流與缺口 | B | P0 可驗收：外幣分配／待換金額、12 個月現金流表（缺口、預期收入情境、C 的換匯步驟）已上畫面 | 匯率用 C `get_rates`（fixture＋示範事件）與 C 歷史區間 | `/funding/allocate`、`/cashflow`（含 `fx_plan`、`rates`）可用 | 已接 C 匯率、區間、換匯步驟 |
 | F5 付款比較 | B | P0 可驗收：「付款方案」頁排名、費用明細、不可行原因、華南誘因卡片；可選定方案；各銀行官網牌告與收費表 | 元大、玉山牌告自動更新（真實）；收費與卡片附來源與核對等級；信用卡／第三方仍用 C 的示範匯率 | `/obligations/{id}/options`、`PUT/DELETE /obligations/{id}/selected-option` 可用 | D H2 用選定快照；正式費率表（C 匯率已接） |

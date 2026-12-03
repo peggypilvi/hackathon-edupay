@@ -20,7 +20,7 @@ Owner: A · branch `feat/document-payment` · F1 F2 F8
 - [ ] F2 刪除款項、編輯抵扣與收入（下一步，尚未設計）。
 - [x] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
 - [x] 建立確認事件 outbox，驗證確認重試與事件失敗後可重試。
-- [x] 由 C 消費文件確認事件並執行重規劃，完成端到端整合（API／後端層）。C 的 `process_pending_documents` 與 `/agent/replan/pending` 讀取 A 的 `get_pending_document_events`；`tests/integration/test_fx_agent_api.py` 涵蓋確認→重規劃（16330→14330）、事件去重、過期 revision 409、失敗後重試與使用者隔離。尚未做：確認後前端自動觸發重規劃（目前只能從智慧換匯頁手動觸發，需與 C 協調）。
+- [x] 由 C 消費文件確認事件並執行重規劃，完成端到端整合（API／後端層）。C 的 `process_pending_documents` 與 `/agent/replan/pending` 讀取 A 的 `get_pending_document_events`；`tests/integration/test_fx_agent_api.py` 涵蓋確認→重規劃（16330→14330）、事件去重、過期 revision 409、失敗後重試與使用者隔離。確認後自動重規劃已於 2026-12-03 實作（A 確認 commit 後同步呼叫 C 的 `replan`，見進度紀錄）。
 
 先用 [離線 Mock](../../contracts/README.md) 的 A `document_import`、`obligations`、`confirm_stale` 驗證介面。B 到帳日及 C 重規劃未完成時，在測試注入固定回應。逐項更新 [進度](../PROGRESS.md) 的 F1、F2、F8。
 
@@ -35,7 +35,7 @@ AWS 模式的通用上傳仍停用，因 HTTP 上傳沒有可信的合成資料�
 抽取使用 JSON 而非 agent，並由 Pydantic 與使用者 review 把關；無效抽取會標示需修正。
 D 的 demo session 已透過 `attach_session_user` 接入 A/B router，將已驗證 cookie
 對應的 UUID 放入 `request.state.user_id`；沒有有效 session 時仍拒絕存取。
-文件確認會建立待處理 `event_id`；C 的 `process_pending_documents`／`/agent/replan/pending` 已會消費這些事件（見下方 checklist）。確認後自動觸發重規劃仍待 C 回覆。
+文件確認會建立待處理 `event_id`；C 的 `process_pending_documents`／`/agent/replan/pending` 已會消費這些事件（見下方 checklist）。確認文件與編輯款項後會自動呼叫 C 重規劃（2026-12-03 實作）。
 
 **舊 AWS 帳戶紀錄（Nova Lite）：**Bedrock adapter 的 request/output 與失敗路徑以假 client 測試。當時建議模型為
 `amazon.nova-lite-v1:0`（ap-southeast-2 on-demand；可處理 PDF/圖片，但不支援
@@ -67,6 +67,10 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 **2026-12-01 切回 Bedrock：**A 確認主辦方明確允許使用完全虛構的合成財務文件開發／測試，Region 為 `us-west-2`。已停用 Gemini provider 與其 runtime dependency，文件抽取改以 Bedrock 為預設；模型及新 Sandbox profile 尚待本機驗證。這項許可不代表可將任意使用者上傳送往 AWS：通用上傳仍走手動輸入，待 D 審查可信 fixture provenance 與共用 Gateway 支援後再做文件推論。
 
 ## 進度紀錄
+- 2026-12-03 確認文件與編輯款項後自動重規劃（C 已同意）
+  - 新增 `payments/planning.py`（照 B 的 `_replan`）。確認文件送 `document_confirmed`（用 outbox 的 `event_id`，重複確認回 `ALREADY_PROCESSED`）；編輯有實際變更才送 `obligation_edited`。回應多 `plan_update`；重規劃失敗不回滾 A 的資料。前端在確認頁與繳費總覽顯示結果，失敗時引導到 AI 通知頁。
+  - 驗證：A 的 `test_document_payment.py` 46 passed（新增 4 個重規劃測試）。Docker 映像檔內全套 339 passed、6 skipped、**4 failed**；PostgreSQL 345 passed、**4 failed**；前端 container build 通過。失敗的 4 個都在 C 的 `test_fx_agent_api.py`，原因是確認時已自動重規劃；以暫時的 pytest plugin 關掉 A 的自動重規劃後，該檔 9 passed。之後 A 已在 C 的 `env` fixture 加上同樣的 monkeypatch（待 C 事後審查）：Docker 全套 343 passed、6 skipped；PostgreSQL 349 passed。見 DECISIONS「A→C 文件確認後重規劃」的「A 實作結果」。
+  - 未驗證：沒有在瀏覽器實際操作；沒有用 AWS 模式跑過（預設 Mock reasoner）。
 
 - 2026-11-30 合併 B 計算 API 至 `Tina`（merge `659d638`；B 整合 commit `6e50b2a`）
   - B 的 `plan_inputs` 使用 A 的 `get_obligations`／`get_incomes` 與同一 DB session；資金計畫排除 `sent`／`received` 款項。`/funding/allocate` 不接受 client 傳入款項，`/cashflow` 和 `/obligations/{id}/options` 也從 server-side 資料組裝。

@@ -186,7 +186,17 @@ def _save_payment_selection(
         session.commit()
 
 
-def test_confirmed_deductions_net_income_and_duplicate_upload(api):
+@pytest.fixture
+def no_auto_replan(monkeypatch):
+    """Keep the outbox event pending so the outbox contract itself can be checked."""
+    monkeypatch.setattr(
+        documents_router,
+        "replan_after_document_confirmed",
+        lambda *_args: {"status": "skipped", "reason": "DISABLED_IN_TEST"},
+    )
+
+
+def test_confirmed_deductions_net_income_and_duplicate_upload(api, no_auto_replan):
     client, engine, user_id = api
     first_import = _manual_import(client)
     assert first_import.status_code == 200
@@ -435,7 +445,91 @@ def test_import_confirmation_is_idempotent_and_rejects_stale_revision(api):
     first = client.post(route, json=body)
     repeated = client.post(route, json=body)
     assert first.status_code == repeated.status_code == 200
-    assert first.json() == repeated.json()
+    first_data, repeated_data = first.json()["data"], repeated.json()["data"]
+    assert first_data.pop("plan_update")["status"] == "updated"
+    assert repeated_data.pop("plan_update") == {
+        "status": "skipped", "reason": "ALREADY_PROCESSED", "event_id": first_data["event_id"]}
+    assert first_data == repeated_data
+    assert first.json()["revision"] == repeated.json()["revision"]
+
+
+def _agent_runs(engine, user_id: UUID) -> list:
+    from app.modules.agent.models import AgentRun
+
+    with Session(engine) as session:
+        return [(run.event_type, run.status, run.event_id)
+                for run in session.scalars(select(AgentRun).where(AgentRun.user_id == user_id))]
+
+
+def test_confirm_replans_once_and_clears_the_outbox_event(api):
+    client, engine, user_id = api
+    confirmed = _confirm(client, _manual_import(client))
+    assert confirmed.status_code == 200
+    data = confirmed.json()["data"]
+    assert data["plan_update"]["status"] == "updated"
+    assert data["plan_update"]["event_id"] == data["event_id"] and data["plan_update"]["run_id"]
+    assert _agent_runs(engine, user_id) == [("document_confirmed", "completed", data["event_id"])]
+    with Session(engine) as session:
+        assert get_pending_document_events(user_id, session) == []
+
+
+def test_confirm_keeps_the_data_when_replan_fails_and_retries_on_repeat(api, monkeypatch):
+    from app.modules.agent import orchestrator
+
+    client, engine, user_id = api
+    imported = _manual_import(client)
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("planner down")
+
+    monkeypatch.setattr(orchestrator, "replan", broken)
+    failed = _confirm(client, imported)
+    assert failed.status_code == 200
+    plan_update = failed.json()["data"]["plan_update"]
+    assert plan_update == {"status": "failed", "event_id": failed.json()["data"]["event_id"],
+                           "error_code": "RuntimeError"}
+    assert len(client.get("/api/v1/obligations").json()["data"]) == 1
+    with Session(engine) as session:
+        assert len(get_pending_document_events(user_id, session)) == 1
+
+    monkeypatch.undo()
+    retried = _confirm(client, imported)
+    assert retried.json()["data"]["plan_update"]["status"] == "updated"
+
+
+def test_edit_replans_only_when_something_changed(api, no_auto_replan):
+    client, engine, user_id = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    route = f"/api/v1/obligations/{item['id']}"
+
+    unchanged = client.patch(route, json={"expected_revision": item["revision"], "name": item["name"]})
+    assert unchanged.json()["data"]["plan_update"] == {"status": "skipped", "reason": "NO_CHANGES"}
+    assert _agent_runs(engine, user_id) == []
+
+    edited = client.patch(route, json={"expected_revision": item["revision"], "gross_amount": "17000"})
+    assert edited.status_code == 200
+    plan_update = edited.json()["data"]["plan_update"]
+    assert plan_update["status"] == "updated" and plan_update["run_id"]
+    assert [run[:2] for run in _agent_runs(engine, user_id)] == [("obligation_edited", "completed")]
+
+
+def test_edit_is_kept_when_replan_fails(api, no_auto_replan, monkeypatch):
+    from app.modules.agent import orchestrator
+
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("planner down")
+
+    monkeypatch.setattr(orchestrator, "replan", broken)
+    edited = client.patch(f"/api/v1/obligations/{item['id']}",
+                          json={"expected_revision": item["revision"], "gross_amount": "17000"})
+    assert edited.status_code == 200
+    assert edited.json()["data"]["plan_update"]["status"] == "failed"
+    assert _first_obligation(client)["gross_amount"] == "17000"
 
 
 def test_status_revision_and_upload_validation(api):

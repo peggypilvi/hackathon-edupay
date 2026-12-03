@@ -22,11 +22,11 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 | Owner | Method / path | Request | Response data |
 |---|---|---|---|
 | A | POST /documents/import | multipart files[]? and/or manual? | extraction_id, extraction_status, proposed_obligations[], deductions[], incomes[], excluded[], evidence[] |
-| A | POST /documents/{id}/confirm | edited extraction, expected_revision | obligations[], deductions[], incomes[], event_id |
+| A | POST /documents/{id}/confirm | edited extraction, expected_revision | obligations[], deductions[], incomes[], event_id, plan_update |
 | A | GET /obligations | — | obligations[] 含 net_amount/latest_send_date |
 | A | GET /incomes | — | incomes[] |
 | A | PATCH /obligations/{id}/status | status, expected_revision | obligation |
-| A | PATCH /obligations/{id} | expected_revision＋要改的欄位（name、payee、gross_amount、due_date、allowed_methods、reference_no、recipient_details；不可改 currency；allowed_methods 只接受 wire／card／third_party／ach） | obligation（A 提案，待 B/C/D 審查，見 DECISIONS） |
+| A | PATCH /obligations/{id} | expected_revision＋要改的欄位（name、payee、gross_amount、due_date、allowed_methods、reference_no、recipient_details；不可改 currency；allowed_methods 只接受 wire／card／third_party／ach） | obligation＋plan_update（A 提案，B/C 已同意，待 D 審查，見 DECISIONS） |
 | B | GET /accounts | — | accounts[]（含 status：active/revoked/expired） |
 | B | POST /accounts | bank_code,type,currency,balance,available_amount（金額字串，拒絕 number） | account＋plan_update |
 | B | PATCH /accounts/{id} | editable fields（僅手動帳戶，連結帳戶 409） | account＋plan_update |
@@ -69,6 +69,8 @@ B 帳戶／連結寫入回應的 `plan_update`：`updated`（已送 `funding_cha
 H4 僅允許已連結的模擬華南客戶查閱本人款項，訪客回 403。每筆 `payments` 包含 `obligation_id`、`name`、`currency` 與十進位字串 `required`、`allocated`、`gap`。以有效授權的模擬華南存款和未匯出的款項試算；授權失效時 `connection_active` 為 false、配置金額為零。端點不寫入帳戶或配置。
 
 H3 的 `data` 是交易陣列，每筆含 `id`（H2 草稿 ID）、`obligation_id`、`payment_reference`、`amount`（十進位字串）、`currency`、`confirmed_at`、`transfer_status: sent_mock`、`receipt_status` 與 `is_mock: true`。依原款項 ID、參考編號、淨額、幣別比對；相符且款項已標為 `received` 時回 `received`，相符但尚未收款回 `pending`，其餘回 `needs_review`。僅本人已確認交易列入，訪客回 403。此唯讀路由隨 H2 掛載於隔離驗收環境。
+
+A 確認文件與編輯款項回應的 `plan_update` 值同 B：`updated`／`failed`（資料已儲存，計畫待更新）／`skipped`（`NO_OPEN_OBLIGATIONS`、`NO_CHANGES`，或確認重複送出時 `ALREADY_PROCESSED`）。見 DECISIONS「A→C 文件確認後重規劃」。
 
 C `replan` 的 `type`：`document_confirmed`（A 確認文件）、`obligation_edited`（A 編輯款項，2026-12-03 新增）、`funding_changed`（B 帳戶變更）、`selection_changed`（B 選定付款方案，2026-12-03 新增）、`fx_changed`（示範匯率事件）、`manual_refresh`。未帶 `risk_profile` 時沿用使用者上次的偏好。自動事件沒有變動時 `notifications` 為空。`get_rates` 基準為 B 的各行牌告平均（`source=bank_board_average`），抓不到時退回 fixture；換匯步驟附 `bank_id`、`bank_name`、`bank_source`。見 DECISIONS「C 回覆：重規劃事件與換匯分工」。
 

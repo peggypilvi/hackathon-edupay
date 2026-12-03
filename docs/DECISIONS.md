@@ -291,8 +291,15 @@ B 只改了測試，D 的程式沒動：
   3. 若之後確認回應延遲或失敗率偏高，可改回前端呼叫 `/agent/replan/pending`（不需改 C 的契約），屆時再回頭審查。
   4. 原構想的「確認前影響預覽」（確認頁顯示確認後淨額）是 A 自己提出的選配項目，不在任何任務清單，暫不做。
 - **驗收案例：**確認含補助的文件後，不開換匯頁即可在 AI 通知頁看到學費淨額 USD 16,330 → 14,330 的舊值與新值；補助使金額減少與費用使金額增加都會觸發；重複確認同一文件（`event_id` 為空）回 `skipped`；重規劃失敗時確認仍成功、回 `failed` 且事件可重試；跨使用者不互相影響。
-- **狀態：**A 已決定採 B 的做法；等 C 確認後實作，尚未修改程式。
+- **狀態：**~~A 已決定採 B 的做法；等 C 確認後實作，尚未修改程式。~~ A 已實作（2026-12-03），見本節末「A 實作結果」。
 - **C 審查結果（2026-12-03）：同意，A 可以實作。**① 可在確認 commit 後同步呼叫 `replan`。② 不合併。③ 同意 A 的傾向：`changed_fields` 為空時，C 不產生主通知（第一次規劃除外），計畫仍會存下。④ 不傳 `risk_profile` 時沿用使用者上一次的風險偏好，第一次才用「平衡」。C 端已實作，詳見「C 回覆：重規劃事件與換匯分工」。
+- **A 實作結果（2026-12-03，`document_confirmed` 與 `obligation_edited` 一起做）：**
+  - 共用 helper 放在 A 的 `backend/app/modules/payments/planning.py`，寫法照 B 的 `funding.service._replan`：沒有待付款項回 `skipped`（`NO_OPEN_OBLIGATIONS`）；呼叫 C 的 `replan` 例外時 `session.rollback()` 並回 `failed`＋`error_code`，A 已 commit 的資料不受影響。
+  - `POST /documents/{id}/confirm`：`event_id` 為空回 `skipped`（`NO_CHANGES`）；事件已不在 pending（重複確認同一份、C 已處理過）回 `skipped`（`ALREADY_PROCESSED`），不再送一次；否則送 `document_confirmed`，`event_id` 用 outbox 的事件 ID，所以 C 的 `_mark_document_event` 會把事件標成已處理。失敗時事件仍是 pending，再按一次確認或到換匯頁都會重試。與上面驗收案例的差異：重複確認回的是 `ALREADY_PROCESSED` 而不是 `event_id` 為空，因為 A 的確認是冪等的，重複確認會回同一個 `event_id`。
+  - `PATCH /obligations/{id}`：款項 `revision` 有遞增才送 `obligation_edited`（新 UUID），否則回 `skipped`（`NO_CHANGES`）。回應 `data` 是款項加 `plan_update`。
+  - 前端：確認文件與編輯款項後，`updated` 顯示「已重新規劃，變動到 AI 通知查看」，`failed` 顯示「資料已儲存，請到 AI 通知頁重新規劃」，`skipped` 不顯示。
+  - 測試（A 的 `tests/integration/test_document_payment.py`）：確認後跑一次重規劃且 outbox 清空；重複確認回 `ALREADY_PROCESSED`；重規劃失敗時款項仍在、事件仍 pending、再確認一次會成功；編輯沒變不送、有變送 `obligation_edited`；編輯後重規劃失敗，修改仍保留。原本檢查 outbox pending 的測試改為關掉自動重規劃（monkeypatch A 自己的 router）。
+  - **影響 C 的測試（A 已修改，2026-12-03，待 C 事後審查）：**`tests/integration/test_fx_agent_api.py` 有 4 個測試先確認文件，再自己用同一個 `event_id` 呼叫 `/agent/replan`，並預期第一次執行（`deduplicated` 為 False、或用替換過的 reasoner 執行）。現在確認時已經跑過一次，所以這 4 個失敗：`test_document_award_and_fx_change_end_to_end`、`test_failed_run_is_recorded_and_retryable`、`test_gateway_agent_explanation_is_grounded`、`test_gateway_agent_invented_numbers_or_failure_fall_back`。A 已做的最小修改（A 的使用者同意先改，C 可事後調整或還原）：在 C 的 `env` fixture 用 monkeypatch 把 `app.modules.documents.router.replan_after_document_confirmed` 換成回 `skipped`，C 的測試繼續自己驅動重規劃，斷言不用改。另外建議 C 加一個測試驗證自動重規劃後 AI 通知直接有資料（A 的測試只驗證 AgentRun 與 outbox）。
 
 ## 2026-12-01｜A 回覆 D：H2 收款資料來源（A 已決定，2026-12-02 依 D 的實作修訂）
 - **回覆：**A 只提供使用者已確認的收款資料。`PaymentObligation` 只在使用者按下確認後才建立，所以 `get_obligations(user_id, session)` 回傳的每筆款項都已確認；未確認的草稿不會出現在這個 service。沿用 D 在 `huanan/draft_inputs.py` 已使用的讀法，不新增 API、schema 或 migration。
@@ -345,7 +352,7 @@ B 只改了測試，D 的程式沒動：
   - 沒有實際變更時不遞增版本，回傳目前資料。
 - **版本與連動（給 B、C、D）：**有變更時，款項的 `revision` 與使用者的 `UserRevision` 都 +1，在同一個交易內以 `SELECT … FOR UPDATE` 鎖住款項列與使用者版本列。
   - **B：**選定付款方案的 `plan_revision` 會和目前版本不同，A 的最晚匯出日回到預設（電匯 5 個工作日），使用者需重新選方案。這是預期行為，因為原方案是依舊金額計算。B 是否要在款項編輯後自動重驗方案（類似 `refresh_selections`），請 B 決定。
-  - **C：**換匯計畫的版本會過期，但 **A 目前不建立重規劃事件**。原因：C 的 `process_pending_documents` 會把所有待處理事件都當作 `document_confirmed`，通知文字是「新文件已確認」，用在手動修正上不正確。請 C 決定要新增事件類型（例如 `obligation_edited`），或併入「A→C 文件確認後重規劃」一節的同步呼叫做法；決定前，使用者需在智慧換匯頁手動重新規劃。
+  - **C：**（已過時，A 已於 2026-12-03 實作 `obligation_edited`，見「A→C 文件確認後重規劃」的「A 實作結果」）換匯計畫的版本會過期，但 **A 目前不建立重規劃事件**。原因：C 的 `process_pending_documents` 會把所有待處理事件都當作 `document_confirmed`，通知文字是「新文件已確認」，用在手動修正上不正確。請 C 決定要新增事件類型（例如 `obligation_edited`），或併入「A→C 文件確認後重規劃」一節的同步呼叫做法；決定前，使用者需在智慧換匯頁手動重新規劃。
   - **D：**H2 草稿記錄的 `obligation_revision` 會不同，D 現有的版本檢查會拒絕舊草稿；`lock_obligation` 與編輯使用同一把列鎖。
   - **C 審查結果（2026-12-03）：同意，新增事件類型 `obligation_edited`。**做法同「A→C 文件確認後重規劃」：A 在 PATCH 有實際變更並 commit 後同步呼叫 `agent.orchestrator.replan`，送 `{event_id: 新 UUID, type: "obligation_edited", expected_revision: 編輯後的使用者 revision}`。沒有變更（版本沒遞增）時不送。通知標題為「款項已修改，計畫已更新」。C 不需要 A 另建 outbox 事件。
 - **刻意不動的部分：**`source_key`（去重用）、`source_document_ids`、`source_evidence` 都不變，所以重傳同一份文件仍不會多出一筆。**注意：**重傳同一份文件並再次按確認時，確認流程會用該次確認頁上的值覆蓋款項，包括先前的手動修正。這是使用者自己確認的動作，A 不另外阻擋。
@@ -436,9 +443,9 @@ B 只改了測試，D 的程式沒動：
 | D | 確認 A 的回覆（2026-12-02 修訂）：只提供已確認的收款資料，三個鍵對齊 `load_draft_inputs`；確認頁已加收款欄位與參考編號；新增 `lock_obligation` 供確認交易鎖款項；請決定 H2 確認後是否把款項改成 `sent` | 「A 回覆 D：H2 收款資料來源」 | 待回覆 |
 | D | Gateway 錯誤訊息帶出底層例外類型（不含憑證），並在啟動時把 `AWS_REGION` 同步給 `AWS_DEFAULT_REGION`；`aws login` 的 profile 需要 `botocore[crt]`，是否列入共用依賴請決定 | `docs/AWS_SETUP.md` 的 A 驗證段落 | 待回覆 |
 | D | 排一個 Bedrock 時段，用 PDF 做受控推論，比對 `fixtures/documents/expected/` | 「A 合成文件 fixture 與 provenance 清單」 | 待 PDF 路徑完成 |
-| C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | C 已回覆（2026-12-03 同意，A 可實作） |
+| C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | C 已回覆（2026-12-03 同意）；A 已實作；A 已修改 `test_fx_agent_api.py` 的 `env` fixture，**待 C 事後審查**（見該節「A 實作結果」） |
 | D、全隊 | 討論 demo 時是否放寬「只送 manifest 內合成文件」的上傳限制，三個選項見該節；選項三需問主辦方 | 「A 提案：demo 上傳限制是否放寬」 | 待討論 |
-| B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | B 已回覆（不自動重驗）；C 已回覆（新增 `obligation_edited`）；D 待回覆 |
+| B、C、D | 審查新端點 PATCH /obligations/{id}（編輯已確認款項）；C 決定編輯後如何觸發重規劃，B 決定是否自動重驗選定方案 | 「A 新增：編輯已確認的款項」 | B 已回覆（不自動重驗）；C 已回覆（新增 `obligation_edited`，A 已實作）；D 待回覆 |
 | D、全隊 | 參考正式版的去識別化設計（只記錄、不實作）；若要寫進 AGENT_DESIGN.md 需 D 同意 | 「A 提案：正式版文件上傳的去識別化設計」 | 僅供參考 |
 | D | 確認 A 修改 `backend/Dockerfile`（多複製 `fixtures/documents/`，修正 CI 失敗） | 「A 修正 CI：API 映像檔加入 fixtures/documents/」 | 已解決（D 改為 `COPY fixtures/`） |
 | A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | A 已回覆（2026-12-03），待 D 回覆三點 |

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.database import database_session
 from app.modules.documents.auth import require_user_id
 from app.modules.documents.schemas import UpdateObligationRequest, UpdateObligationStatusRequest
+from app.modules.payments.planning import request_replan
 from app.modules.payments.service import (
     current_user_revision,
     get_incomes,
@@ -55,7 +56,12 @@ def edit_obligation(
         changes=changes,
         expected_revision=payload.expected_revision,
     )
-    return Envelope(data=obligation, revision=obligation["revision"])
+    # Only a real change bumps the revision; an unchanged save must not create a plan run.
+    if obligation["revision"] != payload.expected_revision:
+        plan_update = request_replan(session, user_id, "obligation_edited")
+    else:
+        plan_update = {"status": "skipped", "reason": "NO_CHANGES"}
+    return Envelope(data={**obligation, "plan_update": plan_update}, revision=obligation["revision"])
 
 
 @router.patch("/obligations/{obligation_id}/status")

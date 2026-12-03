@@ -1,4 +1,5 @@
 import { useRef, useState, type DragEvent, type FormEvent } from 'react'
+import { planUpdateMessage, type PlanUpdate } from '../payments/planUpdate'
 import './documents.css'
 
 type Evidence = {
@@ -352,6 +353,7 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
       const result = await request<{
         event_id: string | null
         obligations: { id: string }[]
+        plan_update?: PlanUpdate
       }>(`/api/v1/documents/${review.data.extraction_id}/confirm`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -364,8 +366,9 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
           evidence: review.data.evidence,
         }),
       })
+      const planNote = planUpdateMessage(result.data.plan_update)
       setMessage(result.data.event_id
-        ? '已確認，款項已加入下方的繳費總覽。付款方案與換匯計畫會依新資料重新規劃。'
+        ? `已確認，款項已加入下方的繳費總覽。${planNote ?? ''}`
         : '已確認；相同來源已存在，未重複建立款項。')
       setReview(null)
       clearFiles()
