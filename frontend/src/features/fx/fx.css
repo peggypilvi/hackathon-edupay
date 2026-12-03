@@ -42,6 +42,7 @@
 .c-table thead th { color: var(--muted); font-weight: 600; font-size: .82rem; background: var(--surface, #f4f4f4); }
 .c-table tbody tr:hover { background: #fafafa; }
 .c-urgent { background: #fdf0f2; }
+.c-bank-src { display: block; margin: 0; color: var(--muted); font-size: .75rem; }
 .c-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; margin-top: 1rem; }
 .c-banner { margin: 0; padding: .75rem 1rem; border-radius: .5rem; line-height: 1.5; }
 .c-banner-ok { background: #ecf7f0; color: #1d5a37; }

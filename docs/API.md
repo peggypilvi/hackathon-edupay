@@ -51,7 +51,7 @@ B 帳戶／連結寫入回應的 `plan_update`：`updated`（已送 `funding_cha
 
 | C | GET /fx/rates | currency | rates[] |
 | C | GET /fx/plans | — | plans[] |
-| C | POST /agent/replan | event_id,type,expected_revision | run_id,status,changed_fields,plans[],notifications[] |
+| C | POST /agent/replan | event_id,type,expected_revision,risk_profile? | run_id,status,changed_fields,plans[],notifications[] |
 | C | GET /notifications | — | notifications[] |
 | C | POST /demo/fx-event | currency,ask | event_id,revision |
 | C | GET /fx/history | currency,days | points[],current,range（合成資料） |
@@ -64,6 +64,8 @@ B 帳戶／連結寫入回應的 `plan_update`：`updated`（已送 `funding_cha
 | D | POST /huanan/drafts | obligation_id,option_id,expected_revision | draft,requires_extra_confirmation |
 | D | POST /huanan/drafts/{id}/confirm | reviewed,extra_confirmed,idempotency_key,expected_revision | transaction,status,is_mock |
 | D | GET /huanan/transactions | — | transactions[] (P1 sync) |
+
+C `replan` 的 `type`：`document_confirmed`（A 確認文件）、`obligation_edited`（A 編輯款項，2026-12-03 新增）、`funding_changed`（B 帳戶變更）、`selection_changed`（B 選定付款方案，2026-12-03 新增）、`fx_changed`（示範匯率事件）、`manual_refresh`。未帶 `risk_profile` 時沿用使用者上次的偏好。自動事件沒有變動時 `notifications` 為空。`get_rates` 基準為 B 的各行牌告平均（`source=bank_board_average`），抓不到時退回 fixture；換匯步驟附 `bank_id`、`bank_name`、`bank_source`。見 DECISIONS「C 回覆：重規劃事件與換匯分工」。
 
 A status 值為 `funding_pending`、`funding_partial`、`ready`、`sent`、`received`；
 PATCH request 為 `{status, expected_revision}`。`sent` 不代表 `received`。

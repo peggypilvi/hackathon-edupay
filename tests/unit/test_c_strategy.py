@@ -257,3 +257,48 @@ def test_llm_is_off_unless_explicitly_enabled_in_aws_mode(monkeypatch):
     calls = []
     DeterministicReasoner().run({"type": "funding_changed"}, calls.append)
     assert calls == planned_tools("funding_changed")
+
+
+# ------------------------------------------------------------------ 換匯分工（DECISIONS：C 決定何時換、B 決定在哪家換）
+
+def test_card_paid_obligation_gets_no_batches_and_bank_is_labelled():
+    banks = {"tuition": {"needs_fx": False, "method": "card", "reason": "刷卡以清算日匯率計價"},
+             "housing": {"needs_fx": True, "bank_id": "hncb", "bank_name": "華南", "source": "selected",
+                         "adjust": "0.05"}}
+    [plan] = build_fx_plan(snapshot(exchange_banks=banks), "balanced")
+    assert plan["required_amount"] == "4000"
+    assert {s["obligation_id"] for s in plan["steps"]} == {"housing"}
+    assert all(s["bank_name"] == "華南" and s["bank_source"] == "selected" for s in plan["steps"])
+    assert any(w["code"] == "NO_FX_NEEDED" and w["obligation_id"] == "tuition" for w in plan["warnings"])
+    [plain] = build_fx_plan(snapshot(gaps=[GAPS[1]]), "balanced")
+    # 華南賣出價比基準高 0.05：每一批的台幣估算都多 amount × 0.05
+    for with_bank, without in zip(plan["steps"], plain["steps"]):
+        extra = Decimal(with_bank["amount"]) * Decimal("0.05")
+        assert abs(Decimal(with_bank["twd_high"]) - Decimal(without["twd_high"]) - extra) <= 1
+        assert without["bank_name"] is None
+
+
+def test_history_is_anchored_to_bank_board_and_stays_mock():
+    raw = get_history("USD", 30)
+    anchored = get_history("USD", 30, anchor_ask="33.065")
+    assert anchored["points"][-1]["ask"] == "33.065" and anchored["is_mock"] is True
+    assert "平移" in anchored["note"] and "不是真實" in anchored["note"]
+    offset = Decimal("33.065") - Decimal(raw["points"][-1]["ask"])
+    assert all(Decimal(a["ask"]) - Decimal(r["ask"]) == offset for a, r in zip(anchored["points"], raw["points"]))
+
+
+def test_history_anchor_rules():
+    from app.modules.fx.rates import history_anchor
+    board = {"currency": "USD", "ask": "33.1", "source": "bank_board_average"}
+    assert history_anchor(board) == "33.1"
+    assert history_anchor(RATE | {"source": "fixture"}) is None
+    event = {"ask": "31.7", "source": "demo_event", "base_ask": "33.1", "base_source": "bank_board_average"}
+    assert history_anchor(event) == "33.1"   # 示範事件仍以事件前的牌告平均為準，事件價才看得出偏離
+    assert history_anchor(event | {"base_source": "fixture"}) is None
+
+
+def test_diff_reports_exchange_bank_change():
+    old = {**OLD, "exchange_banks": {"t": "華南"}}
+    new = {**OLD, "exchange_banks": {"t": "不需事先換匯"}}
+    assert {"field": "fx_plan", "label": "學費換匯銀行", "old": "華南", "new": "不需事先換匯"} \
+        in diff_summaries(old, new)

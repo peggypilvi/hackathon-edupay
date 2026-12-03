@@ -15,10 +15,13 @@ export type Rate = {
   bid: string
   ask: string
   provider: string
-  source: 'fixture' | 'demo_event' | string
+  source: 'fixture' | 'demo_event' | 'bank_board_average' | string
   as_of: string
   is_mock: boolean
   event_id?: string | null
+  bank_count?: number
+  base_ask?: string | null
+  base_source?: string | null
   reference?: { mid: string; provider: string; as_of: string; used_for_calculation: false } | null
 }
 
@@ -62,9 +65,12 @@ export type PlanStep = {
   urgent: boolean
   twd_low: string | null
   twd_high: string | null
+  bank_id?: string | null
+  bank_name?: string | null
+  bank_source?: 'selected' | 'cheapest' | string | null
 }
 
-export type PlanWarning = { code: string; message: string }
+export type PlanWarning = { code: string; message: string; obligation_id?: string }
 
 export type FxPlan = {
   id?: string
@@ -205,7 +211,9 @@ export const toolNames: Record<string, string> = {
 export const eventNames: Record<string, string> = {
   document_confirmed: '文件確認',
   fx_changed: '匯率變動',
-  funding_changed: '資金變動',
+  funding_changed: '帳戶或資金變動',
+  obligation_edited: '款項修改',
+  selection_changed: '付款方案變更',
   manual_refresh: '手動重新規劃',
   funding_gap: '資金缺口',
   rate_trigger: '匯率提示',

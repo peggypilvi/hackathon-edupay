@@ -66,20 +66,64 @@ def serialize_rate(row: ExchangeRate) -> dict:
             "event_id": str(row.event_id) if row.event_id else None}
 
 
+def market_base(session: Session, currency: str, *, refresh: bool = False) -> dict | None:
+    """B 的 market_rate（各行官網即期牌告平均）轉成 get_rates 格式；抓不到回 None。
+
+    refresh=False 時只讀已存的牌告：get_rates 常在重規劃或 D 的確認交易中被呼叫，
+    B 的自動更新會 commit，不能在別人的交易中途發生。只在唯讀的 GET 端點開 refresh。
+    """
+    from app.modules.optimizer.bank_rates import market_rate
+    try:
+        market = market_rate(session, currency, auto_refresh=refresh)
+    except Exception:  # noqa: BLE001 牌告表不存在或讀取失敗：退回示範匯率
+        return None
+    if not market:
+        return None
+    return {"currency": currency, "bid": market["bid"], "ask": market["ask"], "mid": market["mid"],
+            "provider": market["provider"], "source": market["source"], "as_of": market["as_of"],
+            "is_mock": False, "bank_count": len(market.get("banks", []))}
+
+
 def get_rates(currencies: Iterable[str] | None = None, *, session: Session | None = None,
-              user_id: UUID | None = None) -> list[dict]:
+              user_id: UUID | None = None, refresh: bool = False) -> list[dict]:
     """Service contract：C get_rates(currencies)。
 
-    有 session + user_id 時套用該使用者的示範匯率事件；否則只回 fixture。
+    基準（DECISIONS「換匯分工」第 1 點）：有 session 時用 B 的各行官網牌告平均；
+    沒有牌告（離線、測試、還沒抓過）就退回 fixture 示範匯率，source="fixture"、is_mock=True。
+    有 user_id 時，使用者的示範匯率事件再覆蓋在上面。
     請求的幣別若沒有任何來源，不捏造數字，該幣別就不會出現在結果中（呼叫端應顯示「無匯率」）。
     """
     base = fixture_rates()
     wanted = set(currencies) if currencies else {r["currency"] for r in base}
     rates = {r["currency"]: r for r in base if r["currency"] in wanted}
+    if session is not None:
+        for currency in sorted(wanted):
+            market = market_base(session, currency, refresh=refresh)
+            if market is not None:
+                rates[currency] = market
     if session is not None and user_id is not None:
         for currency, row in _override_rows(session, user_id, wanted).items():
-            rates[currency] = serialize_rate(row)
+            base_rate = rates.get(currency)
+            rates[currency] = serialize_rate(row) | {
+                "base_ask": base_rate["ask"] if base_rate else None,
+                "base_source": base_rate["source"] if base_rate else None}
     return [rates[c] for c in sorted(rates)]
+
+
+def history_anchor(rate: dict | None) -> str | None:
+    """歷史序列要平移到哪個價位：牌告平均本身，或示範事件發生前的基準。fixture 不平移。"""
+    if not rate:
+        return None
+    if rate.get("source") == "demo_event":
+        return rate.get("base_ask") if rate.get("base_source") == "bank_board_average" else None
+    return rate.get("ask") if rate.get("source") == "bank_board_average" else None
+
+
+def spread_for(rate: dict | None, currency: str) -> Decimal:
+    """示範事件推算 bid 用的價差：優先用目前基準的價差。"""
+    if rate and rate.get("bid") and rate.get("ask"):
+        return Decimal(rate["ask"]) - Decimal(rate["bid"])
+    return fixture_spread(currency)
 
 
 def fixture_spread(currency: str) -> Decimal:
@@ -97,15 +141,26 @@ def _history_file(currency: str) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def get_history(currency: str, days: int = 90) -> dict:
-    """歷史收盤（合成資料）。沒有資料時 points 為空並說明原因。"""
+def get_history(currency: str, days: int = 90, *, anchor_ask: str | None = None) -> dict:
+    """歷史收盤（合成資料）。沒有資料時 points 為空並說明原因。
+
+    anchor_ask：基準已改用銀行牌告時，把合成序列整段平移，讓最後一點等於該價位，
+    只保留波動形狀（否則示範序列約 32.0、真實牌告約 33，區間會失真）。仍標示為合成資料。
+    """
     data = _history_file(currency)
     if data is None:
         return {"currency": currency, "points": [], "provider": None, "is_mock": True,
                 "note": "沒有這個幣別的歷史匯率資料。"}
     points = data["points"][-days:] if days > 0 else data["points"]
+    note = "合成示範序列，不是真實行情。"
+    if anchor_ask and points:
+        offset = Decimal(str(anchor_ask)) - Decimal(data["points"][-1]["ask"])
+        points = [{**p, "bid": _fmt(Decimal(p["bid"]) + offset), "ask": _fmt(Decimal(p["ask"]) + offset)}
+                  for p in points]
+        note = (f"合成示範序列，已整段平移到目前銀行牌告平均（{_fmt(Decimal(str(anchor_ask)))}），"
+                "只示意波動幅度，不是真實歷史行情。")
     return {"currency": currency, "points": points, "provider": data["provider"],
-            "is_mock": data["is_mock"], "note": data["note"]}
+            "is_mock": data["is_mock"], "note": note, "anchored_to": anchor_ask}
 
 
 def reference_quote(currency: str, *, timeout: float = 3.0) -> dict | None:

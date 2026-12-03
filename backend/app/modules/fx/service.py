@@ -22,8 +22,10 @@ from app.modules.fx.strategy import (
 
 
 def ranges_for(rates: list[dict]) -> dict[str, dict]:
-    return {r["currency"]: volatility_range(fx_rates.get_history(r["currency"])["points"], r["ask"])
-            for r in rates}
+    """各幣別的歷史區間；基準是銀行牌告時，合成序列先平移到牌告水準（見 rates.get_history）。"""
+    return {r["currency"]: volatility_range(
+        fx_rates.get_history(r["currency"], anchor_ask=fx_rates.history_anchor(r))["points"], r["ask"])
+        for r in rates}
 
 
 def plan_context(session: Session, user_id: UUID) -> dict:
@@ -41,7 +43,43 @@ def plan_context(session: Session, user_id: UUID) -> dict:
     selections = get_selections(session, user_id)
     return {**inputs, "rates": rates, "ranges": ranges_for(rates), "allocation": allocation,
             "selections": selections, "today": _today(),
+            "exchange_banks": exchange_banks(session, user_id, allocation, rates),
             "funding_revision": funding_revision(session, user_id)}
+
+
+def exchange_banks(session: Session, user_id: UUID, allocation, rates: list[dict]) -> dict[str, dict]:
+    """DECISIONS「換匯分工」第 2 點：每筆待換外幣的款項問 B 要在哪家銀行換。
+
+    - needs_fx=False（選了刷卡／第三方支付）：這筆不排換匯批次。
+    - 有指定銀行：每一批標示「在 {name} 換」，台幣估算加上該行相對牌告平均的差價（adjust）。
+    - B 回不出銀行（離線、沒有牌告）：不標銀行，照牌告平均（或示範匯率）估算。
+    只在有缺口的款項呼叫；B 出錯不擋重規劃。
+    """
+    from fastapi import HTTPException
+
+    from app.modules.funding.service import exchange_bank
+
+    asks = {r["currency"]: r for r in rates}
+    out: dict[str, dict] = {}
+    for gap in allocation.gaps:
+        oid = str(gap.obligation_id)
+        if oid in out or gap.currency == "TWD" or dec(gap.amount) <= 0:
+            continue
+        try:
+            info = exchange_bank(session, user_id, oid)
+        except (HTTPException, ValueError, KeyError, StopIteration):
+            continue
+        rate = asks.get(gap.currency) or {}
+        adjust = None
+        # 只有基準就是牌告平均時才加差價；示範事件或 fixture 基準下差價沒有意義
+        if info.get("ask") and rate.get("source") == "bank_board_average":
+            adjust = fmt(dec(info["ask"]) - dec(rate["ask"]))
+        out[oid] = {"needs_fx": bool(info.get("needs_fx", True)), "method": info.get("method"),
+                    "bank_id": info.get("bank_id"), "bank_name": info.get("name"),
+                    "source": info.get("source"), "bank_ask": info.get("ask"),
+                    "markup_vs_mid": info.get("markup_vs_mid"), "adjust": adjust,
+                    "reason": info.get("reason")}
+    return out
 
 
 def _funding_check(ctx: dict, plans: list[dict]) -> dict:
@@ -71,6 +109,9 @@ def inputs_summary(ctx: dict, plans: list[dict], funding: dict, risk_profile: st
         "required": {p["currency"]: p["required_amount"] for p in plans},
         "asks": {r["currency"]: r["ask"] for r in ctx["rates"]},
         "funding_gaps": funding.get("gaps", []),
+        "exchange_banks": {oid: ("不需事先換匯" if not b["needs_fx"] else b["bank_name"])
+                           for oid, b in (ctx.get("exchange_banks") or {}).items()
+                           if not b["needs_fx"] or b.get("bank_name")},
         "risk_profile": risk_profile,
         "revision": ctx["revision"],
     }
@@ -86,6 +127,7 @@ def compute_plans(session: Session, user_id: UUID, risk_profile: str = DEFAULT_R
         "gaps": [g.to_dict() for g in ctx["allocation"].gaps],
         "rates": ctx["rates"], "ranges": ctx["ranges"], "send_dates": send_dates,
         "today": ctx["today"], "revision": ctx["revision"],
+        "exchange_banks": ctx.get("exchange_banks") or {},
     }, risk_profile)
     funding = _funding_check(ctx, plans)
     if funding.get("feasible") is False:
@@ -167,9 +209,10 @@ def get_fx_steps(session: Session, user_id: UUID) -> list[dict]:
 
 def create_demo_fx_event(session: Session, user_id: UUID, currency: str, ask: Decimal) -> ExchangeRate:
     """示範匯率事件：記一筆該使用者專屬的模擬報價（bid 以 fixture 價差推算）。呼叫端 commit。"""
+    current = next(iter(fx_rates.get_rates([currency], session=session)), None)
     row = ExchangeRate(id=uuid4(), user_id=user_id, event_id=uuid4(), provider="fixture",
                        source="demo_event", currency=currency,
-                       bid=ask - fx_rates.fixture_spread(currency), ask=ask,
+                       bid=ask - fx_rates.spread_for(current, currency), ask=ask,
                        as_of=datetime.now(timezone.utc), is_mock=True)
     session.add(row)
     return row
