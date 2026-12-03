@@ -1,5 +1,5 @@
 # A｜AI 文件理解與繳費管理
-Owner: A · branch `feat/document-payment` · F1 F2 F8
+Owner: A · branch `feat/document-payment`（A 實際使用 `Tina`）· F1 F2 F8
 ## P0 工作順序
 1. 定義 extraction schema，PDF/圖片輸入及手動表單；文件抽取預設使用 Bedrock adapter，開發環境為 Mock；真實文件只可在有可信合成來源的核准路徑送出。
 2. 多文件關係：估計 vs 帳單、重複、訂金抵扣、補助、收入；來源頁碼與原文片段；日期/幣別正規化。
@@ -67,16 +67,27 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 **2026-12-01 切回 Bedrock：**A 確認主辦方明確允許使用完全虛構的合成財務文件開發／測試，Region 為 `us-west-2`。已停用 Gemini provider 與其 runtime dependency，文件抽取改以 Bedrock 為預設；模型及新 Sandbox profile 尚待本機驗證。這項許可不代表可將任意使用者上傳送往 AWS：通用上傳仍走手動輸入，待 D 審查可信 fixture provenance 與共用 Gateway 支援後再做文件推論。
 
 ## 進度紀錄
+- 2026-12-03 回覆 D.md「A｜款項、收款資料與抵扣」並補上文件確認的列鎖
+  - 決定：同意 D 的建議，H2 確認後 F8 款項狀態維持原值，待 H3 再定同步規則。
+  - 程式：`confirm_extraction` 讀取要更新的既有款項與抵扣所屬款項時改用 `FOR UPDATE`（與 `lock_obligation` 同一把鎖）；新增或修改抵扣時，所屬款項 `revision` 加 1（每次確認最多一次）。
+  - 查證：新增 `tests/integration/test_document_payment_postgres.py`（需 `EDUPAY_H2_TEST_DATABASE_URL`），在 PostgreSQL 16 確認 H2 持鎖時 A 的確認會等待。用修改前的程式跑同一組測試會失敗（「確認既有的待核准抵扣」完全不等待），證明測試抓得到原本的漏洞。Docker 全套 344 passed、8 skipped（兩個 PostgreSQL 測試在 SQLite 下略過）；PostgreSQL 全套 352 passed。
+  - 待 D：H2 確認時改用 `lock_obligation` 讀款項，否則 D 那一側仍沒有鎖。細節見 DECISIONS「A 回覆 D：H2 收款資料來源」。
 - 2026-12-03 確認文件與編輯款項後自動重規劃（C 已同意）
   - 新增 `payments/planning.py`（照 B 的 `_replan`）。確認文件送 `document_confirmed`（用 outbox 的 `event_id`，重複確認回 `ALREADY_PROCESSED`）；編輯有實際變更才送 `obligation_edited`。回應多 `plan_update`；重規劃失敗不回滾 A 的資料。前端在確認頁與繳費總覽顯示結果，失敗時引導到 AI 通知頁。
   - 驗證：A 的 `test_document_payment.py` 46 passed（新增 4 個重規劃測試）。Docker 映像檔內全套 339 passed、6 skipped、**4 failed**；PostgreSQL 345 passed、**4 failed**；前端 container build 通過。失敗的 4 個都在 C 的 `test_fx_agent_api.py`，原因是確認時已自動重規劃；以暫時的 pytest plugin 關掉 A 的自動重規劃後，該檔 9 passed。之後 A 已在 C 的 `env` fixture 加上同樣的 monkeypatch（待 C 事後審查）：Docker 全套 343 passed、6 skipped；PostgreSQL 349 passed。見 DECISIONS「A→C 文件確認後重規劃」的「A 實作結果」。
   - 未驗證：沒有在瀏覽器實際操作；沒有用 AWS 模式跑過（預設 Mock reasoner）。
+- 2026-12-03 勾選 ACCEPTANCE 的 A 驗收列（只限 A 的範圍，整合列與安全列仍待全隊）
+  - 訂金及補助各抵扣一次：`test_confirmed_deductions_net_income_and_duplicate_upload`（16830 − 500 = 16330，補助確認後 14330，抵扣共 2 筆）、`test_documents_01_to_06_total_22430_in_five_payments`（03 已扣訂金，訂金抵扣放 `excluded` 不再扣）。
+  - 新文件確認前不改計畫：`test_extractor_cannot_confirm_deductions_or_incomes`、`test_unconfirmed_award_leaves_the_balance_unchanged`，以及這次在 `test_confirm_replans_once_and_clears_the_outbox_event` 加的斷言（辨識完、確認前沒有任何重規劃）。
+  - 重傳不重複：同一測試中重傳同一份後款項 1 筆、文件 1 筆；`test_import_confirmation_is_idempotent_and_rejects_stale_revision`。
+  - 來源可追溯：`test_estimate_and_bill_merge_into_one_obligation_with_both_sources`、`test_model_document_ids_are_replaced_by_the_uploaded_document`。
+  - 驗證：上述三個測試檔 52 passed（本機 `.venv`）。
 
 - 2026-11-30 合併 B 計算 API 至 `Tina`（merge `659d638`；B 整合 commit `6e50b2a`）
   - B 的 `plan_inputs` 使用 A 的 `get_obligations`／`get_incomes` 與同一 DB session；資金計畫排除 `sent`／`received` 款項。`/funding/allocate` 不接受 client 傳入款項，`/cashflow` 和 `/obligations/{id}/options` 也從 server-side 資料組裝。
   - migration 為單一鏈：`0001_users` → `0002_document_payment` → `0003_funding`；`alembic heads` 顯示唯一 head `0003_funding`。
   - 驗證：Docker 後端測試 62 passed；未發現未解 merge conflict markers；工作樹在本次文件更新前乾淨。
-  - 待處理：D 的 cookie session API 尚未將已驗證 user UUID 寫入 `request.state.user_id`，A/B API 目前仍會要求此值；由 D 統一並接上共用 auth dependency。
+  - 待處理：D 的 cookie session API 尚未將已驗證 user UUID 寫入 `request.state.user_id`，A/B API 目前仍會要求此值；由 D 統一並接上共用 auth dependency。（已解決：D 以 `attach_session_user` 接入，見實作狀態）
   - 跨模組待整合：C 的匯率／換匯服務完成前，B 仍從 `fixtures/demo.json` 讀取 mock market inputs；B 帳戶 CRUD 目前回傳固定 `REVISION = 1`，需與 A 的共同 user revision 協調。
   - A 待完成：接 C 消費文件確認 outbox event 並重規劃；F2 依 B 選定付款方式的到帳日計算最晚匯出日，目前仍使用固定五個工作日。
 - 2026-12-01 合併 Annie 的 D 整合至 `Tina`（merge `3298434`）
@@ -110,10 +121,10 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 檢視 C 的 `process_pending_documents`、`/agent/replan/pending` 與 `test_fx_agent_api.py`，確認 A 的確認事件已由 C 消費並重規劃；未新增程式。
   - 驗證：`python -m pytest tests/integration/test_fx_agent_api.py tests/integration/test_document_payment.py -q` 26 passed；先前全測試 127 passed。未手動操作前端，也未呼叫 AWS。
   - 已完成：6 份虛構 PDF、預期 JSON 與 SHA-256 manifest（`fixtures/documents/`），提案記於 DECISIONS.md，等 D 審查 provenance 比對；`tests/unit/test_document_fixtures.py` 19 passed，全測試 146 passed，無 AWS 呼叫。
-  - 待辦：確認後前端自動觸發重規劃（已決定照 B 的做法，確認 commit 後同步呼叫 C 的 `replan`，見 DECISIONS.md「A→C 文件確認後重規劃」，待 C 確認後實作；確認前影響預覽暫不做）；~~請 B 以文字確認 sample_set 可使用~~（B 已於 2026-12-02 在 DECISIONS 書面確認）；模型實際抽取 01–06 的結果待 D 的 provenance 與受控推論後比對 `expected/sample_*.json`。
+  - 待辦：~~確認後前端自動觸發重規劃（已決定照 B 的做法，確認 commit 後同步呼叫 C 的 `replan`，見 DECISIONS.md「A→C 文件確認後重規劃」，待 C 確認後實作；~~（2026-12-03 已實作）確認前影響預覽暫不做；~~請 B 以文字確認 sample_set 可使用~~（B 已於 2026-12-02 在 DECISIONS 書面確認）；模型實際抽取 01–06 的結果待 D 的 provenance 與受控推論後比對 `expected/sample_*.json`。
 - 2026-12-02 修正 CI：API 映像檔缺少 `fixtures/documents/`
   - CI 的 `make test` 在 API 容器裡跑 pytest，但 `backend/Dockerfile` 只複製 `fixtures/demo.json`，`test_document_fixtures.py` 收集時就找不到 `manifest.json`。A 先前只在本機 `.venv` 跑測試（讀得到整個 repo），沒有用 CI 的指令驗證，所以沒發現。
-  - 修正：`backend/Dockerfile` 加一行 `COPY fixtures/documents/ /workspace/fixtures/documents/`。這是 D 的共用檔案，已記入 DECISIONS 待 D 審查。
+  - 修正：`backend/Dockerfile` 加一行 `COPY fixtures/documents/ /workspace/fixtures/documents/`。這是 D 的共用檔案，已記入 DECISIONS；D 已改為 `COPY fixtures/`，已解決。
   - 驗證（與 CI 相同指令）：`docker compose run --rm --no-deps api python -m pytest` 301 passed、6 skipped；映像檔內 13 份文件的 SHA-256 與 manifest 全部一致；`docker compose run --rm --no-deps web npm run build` 成功。先前記錄的「Vite build 在 Windows 本機崩潰」只是本機環境問題，Linux 容器內正常。
   - 之後 A 驗證時改用 CI 的指令，不只跑本機 `.venv`。
 - 2026-12-03 新增 demo 文件組 `a_demo`（5 份英文繳費單，待 A 確認後再請 D 加入白名單）
@@ -154,7 +165,7 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 驗證：後端 294 passed、6 skipped；前端 `tsc --noEmit` 通過；重建 Docker 後實測自由文字回 422，標準代碼的款項付款比較有 5 個可行電匯方案。未在瀏覽器點擊。
 - 2026-12-02 新增編輯已確認款項
   - 後端 `PATCH /obligations/{id}`：部分更新；可改名稱、收款方、金額、截止日、付款方式、參考編號、收款資料（只接受 H2 讀的三個鍵）；不可改幣別與狀態；`sent`／`received` 回 409 `OBLIGATION_LOCKED`；有變更才遞增款項與使用者 revision，並鎖住同一列。不動 `source_key`、來源 id 與原文。
-  - 連動：B 的選定方案因版本過期而失效（預期行為）；A 不建立重規劃事件，待 C 決定事件類型；D 的舊草稿會被版本檢查擋下。
+  - 連動：B 的選定方案因版本過期而失效（預期行為）；A 不建立重規劃事件，待 C 決定事件類型（C 已新增 `obligation_edited`，A 於 2026-12-03 實作）；D 的舊草稿會被版本檢查擋下。
   - 前端：繳費總覽每筆款項加「編輯」與內嵌表單。
   - 驗證：後端全套 275 passed、6 skipped；前端 `tsc --noEmit` 通過；重建 Docker 後經前端代理實測編輯成功、過期版本 409、改幣別 422。未在瀏覽器點擊、未在 PostgreSQL 驗證鎖定。
 - 2026-12-02 合併 Annie、Peggy 後配合 D 的 H2
@@ -170,7 +181,7 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 一路遇到並處理的環境問題：缺 `botocore[crt]`、profile 缺 region、`aws login` 逾時；模型第一次回應無法解析為 JSON，已讓 `_parse_json_payload` 接受程式碼框與前後說明文字（推測原因，未看到原始輸出）。詳見 AWS_SETUP.md。
   - 驗證：後端與測試全套 197 passed。AWS 呼叫共 2 次抵達模型，皆為合成文字。
 - 2026-12-01 加入 B 的 01–06 文件（`sample_set`，與 A 的 6 份邊界案例並存）
-  - 來源：`origin/backup-before-replace` @ `dc92d07`，作者 B（LiPei），全為虛構並帶「SAMPLE」浮水印。PDF 位元組未修改，SHA-256 與原檔一致。B 口頭同意使用（由 A 轉述），尚未有 B 的書面紀錄。
+  - 來源：`origin/backup-before-replace` @ `dc92d07`，作者 B（LiPei），全為虛構並帶「SAMPLE」浮水印。PDF 位元組未修改，SHA-256 與原檔一致。B 口頭同意使用（由 A 轉述）；B 已於 2026-12-02 在 DECISIONS 書面確認。
   - 新增 `expected/sample_*.json`（依 B 的 `answer_key.json` 與文件原文）與 manifest 的 `set`、`sets` 來源欄位。處理規則：03 學費單已扣訂金，所以款項是 16330，訂金抵扣放 `excluded`；06 補助在另一個檔案，放 `excluded` 由使用者連到學費。
   - 驗收：01–05 確認後 5 筆款項、24430；06 補助連到學費後學費 16330 → 14330、總額 22430；保險不另立款項；獎學金是 TWD 收入而非抵扣。
   - 驗證：`tests/unit/test_document_fixtures.py` 與 `tests/integration/test_sample_set_acceptance.py` 共 47 passed。未呼叫 AWS；預期 JSON 沒有證據原文，因為這些 PDF 是壓縮格式，測試無法讀取文字。

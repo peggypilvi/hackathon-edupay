@@ -357,6 +357,14 @@ def confirm_extraction(
     confirmed_deductions: list[UUID] = []
     confirmed_incomes: list[UUID] = []
     change_count = 0
+    # Obligations created or already re-versioned in this confirmation; a deduction change on any
+    # other existing obligation bumps that obligation's revision once (its net amount changed).
+    versioned_obligations: set[UUID] = set()
+
+    # Existing obligations are read with `FOR UPDATE` (the same row lock as `lock_obligation`), so
+    # this confirmation waits for an H2 confirmation holding the lock, and an H2 confirmation
+    # waits for this one; either way the later one sees committed amounts, deductions and
+    # recipient details. Locks are held until the commit at the end. SQLite ignores them.
 
     for item in request.proposed_obligations:
         item_document_ids = item.source_document_ids or sorted(
@@ -365,10 +373,12 @@ def confirm_extraction(
         item_payload = _obligation_source_payload(item, item_document_ids)
         key = source_key("obligation", item_payload)
         row = session.scalar(
-            select(PaymentObligation).where(
+            select(PaymentObligation)
+            .where(
                 PaymentObligation.user_id == user_id,
                 PaymentObligation.source_key == key,
             )
+            .with_for_update()
         )
         if row is None:
             row = _obligation_row(
@@ -379,6 +389,7 @@ def confirm_extraction(
             )
             session.add(row)
             session.flush()
+            versioned_obligations.add(row.id)
             change_count += 1
         else:
             source_document_ids = sorted(
@@ -403,6 +414,7 @@ def confirm_extraction(
                 for field, value in updated_values.items():
                     setattr(row, field, value)
                 row.revision += 1
+                versioned_obligations.add(row.id)
                 change_count += 1
         obligation_map[item.id] = row.id
         confirmed_obligations.append(row.id)
@@ -410,10 +422,12 @@ def confirm_extraction(
     for item in request.deductions:
         obligation_id = obligation_map.get(item.obligation_id, item.obligation_id)
         obligation = session.scalar(
-            select(PaymentObligation).where(
+            select(PaymentObligation)
+            .where(
                 PaymentObligation.id == obligation_id,
                 PaymentObligation.user_id == user_id,
             )
+            .with_for_update()
         )
         if obligation is None:
             raise HTTPException(
@@ -458,6 +472,7 @@ def confirm_extraction(
                 Deduction.user_id == user_id, Deduction.source_key == key
             )
         )
+        deduction_changed = row is None
         if row is None:
             row = Deduction(
                 id=item.id,
@@ -494,7 +509,11 @@ def confirm_extraction(
             )
             if row.source_document_id is None:
                 row.source_document_id = item.source_document_id
+            deduction_changed = True
             change_count += 1
+        if deduction_changed and obligation.id not in versioned_obligations:
+            obligation.revision += 1
+            versioned_obligations.add(obligation.id)
         confirmed_deductions.append(row.id)
 
     for item in request.incomes:

@@ -311,6 +311,16 @@ B 只改了測試，D 的程式沒動：
 - **待 D 決定：**H2 模擬匯款確認後，是否要把 A 的款項狀態改成 `sent`。若要，請透過 `update_obligation_status` 並在同一交易內進行；這會影響 F8 的「匯出不代表收款」。
 - **驗證：**`tests/integration/test_document_payment.py::test_lock_obligation_returns_the_users_row_and_hides_others`；收款鍵的清理規則測試在 `tests/unit/test_document_extractor.py`；合成文件 `fixtures/documents/synthetic/07_wire_instructions.pdf` 與 `expected/07_wire_instructions.json`。後端全套 259 passed、6 skipped。
 - **狀態：**待 D 確認。
+- **A 回覆 D.md「A｜款項、收款資料與抵扣」（2026-12-03，A 已實作）：**
+  - **F8 狀態：同意 D 的建議。**H2 確認只寫 D 的模擬紀錄，A 的款項狀態維持原值，不自動改成 `sent`，等 H3 再定同步規則。理由：H2 是模擬交易，F8 的狀態由使用者手動更新，且「匯出不代表收款」。附帶影響：款項狀態不是 `sent`，所以 A 的編輯 API 不會以 `OBLIGATION_LOCKED` 擋下 H2 確認後的修改；修改會遞增款項 `revision`，D 的 H3 依淨額與參考編號比對會標成 `needs_review`。A 認為 P0 可接受。
+  - **鎖：A 的寫入都已在同一把列鎖下（`lock_obligation` 的 `SELECT … FOR UPDATE`）。**
+    - 收款欄位：唯一的寫入路徑是編輯 API（`update_obligation`，先前已鎖）與文件確認（見下）。
+    - 文件確認（`documents/service.py` `confirm_extraction`）：讀取既有款項時改用 `FOR UPDATE`（以 `source_key` 找到要更新的款項，以及抵扣要掛的款項），鎖到確認交易 commit 為止。新建的款項不需要鎖。
+    - 抵扣：新增或修改抵扣時，會鎖住它所屬的款項，並把該款項的 `revision` 加 1（同一次確認只加一次；款項已因欄位變更遞增，或是剛建立的，就不再加）。之前抵扣變更只改 `net_amount` 不改 `revision`，現在款項版本也涵蓋淨額，上方「限制」那一段的情況已修正。
+    - 狀態變更（`update_obligation_status`）先前已鎖。
+  - **查證（PostgreSQL 16，Docker）：**新增 `tests/integration/test_document_payment_postgres.py`（設 `EDUPAY_H2_TEST_DATABASE_URL` 才執行，與 D 的 H2 測試同一個變數）。另一個 session 以 `lock_obligation` 持鎖時，A 的確認在 `lock_timeout` 內拿不到鎖而失敗；放開後同一個確認成功，淨額與 `revision` 正確。兩種情境：①新增抵扣到既有款項；②重新確認同一份帳單，把原本待核准的獎學金改為確認（只改抵扣列）。用修改前的 `service.py` 跑同一組測試：②沒有等待（`DID NOT RAISE`）；①會等待（新增抵扣的外鍵會對款項列加 `FOR KEY SHARE`，與 `FOR UPDATE` 衝突），但 `revision` 沒有遞增。所以修改前真正的漏洞是②。SQLite 測試另加 `test_new_deduction_on_existing_obligation_bumps_its_revision_once`。
+  - **請 D：**H2 確認時用 `lock_obligation(session, user.id, obligation_id)` 讀款項，取代 `load_draft_inputs` 在 `lock_funding=True` 時的 `get_obligations`。不改的話，D 讀完款項到 commit 之間，A 的確認仍可能寫入。鎖的順序：D 先拿使用者 advisory lock 與 B 的資金鎖，再鎖款項；A 只鎖款項與 `UserRevision`，不碰資金鎖，所以不會互相等成死結。
+  - **已知限制：**同一使用者同時確認兩份文件，且兩份以相反順序碰到同兩筆既有款項時，PostgreSQL 會偵測到死結並讓其中一個確認失敗，使用者重按即可。A 認為 demo 不會遇到，不另外排序。
 
 ## 2026-12-02｜A 文件抽取層：模型輸出的清理規則（A 實作，請 D 審查）
 - **背景：**以 Haiku 4.5（us-west-2，經 D 的共用 Gateway）實測 A 的合成文件文字，發現模型輸出會直接影響正式匯入流程：用 ```` ```json ```` 程式碼框包住 JSON、`allowed_methods` 回傳空陣列導致整份草稿被 schema 拒絕、多份文件都沿用範例 UUID、把抵扣標成 confirmed、把補助建成收入。模型輸出視為不可信，所以規則寫在程式裡，不靠 prompt。
@@ -440,7 +450,7 @@ B 只改了測試，D 的程式沒動：
 |---|---|---|---|
 | D | 審查 A 抽取層的 6 條清理規則（只改 `documents/extractor.py`，不改 API、schema、Gateway） | 「A 文件抽取層：模型輸出的清理規則」 | 待回覆 |
 | D | 讓 Gateway 能送出 PDF／圖片：只有 server-side 以 manifest 的 SHA-256 認出檔案時，才放行 `document`／`image` 區塊；並確認 `read_timeout=10` 秒對含文件的請求是否足夠。目前 `AwsBedrockProvider` 會拒絕所有非文字區塊 | 「A 合成文件 fixture 與 provenance 清單」的「Gateway 現況（給 D）」 | 待回覆 |
-| D | 確認 A 的回覆（2026-12-02 修訂）：只提供已確認的收款資料，三個鍵對齊 `load_draft_inputs`；確認頁已加收款欄位與參考編號；新增 `lock_obligation` 供確認交易鎖款項；請決定 H2 確認後是否把款項改成 `sent` | 「A 回覆 D：H2 收款資料來源」 | 待回覆 |
+| D | 確認 A 的回覆（2026-12-02 修訂）：只提供已確認的收款資料，三個鍵對齊 `load_draft_inputs`；確認頁已加收款欄位與參考編號；新增 `lock_obligation` 供確認交易鎖款項；請決定 H2 確認後是否把款項改成 `sent` | 「A 回覆 D：H2 收款資料來源」 | A 已回覆 D.md 的追問（2026-12-03）：同意 F8 維持原值；文件確認與抵扣已在同一把鎖下並以 PostgreSQL 驗證；**請 D 在 H2 確認時改用 `lock_obligation`** |
 | D | Gateway 錯誤訊息帶出底層例外類型（不含憑證），並在啟動時把 `AWS_REGION` 同步給 `AWS_DEFAULT_REGION`；`aws login` 的 profile 需要 `botocore[crt]`，是否列入共用依賴請決定 | `docs/AWS_SETUP.md` 的 A 驗證段落 | 待回覆 |
 | D | 排一個 Bedrock 時段，用 PDF 做受控推論，比對 `fixtures/documents/expected/` | 「A 合成文件 fixture 與 provenance 清單」 | 待 PDF 路徑完成 |
 | C | 確認 A 在文件確認 commit 後同步呼叫 `agent.orchestrator.replan`（做法同 B 的 `funding_changed`，type 為 `document_confirmed`）；並回答 4 個問題：同步呼叫是否可接受、文件確認與 B 帳戶變更短時間連續發生是否合併、重規劃後沒有變化是否仍產生通知、不傳 `risk_profile` 的預設值 | 「A→C 文件確認後重規劃」 | C 已回覆（2026-12-03 同意）；A 已實作；A 已修改 `test_fx_agent_api.py` 的 `env` fixture，**待 C 事後審查**（見該節「A 實作結果」） |

@@ -12,7 +12,7 @@
 | F5 付款比較 | B | P0 可驗收：「付款方案」頁排名、費用明細、不可行原因、華南誘因卡片；可選定方案；各銀行官網牌告與收費表 | 元大、玉山牌告自動更新（真實）；收費與卡片附來源與核對等級；信用卡／第三方仍用 C 的示範匯率 | `/obligations/{id}/options`、`PUT/DELETE /obligations/{id}/selected-option` 可用 | D H2 用選定快照；正式費率表（C 匯率已接） |
 | F6 換匯策略 | C | 可獨立驗證：「智慧換匯」頁（報價、合成歷史 P10–P90、三種風險偏好試算／儲存、示範匯率事件） | 基準改為 B 的各行官網牌告平均（抓不到退回 fixture）＋使用者示範匯率事件；歷史仍為合成序列（已平移到牌告水準並標示），FRED 真實歷史待全隊確認 | `/fx/rates`、`/fx/history`、`/fx/plans`、`/demo/fx-event` 可用；換匯步驟標示 B `exchange_bank` 指定的銀行，刷卡款項不排批次 | B 已改用 C `get_rates`、歷史區間與 `get_fx_steps`；C 已用 B `market_rate`、`exchange_bank` |
 | F7 重規劃與通知 | C | 可獨立驗證：「AI 通知」頁（舊值→新值、建議行動、Agent 工具紀錄）；文件補助與匯率變動兩情境 SQLite 端到端測試通過 | 預設 deterministic；D Gateway 的 tool-calling 迴圈以腳本 provider 測試通過，真實 AWS 循環待審查與主辦方確認（`C_AGENT_LLM` 預設關閉） | `/agent/replan`、`/agent/replan/pending`、`/agent/runs`、`/notifications` 可用；去重、STALE_REVISION、失敗重試 | Postgres migration `0006_fx_agent` 待 D 確認順序；B 帳戶變更已送 `funding_changed`；B 已接上 `selection_changed`；`obligation_edited` 待 A 接上 |
-| F8 付款追蹤 | A | 可獨立驗證 | 合成款項 | 手動狀態 API 已實作、revision 檢查；繳費總覽依狀態分為待繳、已匯出待收款確認、已繳清（匯出不代表收款） | 與 D 的 H3 模擬交易同步做整合驗收（H3 以 A 的已收款狀態為準） |
+| F8 付款追蹤 | A | 可獨立驗證 | 合成款項 | 手動狀態 API 已實作、revision 檢查；繳費總覽依狀態分為待繳、已匯出待收款確認、已繳清（匯出不代表收款） | 與 D 的 H3 模擬交易同步做整合驗收（H3 以 A 的已收款狀態為準）；A 已同意 H2 確認後狀態維持原值；文件確認已加列鎖（PostgreSQL 驗證），待 D 在 H2 確認改用 `lock_obligation` |
 | H1 華南報價 | D | 可獨立驗證 | USD 模擬優惠、資格與費用明細 | `/huanan/quotes/{obligation_id}` | 已用 B 成本引擎；H2 草稿與比較頁優惠串接待整合 |
 | H2 模擬換匯／匯款 | D | 開發中：已有 A/B/C 草稿快照、確認交易內使用 B 資金鎖、PostgreSQL 儲存原型與離線畫面 | 合成案例及記憶體測試替身 | A–D HTTP 與 Chrome 在隔離 PostgreSQL 通過；共用前端預設離線示範 | 候選遷移與同款項防重複通過，待審查；確認 A/C 及選定方案併發一致性、啟用共用路由與前端後複驗 |
 | H3 交易同步 | D | P1 可獨立驗證：華南頁自動讀取匯出與收款狀態 | 比對 A 款項與 H2 模擬紀錄 | `GET /huanan/transactions` 隨 H2 隔離路由啟用，僅限已連結帳戶 | 隨 H2 共用環境驗收與啟用 |

@@ -463,7 +463,10 @@ def _agent_runs(engine, user_id: UUID) -> list:
 
 def test_confirm_replans_once_and_clears_the_outbox_event(api):
     client, engine, user_id = api
-    confirmed = _confirm(client, _manual_import(client))
+    imported = _manual_import(client)
+    # Extraction alone is still pending review: no plan run before the user confirms.
+    assert _agent_runs(engine, user_id) == []
+    confirmed = _confirm(client, imported)
     assert confirmed.status_code == 200
     data = confirmed.json()["data"]
     assert data["plan_update"]["status"] == "updated"
@@ -495,6 +498,43 @@ def test_confirm_keeps_the_data_when_replan_fails_and_retries_on_repeat(api, mon
     monkeypatch.undo()
     retried = _confirm(client, imported)
     assert retried.json()["data"]["plan_update"]["status"] == "updated"
+
+
+def _import_deduction_for(client, obligation_id: str, amount: str = "300"):
+    """A later document that only adds a deduction to an already confirmed obligation."""
+    form = {"deductions": [{"id": str(uuid4()), "obligation_id": obligation_id, "amount": amount,
+                            "currency": "USD", "effective_status": "confirmed"}]}
+    return client.post("/api/v1/documents/import", data={"manual": json.dumps(form)})
+
+
+def _confirm_as_reviewed(client, imported):
+    review = imported.json()["data"]
+    deductions = [dict(item, effective_status="confirmed") for item in review["deductions"]]
+    return client.post(f"/api/v1/documents/{review['extraction_id']}/confirm", json={
+        "expected_revision": imported.json()["revision"],
+        "proposed_obligations": review["proposed_obligations"],
+        "deductions": deductions,
+        "incomes": review["incomes"],
+        "excluded": review["excluded"],
+        "evidence": review["evidence"],
+    })
+
+
+def test_new_deduction_on_existing_obligation_bumps_its_revision_once(api, no_auto_replan):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    before = _first_obligation(client)
+
+    imported = _import_deduction_for(client, before["id"])
+    assert imported.status_code == 200
+    assert _confirm_as_reviewed(client, imported).status_code == 200
+    after = _first_obligation(client)
+    assert after["revision"] == before["revision"] + 1
+    assert Decimal(after["net_amount"]) == Decimal(before["net_amount"]) - Decimal("300")
+
+    # Confirming the same import again changes nothing, so the revision stays.
+    assert _confirm_as_reviewed(client, imported).status_code == 200
+    assert _first_obligation(client)["revision"] == after["revision"]
 
 
 def test_edit_replans_only_when_something_changed(api, no_auto_replan):
