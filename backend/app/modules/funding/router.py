@@ -135,8 +135,8 @@ def put_selected_option(obligation_id: UUID, payload: SelectOptionRequest,
 @router.delete("/obligations/{obligation_id}/selected-option")
 def delete_selected_option(obligation_id: UUID, user_id: UUID = Depends(require_user_id),
                            session: Session = Depends(database_session)) -> Envelope[dict]:
-    service.clear_selection(session, user_id, str(obligation_id))
-    return Envelope(data={"obligation_id": str(obligation_id), "removed": True},
+    plan_update = service.clear_selection(session, user_id, str(obligation_id))
+    return Envelope(data={"obligation_id": str(obligation_id), "removed": True, "plan_update": plan_update},
                     revision=service.funding_revision(session, user_id))
 
 

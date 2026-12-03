@@ -411,6 +411,8 @@ def test_select_option_snapshot_and_cashflow_month(planned, monkeypatch):
     sel = chosen.json()["data"]
     assert sel["method"] == "card" and sel["cost_twd"] == card["cost_twd"]
     assert sel["arrival_business_days"] == card["arrival_business_days"]
+    # 選定後通知 C 重新規劃（selection_changed）；刷卡不需事先換匯
+    assert sel["plan_update"]["status"] == "updated", sel["plan_update"]
 
     data, _ = _options(client, obligation_id)
     assert data["selection"]["option_id"] == card["id"] and data["selection"]["stale"] is False
@@ -426,7 +428,8 @@ def test_select_option_snapshot_and_cashflow_month(planned, monkeypatch):
     assert get_selection(session, users[0], obligation_id)["option_id"] == card["id"]
     gen.close()
 
-    assert client.delete(f"/api/v1/obligations/{obligation_id}/selected-option").status_code == 200
+    removed = client.delete(f"/api/v1/obligations/{obligation_id}/selected-option")
+    assert removed.status_code == 200 and removed.json()["data"]["plan_update"]["status"] == "updated"
     assert _options(client, obligation_id)[0]["selection"] is None
 
 

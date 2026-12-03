@@ -534,6 +534,7 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
 - **契約與相容性**：只新增 enum 值與欄位（步驟的 `bank_*`、匯率的 `bank_count`／`base_ask`／`base_source`、warning code `NO_FX_NEEDED`），既有欄位不變，沒有 migration。D 的 H2 只讀 C 計畫的 ID 和 revision，不受影響。
 - **給 A**：可以照「A→C 文件確認後重規劃」實作 `document_confirmed` 的同步呼叫；編輯款項改送 `obligation_edited`。
 - **給 B**：請在 `select_option` 成功後呼叫 `replan(type="selection_changed")`，失敗時處理方式同 `funding_changed`。
+  - **B 回覆（2026-12-03）：已實作。**選定與取消方案 commit 後都送 `selection_changed`（取消也會讓換匯銀行或要不要換匯改變）；沒有待付款項時不送；失敗不回滾選擇，回應的 `plan_update` 回 `failed`，畫面提示到 AI 通知重新規劃。同意 C 的匯率基準改為牌告平均。
 - **驗證**：
   - `tests/unit/test_c_strategy.py` 新增 4 項：刷卡款項不排批次並標示換匯銀行與差價、歷史平移、平移規則、換匯銀行差異。
   - `tests/integration/test_fx_agent_api.py` 新增 2 項：牌告平均為基準與批次標示銀行、示範事件覆蓋與歷史對齊、自動事件沿用風險偏好；以及自動事件無變化時不通知、手動仍通知。

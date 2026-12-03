@@ -58,12 +58,12 @@ def workspace(monkeypatch):
             create_account(db, user.id, AccountCreate(
                 bank_code="MOCK", currency="TWD", balance="100000",
             ))
-            # B 新增帳戶會觸發 C 重規劃並存計畫；這裡要從「尚無換匯計畫」開始
-            db.execute(delete(FxPlan).where(FxPlan.user_id == user.id))
-            db.commit()
             result = options(db, user.id, str(obligation.id), partner_offers=True)
             option = next(item for item in result["eligible_options"] if item["offer_applied"])
             select_option(db, user.id, str(obligation.id), option["id"], result["revision"])
+            # B 新增帳戶、選定方案都會觸發 C 重規劃並存計畫；這裡要從「尚無換匯計畫」開始
+            db.execute(delete(FxPlan).where(FxPlan.user_id == user.id))
+            db.commit()
             yield db, user, guest, other, obligation, option, now
     finally:
         engine.dispose()

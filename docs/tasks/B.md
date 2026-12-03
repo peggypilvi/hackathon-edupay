@@ -113,3 +113,9 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - 付款方案頁：每個方案只留總成本、要拿出的台幣、到帳時間、最晚付款日與簡短提醒；已有外幣改成條列；不能用的方式一行一個；銀行表改成「銀行／即期買入／即期賣出／電匯手續費」並標最高買入、最低賣出，移除資料來源欄。
   - 後端提醒文字縮短、金額加千分位；只有華南帳戶時改提示「還差多少要先存入」。
   - 驗證：後端 305 passed、6 skipped；前端 build 通過；瀏覽器以新示範帳號實測。
+- **2026-12-03 選定方案後通知 C、排名規則寫進文件**
+  - 合併 `main`（Rita：C 改用 B 的牌告平均、批次標示 `exchange_bank`）。
+  - 選定或取消付款方案後送 `selection_changed` 給 C 重規劃，回應附 `plan_update`，付款方案頁顯示換匯計畫有沒有跟著更新。
+  - 調整 `test_huanan_draft_inputs` 的 fixture：選定方案後才清掉換匯計畫（選定方案現在會產生計畫）。
+  - `optimizer/README.md` 改寫：排名公式、各項因素、不可行條件、只是提示不影響排名的項目。
+  - 驗證：後端 313 passed、6 skipped。
