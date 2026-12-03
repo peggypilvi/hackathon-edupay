@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import database_session
@@ -9,6 +9,7 @@ from app.modules.documents.schemas import UpdateObligationRequest, UpdateObligat
 from app.modules.payments.planning import request_replan
 from app.modules.payments.service import (
     current_user_revision,
+    delete_obligation,
     get_incomes,
     get_obligations,
     update_obligation,
@@ -62,6 +63,24 @@ def edit_obligation(
     else:
         plan_update = {"status": "skipped", "reason": "NO_CHANGES"}
     return Envelope(data={**obligation, "plan_update": plan_update}, revision=obligation["revision"])
+
+
+@router.delete("/obligations/{obligation_id}")
+def remove_obligation(
+    obligation_id: UUID,
+    expected_revision: int = Query(..., ge=1),
+    user_id: UUID = Depends(require_user_id),
+    session: Session = Depends(database_session),
+) -> Envelope[dict]:
+    removed = delete_obligation(
+        session, user_id=user_id, obligation_id=obligation_id, expected_revision=expected_revision
+    )
+    # C has no deletion event yet; `obligation_edited` is the closest (DECISIONS「A 新增：刪除待繳款項」).
+    plan_update = request_replan(session, user_id, "obligation_edited")
+    return Envelope(
+        data={**removed, "plan_update": plan_update},
+        revision=current_user_revision(session, user_id),
+    )
 
 
 @router.patch("/obligations/{obligation_id}/status")

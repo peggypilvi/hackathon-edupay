@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DeleteObligationDialog } from './DeleteObligationDialog'
 import { planUpdateMessage } from './planUpdate'
 import './payments.css'
 
@@ -164,6 +165,9 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
   const [incomes, setIncomes] = useState<Income[]>([])
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [deleting, setDeleting] = useState<Obligation | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const [form, setForm] = useState<EditForm | null>(null)
   const [saving, setSaving] = useState(false)
@@ -255,6 +259,38 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
     }
   }
 
+  function askDelete(item: Obligation) {
+    setDeleteError('')
+    setDeleting(item)
+  }
+  async function confirmDelete() {
+    const item = deleting
+    if (!item) return
+    setDeleteBusy(true)
+    setDeleteError('')
+    try {
+      const response = await fetch(
+        `/api/v1/obligations/${item.id}?expected_revision=${item.revision}`, { method: 'DELETE' })
+      const payload = await response.json()
+      if (!response.ok) {
+        if (payload.error?.code === 'STALE_REVISION') throw new Error('款項已在別處更新，請關閉視窗、重新載入後再刪除。')
+        if (payload.error?.code === 'OBLIGATION_LOCKED') throw new Error('已匯出或已收款的款項不能刪除。')
+        throw new Error(payload.error?.message ?? '刪除失敗。')
+      }
+      setObligations((current) => current.filter((row) => row.id !== item.id))
+      if (editing === item.id) {
+        setEditing(null)
+        setForm(null)
+      }
+      setError('')
+      setNotice(`已刪除「${item.name}」。${planUpdateMessage(payload.data.plan_update) ?? ''}`)
+      setDeleting(null)
+    } catch (caught) {
+      setDeleteError(caught instanceof Error ? caught.message : '刪除失敗。')
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
   function renderRecord(item: Obligation) {
     const net = formatMoney(item.net_amount)
     const gross = formatMoney(item.gross_amount)
@@ -293,6 +329,7 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
           {editing !== item.id && <button className="a-secondary" disabled={locked}
             title={locked ? '已匯出或已收款的款項不能編輯' : undefined}
             onClick={() => startEdit(item)}>編輯</button>}
+          {!locked && <button className="a-delete" onClick={() => askDelete(item)}>刪除</button>}
         </div>
       </div>
       {editing === item.id && form && <form className="a-form" onSubmit={(event) => {
@@ -374,6 +411,8 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
             </li>)}</ul>}
         </section>
       </>}
+      <DeleteObligationDialog target={deleting} amount={deleting ? formatMoney(deleting.net_amount) : ''}
+        busy={deleteBusy} error={deleteError} onCancel={() => setDeleting(null)} onConfirm={() => void confirmDelete()} />
     </section>
   )
 }

@@ -58,6 +58,9 @@
 .a-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-left: auto; }
 .a-record-actions label { display: flex; align-items: center; gap: .4rem; font-size: .88rem; color: #506079; }
 .a-record-actions select { padding: .35rem; font: inherit; border: 1px solid #cbd4e0; border-radius: .35rem; }
+/* Same shape and size as 編輯 (.a-secondary on the shared button base); only the colours differ. */
+.a-delete { color: #9a1f32; background: #fdeef0; }
+.a-delete:hover { background: #fbdde1; }
 
 /* Collapsed document sources: base styles live in documents.css. */
 .a-record-footer .a-sources { flex: 1 1 16rem; }
@@ -72,3 +75,21 @@
   .a-record-amount { justify-items: start; text-align: left; }
   .a-record-actions { margin-left: 0; }
 }
+/* Delete confirmation dialog (DeleteObligationDialog.tsx). */
+.a-dialog { width: min(30rem, calc(100vw - 2rem)); padding: 0; border: 0; border-radius: var(--radius, 1rem); background: var(--card, #fff); color: var(--ink, #141a26); box-shadow: 0 12px 40px rgba(0, 0, 0, .22); }
+.a-dialog::backdrop { background: rgba(20, 26, 38, .45); }
+.a-dialog-body { display: grid; gap: .9rem; padding: 1.5rem; }
+.a-dialog-body h3 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
+.a-dialog-summary { margin: -.4rem 0 0; color: var(--muted, #565656); font-variant-numeric: tabular-nums; }
+.a-dialog-columns { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.a-dialog-list { padding: .75rem .9rem; border-radius: .6rem; font-size: .92rem; }
+.a-dialog-list strong { display: block; margin-bottom: .3rem; }
+.a-dialog-list ul { margin: 0; padding-left: 1.1rem; }
+.a-dialog-removed { background: #fdeef0; color: #7a1626; }
+.a-dialog-kept { background: #edf6f0; color: #17613c; }
+.a-dialog-body .a-muted { margin: 0; font-size: .9rem; }
+.a-dialog-body .a-error { margin: 0; }
+.a-dialog-actions { display: flex; justify-content: flex-end; gap: .6rem; }
+.a-danger { color: #fff; background: #b3000e; }
+.a-danger:hover:not(:disabled) { background: #df0011; }
+@media (max-width: 480px) { .a-dialog-columns { grid-template-columns: 1fr; } }

@@ -1004,3 +1004,118 @@ def test_approved_pdf_falls_back_to_review_when_aws_is_unavailable(api, monkeypa
     assert result.status_code == 200
     assert result.json()["data"]["extraction_status"] == "needs_correction"
     assert "AWS 示範辨識暫時無法使用" in result.text
+
+
+# --- Deleting an open obligation (DECISIONS「A 新增：刪除待繳款項」) ---------------------------
+
+
+def _count(engine, model, user_id: UUID) -> int:
+    with Session(engine) as session:
+        return session.scalar(select(func.count()).select_from(model).where(model.user_id == user_id))
+
+
+def _import_housing(client):
+    form = {"proposed_obligations": [{
+        "id": str(uuid4()), "name": "Housing", "payee": "Synthetic Residence", "currency": "USD",
+        "gross_amount": "4000", "due_date": "2027-08-15", "allowed_methods": ["wire"]}]}
+    return client.post("/api/v1/documents/import", data={"manual": json.dumps(form)})
+
+
+def _delete(client, item: dict, revision: int | None = None):
+    revision = item["revision"] if revision is None else revision
+    return client.delete(f"/api/v1/obligations/{item['id']}?expected_revision={revision}")
+
+
+def test_delete_removes_the_obligation_and_its_deductions_only(api):
+    client, engine, user_id = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    before_revision = client.get("/api/v1/obligations").json()["revision"]
+    assert _count(engine, Deduction, user_id) == 2
+
+    deleted = _delete(client, item)
+    assert deleted.status_code == 200, deleted.text
+    data = deleted.json()["data"]
+    assert data["id"] == item["id"] and data["removed"] is True
+    assert data["removed_deductions"] == 2 and data["selection_cleared"] is False
+    # No open obligation is left, so there is nothing to re-plan (same rule as B).
+    assert data["plan_update"] == {"status": "skipped", "reason": "NO_OPEN_OBLIGATIONS"}
+    assert deleted.json()["revision"] == before_revision + 1
+
+    assert client.get("/api/v1/obligations").json()["data"] == []
+    assert _count(engine, Deduction, user_id) == 0
+    assert _count(engine, Income, user_id) == 1  # incomes are not tied to one obligation
+    assert _count(engine, Document, user_id) == 1
+
+
+def test_deleted_obligation_comes_back_when_the_document_is_confirmed_again(api):
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    assert _delete(client, _first_obligation(client)).status_code == 200
+
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    [again] = client.get("/api/v1/obligations").json()["data"]
+    assert again["name"] == "Tuition" and again["net_amount"] == "16330"
+
+
+def test_delete_rejects_stale_locked_missing_and_other_users(api):
+    client, engine, user_id = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    item = _first_obligation(client)
+    route = f"/api/v1/obligations/{item['id']}"
+
+    assert client.delete(route).status_code == 422  # expected_revision is required
+    stale = _delete(client, item, revision=item["revision"] + 1)
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "STALE_REVISION"
+    assert client.delete(f"/api/v1/obligations/{uuid4()}?expected_revision=1").status_code == 404
+
+    other_user = uuid4()
+    with Session(engine) as session:
+        session.add(User(id=other_user, customer_status="guest", is_mock=True))
+        session.commit()
+    app.dependency_overrides[require_user_id] = lambda: other_user
+    assert _delete(client, item).status_code == 404
+    app.dependency_overrides[require_user_id] = lambda: user_id
+
+    sent = client.patch(f"{route}/status", json={"status": "sent", "expected_revision": item["revision"]})
+    assert sent.status_code == 200
+    locked = _delete(client, sent.json()["data"])
+    assert locked.status_code == 409 and locked.json()["error"]["code"] == "OBLIGATION_LOCKED"
+    assert len(client.get("/api/v1/obligations").json()["data"]) == 1
+
+
+def test_delete_clears_the_selected_option_and_replans_the_rest(api, no_auto_replan):
+    client, engine, user_id = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    assert _confirm_as_reviewed(client, _import_housing(client)).status_code == 200
+    tuition = next(o for o in client.get("/api/v1/obligations").json()["data"] if o["name"] == "Tuition")
+    _save_payment_selection(engine, user_id, UUID(tuition["id"]))
+
+    deleted = _delete(client, tuition)
+    assert deleted.status_code == 200, deleted.text
+    data = deleted.json()["data"]
+    assert data["selection_cleared"] is True
+    assert data["plan_update"]["status"] == "updated"
+    assert _count(engine, PaymentSelection, user_id) == 0
+    assert [o["name"] for o in client.get("/api/v1/obligations").json()["data"]] == ["Housing"]
+    # B's clear_selection sends its own event first, then A sends the deletion.
+    assert [run[:2] for run in _agent_runs(engine, user_id)] == [
+        ("selection_changed", "completed"), ("obligation_edited", "completed")]
+
+
+def test_delete_is_kept_when_replan_fails(api, monkeypatch):
+    from app.modules.agent import orchestrator
+
+    client, _, _ = api
+    assert _confirm(client, _manual_import(client)).status_code == 200
+    assert _confirm_as_reviewed(client, _import_housing(client)).status_code == 200
+    tuition = next(o for o in client.get("/api/v1/obligations").json()["data"] if o["name"] == "Tuition")
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("planner down")
+
+    monkeypatch.setattr(orchestrator, "replan", broken)
+    deleted = _delete(client, tuition)
+    assert deleted.status_code == 200
+    assert deleted.json()["data"]["plan_update"]["status"] == "failed"
+    assert [o["name"] for o in client.get("/api/v1/obligations").json()["data"]] == ["Housing"]

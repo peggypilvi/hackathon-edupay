@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session as OrmSession
 
 from app.core.database import engine
 from app.modules.funding.money import latest_send_date as calculate_latest_send_date
-from app.modules.funding.service import funding_revision, get_selection
+from app.modules.funding.service import clear_selection, funding_revision, get_selection
 from app.modules.documents.models import (
     Deduction,
     Income,
@@ -205,6 +205,75 @@ def update_obligation(
         session.commit()
         session.refresh(row)
     return serialize_obligation(session, row)
+
+
+def _locked_open_obligation(
+    session: OrmSession, user_id: UUID, obligation_id: UUID, expected_revision: int
+) -> PaymentObligation:
+    row = session.scalar(
+        select(PaymentObligation)
+        .where(PaymentObligation.id == obligation_id, PaymentObligation.user_id == user_id)
+        .with_for_update()
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=404, detail={"code": "NOT_FOUND", "message": "Obligation not found."}
+        )
+    if row.revision != expected_revision:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "STALE_REVISION", "message": "Refresh the obligation before deleting it."},
+        )
+    if row.status in LOCKED_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "OBLIGATION_LOCKED",
+                "message": "Sent or received obligations cannot be deleted.",
+            },
+        )
+    return row
+
+
+def delete_obligation(
+    session: OrmSession, *, user_id: UUID, obligation_id: UUID, expected_revision: int
+) -> dict:
+    """Hard-delete an open obligation and its deductions (DECISIONS「A 新增：刪除待繳款項」).
+
+    Sent or received obligations stay (F8 history). B's selected option points at the row with a
+    foreign key, so it is removed first through B's public `clear_selection`; that call commits and
+    sends B's own `selection_changed` re-plan, so the row is locked and checked again afterwards.
+    Incomes, documents and the confirmed extraction are kept: uploading and confirming the same
+    document again recreates the obligation, because its `source_key` no longer exists.
+    """
+    row = _locked_open_obligation(session, user_id, obligation_id, expected_revision)
+    selection_cleared = False
+    if get_selection(session, user_id, obligation_id) is not None:
+        clear_selection(session, user_id, str(obligation_id))
+        selection_cleared = True
+        row = _locked_open_obligation(session, user_id, obligation_id, expected_revision)
+    removed_deductions = 0
+    for deduction in session.scalars(
+        select(Deduction).where(Deduction.user_id == user_id, Deduction.obligation_id == row.id)
+    ).all():
+        session.delete(deduction)
+        removed_deductions += 1
+    session.flush()
+    session.delete(row)
+    user_revision = session.scalar(
+        select(UserRevision).where(UserRevision.user_id == user_id).with_for_update()
+    )
+    if user_revision is None:
+        user_revision = UserRevision(user_id=user_id, revision=1)
+        session.add(user_revision)
+    user_revision.revision += 1
+    session.commit()
+    return {
+        "id": str(obligation_id),
+        "removed": True,
+        "removed_deductions": removed_deductions,
+        "selection_cleared": selection_cleared,
+    }
 
 
 def update_obligation_status(

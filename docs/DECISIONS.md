@@ -367,7 +367,7 @@ B 只改了測試，D 的程式沒動：
   - **C 審查結果（2026-12-03）：同意，新增事件類型 `obligation_edited`。**做法同「A→C 文件確認後重規劃」：A 在 PATCH 有實際變更並 commit 後同步呼叫 `agent.orchestrator.replan`，送 `{event_id: 新 UUID, type: "obligation_edited", expected_revision: 編輯後的使用者 revision}`。沒有變更（版本沒遞增）時不送。通知標題為「款項已修改，計畫已更新」。C 不需要 A 另建 outbox 事件。
 - **刻意不動的部分：**`source_key`（去重用）、`source_document_ids`、`source_evidence` 都不變，所以重傳同一份文件仍不會多出一筆。**注意：**重傳同一份文件並再次按確認時，確認流程會用該次確認頁上的值覆蓋款項，包括先前的手動修正。這是使用者自己確認的動作，A 不另外阻擋。
 - **前端：**繳費總覽每筆款項有「編輯」按鈕，已匯出或已收款時停用；表單提示幣別不能改，以及改金額或截止日後付款方案與換匯計畫需重新確認、文件原文僅供參考。
-- **不在這次範圍：**刪除款項；編輯抵扣與收入；記錄「已手動修改」的旗標（需要 migration）。
+- **不在這次範圍：**刪除款項（2026-12-03 已另做，見「A 新增：刪除待繳款項」）；編輯抵扣與收入；記錄「已手動修改」的旗標（需要 migration）。
 - **驗證：**`tests/integration/test_document_payment.py` 新增編輯成功與版本遞增、無變更不遞增、選定方案失效、11 種無效輸入、版本衝突、鎖定、404 與跨使用者隔離。後端全套 275 passed、6 skipped；前端 `tsc --noEmit` 通過；重建 Docker 後經前端代理實測編輯成功、過期版本 409、改幣別 422。未在 PostgreSQL 驗證鎖定行為，未在瀏覽器點擊操作。
 - **狀態：**A 已實作於 `Tina`，待 B、C、D 審查。`docs/API.md` 已加入此端點並標示待審查。
 - **B 審查（2026-12-02）：同意，B 不自動重驗。**款項改了金額或截止日，原方案的成本與可行性就是依舊資料算的，應讓使用者在付款比較頁看新結果再選；`refresh_selections` 本來就只在款項版本沒變時保留選擇，所以編輯後選擇失效是正確行為，B 不改程式。
@@ -443,6 +443,18 @@ B 只改了測試，D 的程式沒動：
 - **A 已驗證：**`tests/integration/test_demo_set_acceptance.py` 以預期 JSON 走匯入與確認 API（8 筆款項、淨額 3,485、尾款 1,300、收款資料、付款方式、兩個陷阱不重複計算）；`tests/unit/test_document_fixtures.py` 檢查雜湊、原文與 demo 需求。API 映像檔內全套 333 passed、6 skipped。尚未用 AWS 實測；加入白名單前可用 `check_extraction.py --demo` 先測文字版。
 - **狀態：**待 D 處理。D 完成後，A 會在 D 協調的時段用 AWS 實測 11 號。
 
+## 2026-12-03｜A 新增：刪除待繳款項（A 實作，請 B、C、D 審查）
+- **背景：**使用者確認了不該建立的款項（例如 AI 重複建立、已含在其他帳單內的費用），之前只能編輯，不能移除。
+- **新增端點（只新增）：**`DELETE /api/v1/obligations/{id}?expected_revision=N`。成功回 `{data: {id, removed: true, removed_deductions, selection_cleared, plan_update}, revision: 使用者 revision}`，格式比照 B 的 `DELETE /accounts/{id}`。
+  - 只能刪待繳款項：狀態 `sent`／`received` 回 409 `OBLIGATION_LOCKED`，保留 F8 付款紀錄。版本不符 409 `STALE_REVISION`；不存在或屬於別人 404；缺 `expected_revision` 422。
+  - **硬刪除：**刪掉款項與掛在它上面的抵扣，使用者 `UserRevision` +1。收入、文件、已確認的辨識紀錄都保留。要復原就重新上傳並確認同一份文件：款項的 `source_key` 已不存在，會重新建立。不選封存／軟刪除，因為要多一個欄位與 migration，而且 B、C、D 讀款項的地方都要加過濾。
+- **給 B：**`PaymentSelection` 以外鍵指向款項，必須先刪。A 呼叫 B 公開的 `clear_selection`，沒有直接改 B 的資料表。`clear_selection` 會自己 commit 並送 `selection_changed` 給 C，所以 A 之後重新鎖住款項並再檢查一次版本與狀態。**副作用：**有選定方案的款項刪除時，C 會收到兩個事件（B 的 `selection_changed`，接著 A 的刪除），可能產生兩則通知。若 B 願意提供不 commit、不通知的版本（例如 `clear_selection(..., notify=False)`），A 可以改用，讓刪除在同一個交易內完成、只重規劃一次。
+- **給 C：**C 目前沒有刪除事件，A 暫時送 `obligation_edited`（標題「款項已修改，計畫已更新」合適，但說明文字寫「你修改了款項內容（金額、截止日或付款方式）」不精確）。**請 C 決定**是否新增 `obligation_deleted`（標題例如「款項已刪除，計畫已更新」）；新增後 A 只需改 `payments/router.py` 的一個字串。另外，刪掉最後一筆待繳款項時，A 照 B 的規則回 `skipped`（`NO_OPEN_OBLIGATIONS`），C 的舊計畫留著但版本已過期，B 不會採用。
+- **給 D：**H2 草稿以字串記錄款項 id，沒有外鍵；刪除後建立或確認草稿會回 `OBLIGATION_NOT_FOUND`。H2 已確認的模擬交易仍在 D 的表裡，H3 對帳時找不到款項。因為 H2 確認後款項狀態維持原值（見「A 回覆 D：H2 收款資料來源」），這種款項 A 仍允許刪除；**請 D 決定**是否要在刪除前擋下已有 H2 模擬交易的款項（D 的表只在隔離驗收環境，A 無法直接查）。刪除使用與 `lock_obligation` 相同的列鎖。
+- **前端：**繳費總覽的待繳款項多一個「刪除」按鈕（已匯出／已收款不顯示），按下先跳確認對話框（`DeleteObligationDialog.tsx`，原生 `<dialog>`），列出會一起刪除的抵扣與已選方案、會保留的收入與其他款項，並說明可重新上傳同一份文件復原。文件只存檔名與雜湊值、畫面看不到，所以不列在「會保留」；完成後顯示重規劃結果。
+- **驗證：**`tests/integration/test_document_payment.py` 新增 5 個（刪除款項與抵扣但保留收入與文件、重新確認可復原、409／404／422 與跨使用者、清除 B 選定方案並重規劃其餘款項、重規劃失敗仍刪除）；`tests/integration/test_document_payment_postgres.py` 新增 1 個，在 PostgreSQL 16 驗證有抵扣與選定方案時外鍵不會擋下刪除。Docker 全套 349 passed、9 skipped；PostgreSQL 全套 358 passed；前端 `tsc` 與 container build 通過。沒有在瀏覽器實際操作。
+- **不在這次範圍：**編輯或刪除單筆抵扣與收入；確認頁上「移除此款項」按鈕的位置。
+
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
 
@@ -461,6 +473,7 @@ B 只改了測試，D 的程式沒動：
 | A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | A 已回覆（2026-12-03），待 D 回覆三點 |
 | D | 確認新增 `scripts/aws-demo/` 一鍵切換腳本；評估映像檔加入 `botocore[crt]` 讓容器自行更新 `aws login` 憑證 | 「A 新增 scripts/aws-demo/ 一鍵切換 AWS 模式」 | 待回覆 |
 | D | 把 demo 文件組 `a_demo`（A 的 5 份英文繳費單）加入 AWS 白名單 | 「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」 | 待回覆 |
+| B、C、D | 審查新端點 DELETE /obligations/{id}（刪除待繳款項）；B 決定是否提供不 commit、不通知的 `clear_selection`；C 決定是否新增 `obligation_deleted`；D 決定是否擋下已有 H2 模擬交易的款項 | 「A 新增：刪除待繳款項」 | 待回覆 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |

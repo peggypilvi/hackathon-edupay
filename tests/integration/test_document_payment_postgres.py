@@ -127,3 +127,30 @@ def test_confirming_an_existing_deduction_waits_for_the_h2_obligation_lock(pg_ap
     assert obligation["net_amount"] == "16830"
     later = _import(client, _bill_with_award(ref))
     _blocked_then_applied(client, engine, user_id, obligation, later, "14830")
+
+
+def test_delete_with_deductions_and_a_selected_option_passes_foreign_keys(pg_api):
+    """PostgreSQL enforces the deduction and B selection foreign keys that SQLite skips."""
+    from app.modules.documents.models import Deduction, UserRevision
+    from app.modules.funding.models import PaymentSelection
+
+    client, engine, user_id = pg_api
+    ref = str(uuid4())
+    assert _confirm(client, _import(client, _bill_with_award(ref))).status_code == 200
+    [obligation] = client.get("/api/v1/obligations").json()["data"]
+    with Session(engine) as session:
+        session.add(PaymentSelection(
+            user_id=user_id, obligation_id=UUID(obligation["id"]), option_id="card:synthetic",
+            method="card", provider="synthetic-card", cost_twd=Decimal("500"),
+            new_cash_twd=Decimal("500"), arrival_business_days=1, latest_send_date="2027-07-14",
+            offer_applied=False, option={}, plan_revision=session.get(UserRevision, user_id).revision,
+            funding_revision=1))
+        session.commit()
+
+    deleted = client.delete(f"/api/v1/obligations/{obligation['id']}?expected_revision={obligation['revision']}")
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["data"]["selection_cleared"] is True
+    with Session(engine) as session:
+        assert session.query(Deduction).filter_by(user_id=user_id).count() == 0
+        assert session.query(PaymentSelection).filter_by(user_id=user_id).count() == 0
+    assert client.get("/api/v1/obligations").json()["data"] == []

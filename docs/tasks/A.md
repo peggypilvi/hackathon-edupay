@@ -17,7 +17,7 @@ Owner: A · branch `feat/document-payment`（A 實際使用 `Tina`）· F1 F2 F8
 - [x] F2 串接款項與收入 API，驗證學費 16330 → 14330。
 - [x] F2 在款項總覽依 B 已選方案的到帳工作日計算最晚匯出日；未選、取消或款項／資金版本過期時回到原本計算，並有整合測試。
 - [x] F2 新增編輯已確認款項（`PATCH /obligations/{id}`，不可改幣別、已匯出／已收款鎖定、版本衝突 409），前端繳費總覽可編輯；待 B、C、D 審查，見 DECISIONS。
-- [ ] F2 刪除款項、編輯抵扣與收入（下一步，尚未設計）。
+- [x] F2 刪除待繳款項（`DELETE /obligations/{id}`，硬刪除款項與其抵扣，先經 B 的 `clear_selection` 移除選定方案，已匯出／已收款不可刪）；待 B、C、D 審查，見 DECISIONS。
 - [x] F8 完成手動狀態更新，驗證過期 revision 與匯出／收款狀態分離。
 - [x] 建立確認事件 outbox，驗證確認重試與事件失敗後可重試。
 - [x] 由 C 消費文件確認事件並執行重規劃，完成端到端整合（API／後端層）。C 的 `process_pending_documents` 與 `/agent/replan/pending` 讀取 A 的 `get_pending_document_events`；`tests/integration/test_fx_agent_api.py` 涵蓋確認→重規劃（16330→14330）、事件去重、過期 revision 409、失敗後重試與使用者隔離。確認後自動重規劃已於 2026-12-03 實作（A 確認 commit 後同步呼叫 C 的 `replan`，見進度紀錄）。
@@ -67,6 +67,11 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
 **2026-12-01 切回 Bedrock：**A 確認主辦方明確允許使用完全虛構的合成財務文件開發／測試，Region 為 `us-west-2`。已停用 Gemini provider 與其 runtime dependency，文件抽取改以 Bedrock 為預設；模型及新 Sandbox profile 尚待本機驗證。這項許可不代表可將任意使用者上傳送往 AWS：通用上傳仍走手動輸入，待 D 審查可信 fixture provenance 與共用 Gateway 支援後再做文件推論。
 
 ## 進度紀錄
+- 2026-12-03 刪除待繳款項
+  - 後端：`payments.service.delete_obligation` 與 `DELETE /obligations/{id}?expected_revision=N`。鎖住款項列並檢查版本與狀態；有 B 選定方案時先呼叫 B 的 `clear_selection`（會 commit 並送 `selection_changed`），再鎖一次重查；刪掉抵扣與款項、使用者版本 +1；之後送 `obligation_edited` 給 C（C 尚無刪除事件）。
+  - 前端：繳費總覽待繳款項加「刪除」與確認對話框。
+  - 驗證：SQLite 新增 5 個、PostgreSQL 新增 1 個測試（外鍵）。Docker 全套 349 passed、9 skipped；PostgreSQL 全套 358 passed；`tsc` 與前端 container build 通過。未在瀏覽器操作。
+  - 待決定：B 是否提供不通知的 `clear_selection`（避免兩次重規劃）；C 是否新增 `obligation_deleted`；D 是否擋下已有 H2 模擬交易的款項。見 DECISIONS「A 新增：刪除待繳款項」。
 - 2026-12-03 回覆 D.md「A｜款項、收款資料與抵扣」並補上文件確認的列鎖
   - 決定：同意 D 的建議，H2 確認後 F8 款項狀態維持原值，待 H3 再定同步規則。
   - 程式：`confirm_extraction` 讀取要更新的既有款項與抵扣所屬款項時改用 `FOR UPDATE`（與 `lock_obligation` 同一把鎖）；新增或修改抵扣時，所屬款項 `revision` 加 1（每次確認最多一次）。
