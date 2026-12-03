@@ -463,3 +463,17 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
 - **B 沒做、限制：**B 的現金流仍以台幣總額計算，不分銀行；某行台幣不夠時，付款比較已加計跨行轉帳 NT$15 並提醒非約定轉帳上限。
 - **驗證：**`tests/unit/test_b_reference.py::test_market_rate_for_c_averages_bank_boards`、`tests/integration/test_funding_api.py::test_exchange_bank_for_c_follows_selection`。
 - **狀態：**B 端已實作於 `peggy`，待 C 確認第 1–4 點。
+
+## 共用前端主題改版：參考華南官網風格（C 提案，待 D 審查）
+
+- **提案人／審查**：C（Rita）提出，需 D 審查共用版面；A、B 確認各自頁面顯示正常。
+- **影響範圍**：只改共用檔 `frontend/src/app/styles.css`（主題 token、按鈕、首頁）、`frontend/src/layouts/AppShell.tsx`（左側選單改為頂部導覽列＋頁尾）、`frontend/src/app/main.tsx` 的 `Landing`；以及 C 自己的 `features/fx/fx.css`、`FxPage.tsx`。**沒有改 A/B/D 的模組檔案**、API、資料表或金融規則。
+- **視覺規格**：主色 `#b3000e`（hover `#df0011`）、淡紅 `#ffeff0`、文字 `#141a26`、次要文字 `#565656`、底色 `#f4f4f4`、邊框 `#dee2e6`；卡片圓角 1rem＋淡陰影；膠囊形按鈕；頂部白色導覽列，選中項目紅字＋3px 紅底線。參考華南官網的配色與元件風格。頁尾標示「黑客松原型，資料皆為模擬」。
+- **相容性**：各模組沿用 `--accent`、`--line`、`--muted`，會自動換成新色。全域按鈕規則用 `:where()`（優先度 0），模組自訂的按鈕 class（`.b-link`、`.b-secondary`、`.a-secondary`、`.draft-secondary`）維持原樣，只有沒有 class 的主要按鈕會有 hover 陰影。舊的全域 `aside`／`nav`／`header` 選擇器已移除，`ComparisonPage` 的 `<aside>` 不再被套上側欄樣式。
+- **字級**：`html { font-size: 112.5% }`（基準 16px → 18px）。各模組都用 rem，所有頁面文字與間距會一起放大，請 A/B/D 確認版面沒有擠壓。
+- **首頁卡片**：7 張，標題直接取導覽列 `views` 的頁面名稱，圖示放在 `frontend/src/assets/icons/`（每張約 5KB）。
+- **品牌更名（2026-12-02）**：前端顯示名稱改為 **PayPilot AI**（導覽列、首頁主標、頁尾、瀏覽器分頁標題與 favicon），使用自製指南針＋信用卡標誌 `frontend/src/assets/paypilot-logo.webp`。移除頁首「模擬模式」標籤；模擬標示改由頁尾及各頁的「模擬資料」標籤呈現。B 的 `FundingPage.tsx` 同意文字與 docs 內的 EduPay 名稱尚未更改，需 owner 決定。
+- **導覽列（2026-12-02）**：仿華南官網導覽列：淺灰底、選單靠右、選中項目紅字＋圓角紅底線、右側深紅膠囊「網銀登入」按鈕。品牌區只放組員提供的華南銀行標誌圖檔（`frontend/src/assets/hncb-logo.png`）；使用真實商標僅限黑客松提案原型，正式公開或部署前須取得華南授權。「網銀登入」只連到 D 的華南金融服務頁，使用既有的同意式模擬連結，**不建立登入表單、不要求網銀帳號或密碼**。
+- **首頁主視覺（2026-12-02）**：移除「AI Banking Agent × Open Finance」標籤；主標「PayPilot AI」使用 Orbitron 字體（SIL OFL 1.1，字檔內嵌於 `frontend/src/assets/fonts/`，離線也能顯示）並有緩慢光澤動畫；去背後的指南針圖示放在標題右側並輕微浮動（`prefers-reduced-motion` 時停止動畫）。
+- **首頁嵌入華南官網情境（2026-12-02）**：新增 `frontend/src/layouts/HncbSiteNav.tsx`，只用在首頁：仿官網兩層選單（主選單「個人金融」選中、子選單「各類服務」選中）與麵包屑，「各類服務」下拉沿用官網分類並在「其他服務」加入 **PayPilot AI 繳費規劃（NEW）**，示意產品在官網的位置。官網選單項目僅為示意、不連到真實華南網站；只有 PayPilot 與網銀登入（D 的同意式模擬連結）可點。工作區各頁維持原導覽列。
+- **驗證**：`npm run build` 通過；以 headless Chrome 截圖檢查首頁、智慧換匯、付款方案（1400px）與 500px 窄螢幕版面，無水平溢出。A/B/D 有資料時的頁面請 owner 在 PR 中確認。
