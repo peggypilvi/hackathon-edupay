@@ -26,11 +26,17 @@ from app.modules.funding.money import dec, fmt
 from app.modules.fx import service as fx_service
 from app.modules.fx.strategy import DEFAULT_RISK_PROFILE, RISK_PROFILES, triggered_steps
 
-EVENT_TYPES = ("document_confirmed", "fx_changed", "funding_changed", "manual_refresh")
+EVENT_TYPES = ("document_confirmed", "fx_changed", "funding_changed", "manual_refresh",
+               "obligation_edited", "selection_changed")
+# 系統自動送來的事件（A 確認文件／修改款項、B 帳戶或選方案變更）：數字沒變就不發主通知，
+# 避免短時間連續變更洗版（DECISIONS：A→C、B 串接 C 的回覆）。使用者自己按的仍一律回報。
+AUTOMATIC_EVENTS = ("document_confirmed", "funding_changed", "obligation_edited", "selection_changed")
 EVENT_TITLES = {
     "document_confirmed": "新文件已確認，計畫已更新",
     "fx_changed": "匯率變動，計畫已更新",
-    "funding_changed": "資金變動，計畫已更新",
+    "funding_changed": "帳戶或資金變動，計畫已更新",
+    "obligation_edited": "款項已修改，計畫已更新",
+    "selection_changed": "付款方案已變更，計畫已更新",
     "manual_refresh": "已重新規劃",
     "funding_gap": "台幣可能不足",
     "rate_trigger": "匯率低於參考價",
@@ -75,6 +81,12 @@ def diff_summaries(old: dict | None, new: dict) -> list[dict]:
         before = old.get("asks", {}).get(currency)
         if before is not None and dec(before) != dec(ask):
             changes.append({"field": "rate", "label": f"{currency}/TWD 賣出價", "old": before, "new": ask})
+    old_banks, new_banks = old.get("exchange_banks", {}), new.get("exchange_banks", {})
+    for oid in sorted(set(old_banks) | set(new_banks)):
+        before, after = old_banks.get(oid), new_banks.get(oid)
+        if old and before != after and oid in new["obligations"]:
+            changes.append({"field": "fx_plan", "label": f"{new['obligations'][oid]['name']}換匯銀行",
+                            "old": before, "new": after or "未指定"})
     if old and old.get("risk_profile") != new.get("risk_profile"):
         changes.append({"field": "fx_plan", "label": "風險偏好",
                         "old": RISK_PROFILES[old["risk_profile"]].label if old.get("risk_profile") in RISK_PROFILES else None,
@@ -199,6 +211,12 @@ def _template_explanation(event: dict, changes: list[dict], extra: dict) -> str:
                 f"變為 {extra['rate']['ask']}，已用新報價重算換匯時程與台幣估算。")
     elif event["type"] == "document_confirmed":
         text = "已依新確認的文件重算款項淨額、待換外幣與換匯時程。"
+    elif event["type"] == "funding_changed":
+        text = "你的帳戶或連結有變動，已依新的可用外幣與台幣重算待換外幣、換匯時程與台幣是否足夠。"
+    elif event["type"] == "obligation_edited":
+        text = "你修改了款項內容（金額、截止日或付款方式），已依新資料重算待換外幣與換匯時程。"
+    elif event["type"] == "selection_changed":
+        text = "你在付款比較改選了方案，已改用該方案的換匯銀行與最晚匯出日重排換匯時程。"
     else:
         text = "已依目前的款項、資金與匯率重新規劃。"
     if not changes:
@@ -212,7 +230,9 @@ def replan(session: Session, user_id: UUID, event: dict, *, reasoner: Reasoner |
 
     if event["type"] not in EVENT_TYPES:
         raise _error(422, "UNSUPPORTED_EVENT", "不支援的事件類型。")
-    risk_profile = event.get("risk_profile") or DEFAULT_RISK_PROFILE
+    # 沒指定時沿用使用者上一次的風險偏好（A、B 自動觸發不會帶這個欄位），第一次才用預設
+    risk_profile = event.get("risk_profile") or \
+        (fx_service.latest_summary(session, user_id) or {}).get("risk_profile") or DEFAULT_RISK_PROFILE
     if risk_profile not in RISK_PROFILES:
         raise _error(422, "UNSUPPORTED_RISK_PROFILE", "不支援的風險偏好。")
 
@@ -313,9 +333,12 @@ def _execute(session: Session, user_id: UUID, event: dict, run: AgentRun, reason
 
     plan_rows = fx_service.save_plans(session, user_id, run.id, computed)
     first_run = old_summary is None
-    notes = [_notification(user_id, event, event["type"], revision,
-                           old=summarize(changes, "old", first_run), new=summarize(changes, "new", first_run),
-                           action=facts["action"], changes=changes, explanation=explanation)]
+    notes = []
+    if changes or first_run or event["type"] not in AUTOMATIC_EVENTS:
+        notes.append(_notification(user_id, event, event["type"], revision,
+                                   old=summarize(changes, "old", first_run),
+                                   new=summarize(changes, "new", first_run),
+                                   action=facts["action"], changes=changes, explanation=explanation))
     old_gap_months = {g["month"] for g in (old_summary or {}).get("funding_gaps", [])}
     new_gaps = computed["funding_check"].get("gaps", [])
     if new_gaps and {g["month"] for g in new_gaps} != old_gap_months:

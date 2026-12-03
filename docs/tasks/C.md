@@ -28,10 +28,20 @@ fx/agent 模組、exchange_rates/fx_plans/notifications/agent_runs；至少兩�
   - 合成歷史只有約 130 個交易日的日收盤，沒有日內資料，所以**不提供 1 日**。若要 1 年區間，需延長 `history_usd.json`。
   - 鍵盤可操作，圖下保留「歷史區間不是預測」的說明。
 
+## DECISIONS 待辦（2026-12-03 處理）
+
+- [x] 回覆 B「B 串接 C」：`funding_changed` 文案、短時間多次變更不合併。
+- [x] 回覆 A「文件確認後重規劃」4 個問題；沒有變動的自動事件不發通知；未帶風險偏好時沿用上次。
+- [x] 回覆 A「編輯已確認的款項」：新增 `obligation_edited` 事件。
+- [x] B「換匯分工」第 1 點：`get_rates` 基準改用 B `market_rate`，抓不到退回 fixture 並標示。
+- [x] 第 2 點：每批標示 B `exchange_bank` 指定的銀行並加計差價；刷卡款項不排批次；新增 `selection_changed` 給 B 呼叫。
+- [ ] 第 3 點：歷史改用 FRED `DEXTAUS`，待全隊確認資料來源與比賽規則（目前合成序列已平移到牌告水準並標示）。
+- [x] 第 4 點：文案維持「趨勢與區間」、不稱預測。
+
 ## 實作狀態（feat/fx-agent）
 
 - 已完成 P0：見 `backend/app/modules/fx/README.md`、`backend/app/modules/agent/README.md`。
-- 「帳戶事件」：後端支援 `funding_changed`，但 B 尚未在帳戶變更時送出事件；目前可由頁面「重新規劃」手動觸發。
+- 「帳戶事件」：B 帳戶變更已送 `funding_changed`；A 的 `document_confirmed`／`obligation_edited` 與 B 的 `selection_changed` 待 A、B 接上。
 - 未做（P1）：回測、新聞事件解釋、更多通知觸發。
 
 

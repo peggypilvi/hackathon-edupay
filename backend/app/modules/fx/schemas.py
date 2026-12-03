@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.shared.contracts import Currency
 
 RiskProfile = Literal["conservative", "balanced", "aggressive"]
-EventType = Literal["document_confirmed", "fx_changed", "funding_changed", "manual_refresh"]
+EventType = Literal["document_confirmed", "fx_changed", "funding_changed", "manual_refresh",
+                    "obligation_edited", "selection_changed"]
 
 
 def _decimal_text(value):

@@ -51,7 +51,7 @@ B 帳戶／連結寫入回應的 `plan_update`：`updated`（已送 `funding_cha
 
 | C | GET /fx/rates | currency | rates[] |
 | C | GET /fx/plans | — | plans[] |
-| C | POST /agent/replan | event_id,type,expected_revision | run_id,status,changed_fields,plans[],notifications[] |
+| C | POST /agent/replan | event_id,type,expected_revision,risk_profile? | run_id,status,changed_fields,plans[],notifications[] |
 | C | GET /notifications | — | notifications[] |
 | C | POST /demo/fx-event | currency,ask | event_id,revision |
 | C | GET /fx/history | currency,days | points[],current,range（合成資料） |
@@ -69,6 +69,8 @@ B 帳戶／連結寫入回應的 `plan_update`：`updated`（已送 `funding_cha
 H4 僅允許已連結的模擬華南客戶查閱本人款項，訪客回 403。每筆 `payments` 包含 `obligation_id`、`name`、`currency` 與十進位字串 `required`、`allocated`、`gap`。以有效授權的模擬華南存款和未匯出的款項試算；授權失效時 `connection_active` 為 false、配置金額為零。端點不寫入帳戶或配置。
 
 H3 的 `data` 是交易陣列，每筆含 `id`（H2 草稿 ID）、`obligation_id`、`payment_reference`、`amount`（十進位字串）、`currency`、`confirmed_at`、`transfer_status: sent_mock`、`receipt_status` 與 `is_mock: true`。依原款項 ID、參考編號、淨額、幣別比對；相符且款項已標為 `received` 時回 `received`，相符但尚未收款回 `pending`，其餘回 `needs_review`。僅本人已確認交易列入，訪客回 403。此唯讀路由隨 H2 掛載於隔離驗收環境。
+
+C `replan` 的 `type`：`document_confirmed`（A 確認文件）、`obligation_edited`（A 編輯款項，2026-12-03 新增）、`funding_changed`（B 帳戶變更）、`selection_changed`（B 選定付款方案，2026-12-03 新增）、`fx_changed`（示範匯率事件）、`manual_refresh`。未帶 `risk_profile` 時沿用使用者上次的偏好。自動事件沒有變動時 `notifications` 為空。`get_rates` 基準為 B 的各行牌告平均（`source=bank_board_average`），抓不到時退回 fixture；換匯步驟附 `bank_id`、`bank_name`、`bank_source`。見 DECISIONS「C 回覆：重規劃事件與換匯分工」。
 
 A status 值為 `funding_pending`、`funding_partial`、`ready`、`sent`、`received`；
 PATCH request 為 `{status, expected_revision}`。`sent` 不代表 `received`。
