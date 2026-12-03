@@ -28,7 +28,7 @@ export function DraftDemo() {
       <h2 id="huanan-draft-title">匯款草稿示範</h2>
       <span>離線演練</span>
     </div>
-    <p className="huanan-draft-note">使用合成款項，確認結果只保留在本頁。</p>
+    <p className="huanan-draft-note">本演練固定使用 USD 1,000 的示範學費。切換報價款項時，這筆草稿仍使用同一份示範資料。</p>
     {!preview ? <div className="huanan-draft-setup">
       <label htmlFor="huanan-draft-scenario">示範情境</label>
       <select id="huanan-draft-scenario" value={scenario} onChange={(event) => setScenario(event.target.value === 'stale' ? 'stale' : 'standard')}>
@@ -44,7 +44,7 @@ export function DraftDemo() {
         <div><dt>付款參考編號</dt><dd>{demoDraft.reference}</dd></div>
         <div><dt>資料來源</dt><dd>{demoDraft.source}</dd></div>
       </dl>
-      {outcome === 'confirmed' && <p className="huanan-draft-result" role="status">示範確認已完成</p>}
+      {outcome === 'confirmed' && <p className="huanan-draft-result" role="status">示範確認已完成 · 已模擬匯出 · 待確認收款</p>}
       {outcome === 'stale' && <p className="huanan-draft-result is-stale" role="alert">付款資料已更新，請重新建立草稿。</p>}
       {!outcome ? <form onSubmit={confirm}>
         <fieldset className="huanan-draft-review">
