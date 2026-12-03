@@ -3,8 +3,9 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException, Response
 from sqlalchemy import create_engine, delete
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.database import Base
 from app.modules.documents import models as documents
@@ -13,8 +14,11 @@ from app.modules.funding.service import _bump, create_account, options, select_o
 from app.modules.fx.models import FxPlan
 from app.modules.fx.service import compute_plans, save_plans
 from app.modules.huanan import quotes
+from app.modules.huanan.confirmation import ConfirmationRequest, ConfirmedMockTransaction
 from app.modules.huanan.draft_inputs import load_draft_inputs
 from app.modules.huanan.draft_policy import DraftRejected, prepare_mock_draft
+from app.modules.huanan.draft_router import get_transactions
+from app.modules.huanan.draft_store import PostgresDraftStore, PostgresUserDrafts, metadata
 from app.shared.models import User
 
 
@@ -63,6 +67,49 @@ def workspace(monkeypatch):
             yield db, user, guest, other, obligation, option, now
     finally:
         engine.dispose()
+
+
+def test_h3_matches_confirmed_wires_and_limits_visibility(workspace):
+    db, user, guest, other, obligation, option, now = workspace
+    metadata.create_all(db.get_bind())
+    store = PostgresDraftStore(sessionmaker(db.get_bind()))
+    save_plans(db, user.id, None, compute_plans(db, user.id))
+    db.commit()
+    inputs = load_draft_inputs(db, user, obligation.id, option["id"], now=now)
+    draft = prepare_mock_draft(
+        inputs.snapshot, linked=True, expected_revision=inputs.snapshot.revision,
+        available_twd=inputs.available_twd, now=now, requires_extra_confirmation=True,
+    )
+    drafts = PostgresUserDrafts(db, user.id)
+    draft_id = drafts.add_draft(draft)
+    db.commit()
+    assert get_transactions(Response(), user, store).data == []
+
+    request = ConfirmationRequest(draft_id, str(draft_id), inputs.snapshot.revision, True, True)
+    drafts.save_confirmation(ConfirmedMockTransaction(request, draft.snapshot, now))
+    db.commit()
+    response = Response()
+    progress, = get_transactions(response, user, store).data
+    assert response.headers["Cache-Control"] == "no-store"
+    assert progress.transfer_status == "sent_mock" and progress.receipt_status == "pending"
+    serialized_amount = progress.model_dump(mode="json")["amount"]
+    assert isinstance(serialized_amount, str) and Decimal(serialized_amount) == Decimal("1000")
+    assert get_transactions(Response(), other, store).data == []
+    with pytest.raises(HTTPException) as denied:
+        get_transactions(Response(), guest, store)
+    assert denied.value.status_code == 403
+
+    obligation.status = "received"
+    db.commit()
+    assert get_transactions(Response(), user, store).data[0].receipt_status == "received"
+
+    for field, value in (("reference_no", "CHANGED"), ("gross_amount", Decimal("1100")), ("currency", "EUR")):
+        previous = getattr(obligation, field)
+        setattr(obligation, field, value)
+        db.commit()
+        assert get_transactions(Response(), user, store).data[0].receipt_status == "needs_review"
+        setattr(obligation, field, previous)
+        db.commit()
 
 
 def test_builds_a_b_c_snapshot_and_detects_recipient_account_change(workspace):

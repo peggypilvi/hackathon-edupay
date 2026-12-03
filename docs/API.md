@@ -65,6 +65,8 @@ B 帳戶／連結寫入回應的 `plan_update`：`updated`（已送 `funding_cha
 | D | POST /huanan/drafts/{id}/confirm | reviewed,extra_confirmed,idempotency_key,expected_revision | transaction,status,is_mock |
 | D | GET /huanan/transactions | — | transactions[] (P1 sync) |
 
+H3 的 `data` 是交易陣列，每筆含 `id`（H2 草稿 ID）、`obligation_id`、`payment_reference`、`amount`（十進位字串）、`currency`、`confirmed_at`、`transfer_status: sent_mock`、`receipt_status` 與 `is_mock: true`。依原款項 ID、參考編號、淨額、幣別比對；相符且款項已標為 `received` 時回 `received`，相符但尚未收款回 `pending`，其餘回 `needs_review`。僅本人已確認交易列入，訪客回 403。此唯讀路由隨 H2 掛載於隔離驗收環境。
+
 A status 值為 `funding_pending`、`funding_partial`、`ready`、`sent`、`received`；
 PATCH request 為 `{status, expected_revision}`。`sent` 不代表 `received`。
 收入的 `status` 為 `pending_review` 或 `confirmed`；只有明確確認的 deductions

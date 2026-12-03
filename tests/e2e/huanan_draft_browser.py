@@ -148,13 +148,23 @@ def verify_browser(base_url, executable):
         assert len(stored) == 2 and stored[0] == stored[1]
         page.unroute(pattern)
 
+        expect(page.get_by_text("已模擬匯出", exact=True)).to_be_visible()
+        expect(page.get_by_text("待確認收款", exact=True)).to_be_visible()
         page.reload()
         page.get_by_role("button", name="建立模擬草稿").click()
         expect(page.get_by_role("alert").filter(has_text="這筆款項已有模擬確認紀錄")).to_be_visible()
         expect(page.get_by_role("button", name="確認模擬交易")).to_have_count(0)
+        tuition = next(item for item in ok(http.get("/api/v1/obligations"))["data"] if item["id"] == tuition_id)
+        ok(http.patch(f"/api/v1/obligations/{tuition_id}/status", data={
+            "status": "received", "expected_revision": tuition["revision"],
+        }))
+        expect(page.get_by_text("已確認收款", exact=True)).to_be_visible(timeout=20_000)
         clean_context = browser.new_context(base_url=base_url)
         assert ok(clean_context.request.get("/api/v1/session"))["data"]["customer_status"] == "guest"
         assert ok(clean_context.request.get("/api/v1/obligations"))["data"] == []
+        assert clean_context.request.get("/api/v1/huanan/transactions").status == 403
+        ok(clean_context.request.post("/api/v1/demo/link-huanan", data={"consent": True}))
+        assert ok(clean_context.request.get("/api/v1/huanan/transactions"))["data"] == []
         clean_context.close()
         browser.close()
 

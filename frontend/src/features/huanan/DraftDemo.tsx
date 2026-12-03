@@ -44,7 +44,7 @@ export function DraftDemo() {
         <div><dt>付款參考編號</dt><dd>{demoDraft.reference}</dd></div>
         <div><dt>資料來源</dt><dd>{demoDraft.source}</dd></div>
       </dl>
-      {outcome === 'confirmed' && <p className="huanan-draft-result" role="status">示範確認已完成</p>}
+      {outcome === 'confirmed' && <p className="huanan-draft-result" role="status">示範確認已完成 · 已模擬匯出 · 待確認收款</p>}
       {outcome === 'stale' && <p className="huanan-draft-result is-stale" role="alert">付款資料已更新，請重新建立草稿。</p>}
       {!outcome ? <form onSubmit={confirm}>
         <fieldset className="huanan-draft-review">
