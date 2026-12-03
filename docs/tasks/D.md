@@ -34,10 +34,11 @@ D 維護華南模擬服務、共用 App、Docker Compose、Alembic、CI 與 Bedr
 - `bash tests/e2e/run_h2_review.sh --browser`：A–D Chrome 驗收通過。合成補助讓學費由 USD 16,330 降至 14,330、待換由 11,330 降至 9,330。驗證換匯計畫、華南報價、同鍵重試、資金異動回 409、同款項防重複與新工作階段。
 - 於 `frontend/` 執行 `node --experimental-strip-types --test tests/huanan*.test.mjs`。前端 build 與華南測試在本機驗證，GitHub Actions 尚待本次變更推送後執行。
 
-## P1 華南交易同步
+## P1 華南交易同步與資金專區
 
 - [x] H3 依原款項 ID、參考編號、金額及幣別比對 H2 模擬交易，分開顯示匯出與收款狀態。
 - [x] 華南頁在確認模擬匯款後更新進度，頁面可見時每 15 秒同步。共用版離線草稿示範顯示固定的待確認收款情境。
 - [x] Mock 驗收通過。`bash tests/e2e/run_h2_review.sh --backend` 在隔離 PostgreSQL 測試環境通過 311 項。`bash tests/e2e/run_h2_review.sh --browser` 在 Chrome 驗證模擬匯出、A 更新收款後頁面自動同步、訪客拒絕與跨帳戶隔離。前端 build 與 8 項華南測試通過。
 - [ ] 隨 H2 在共用環境啟用並複驗 H3。
-- [ ] H4 虛擬資金分區沿用 B 的資金配置，待 P0 共用驗收後排程。
+- [x] H4 虛擬資金分區沿用 B 的同幣別配置，只使用有效授權的華南模擬存款，依款項顯示應繳、可配置及缺口。頁面可見時每 15 秒更新。
+- [x] H4 隔離驗收。後端 311 項、前端 build 與 8 項華南測試通過。Chrome 驗證訪客限制、新帳戶隔離、合成學費配置、收款後自動移除，以及撤銷授權後配置歸零。沿用 `tests/e2e/run_h2_review.sh` 的 `--backend` 與 `--browser` 模式。

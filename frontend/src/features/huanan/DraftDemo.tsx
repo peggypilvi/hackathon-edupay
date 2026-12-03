@@ -28,7 +28,7 @@ export function DraftDemo() {
       <h2 id="huanan-draft-title">匯款草稿示範</h2>
       <span>離線演練</span>
     </div>
-    <p className="huanan-draft-note">使用合成款項，確認結果只保留在本頁。</p>
+    <p className="huanan-draft-note">本演練固定使用 USD 1,000 的示範學費。切換報價款項時，這筆草稿仍使用同一份示範資料。</p>
     {!preview ? <div className="huanan-draft-setup">
       <label htmlFor="huanan-draft-scenario">示範情境</label>
       <select id="huanan-draft-scenario" value={scenario} onChange={(event) => setScenario(event.target.value === 'stale' ? 'stale' : 'standard')}>
