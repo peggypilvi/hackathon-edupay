@@ -1,10 +1,27 @@
+import os
 from typing import Protocol
+
+from .approved_documents import is_approved_demo_pdf
 
 from .schemas import BedrockGatewayError, BedrockRequest, BedrockResponse, RetryableBedrockError
 
 
 class BedrockProvider(Protocol):
     def invoke(self, request: BedrockRequest) -> BedrockResponse: ...
+
+
+def _allowed_block(block: dict) -> bool:
+    if set(block) == {"text"}:
+        return isinstance(block["text"], str)
+    if set(block) != {"document"} or os.getenv("BEDROCK_APPROVED_PDF_DEMO") != "true":
+        return False
+    document = block["document"]
+    if not isinstance(document, dict) or document.get("format") != "pdf":
+        return False
+    source = document.get("source")
+    return isinstance(source, dict) and set(source) == {"bytes"} and is_approved_demo_pdf(
+        source["bytes"], "application/pdf",
+    )
 
 
 class AwsBedrockProvider:
@@ -23,12 +40,12 @@ class AwsBedrockProvider:
 
         if not request.synthetic or not request.messages or any(
             not message.get("content") or any(
-                set(block) != {"text"} or not isinstance(block["text"], str)
+                not _allowed_block(block)
                 for block in message["content"]
             )
             for message in request.messages
         ):
-            raise BedrockGatewayError("AWS mode requires approved synthetic text; uploads are disabled.")
+            raise BedrockGatewayError("AWS mode requires approved synthetic input; unverified uploads are disabled.")
 
         try:
             output = self.client.converse(modelId=self.model_id, **request.parameters())

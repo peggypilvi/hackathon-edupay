@@ -477,3 +477,7 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
 - **首頁主視覺（2026-12-02）**：移除「AI Banking Agent × Open Finance」標籤；主標「PayPilot AI」使用 Orbitron 字體（SIL OFL 1.1，字檔內嵌於 `frontend/src/assets/fonts/`，離線也能顯示）並有緩慢光澤動畫；去背後的指南針圖示放在標題右側並輕微浮動（`prefers-reduced-motion` 時停止動畫）。
 - **首頁嵌入華南官網情境（2026-12-02）**：新增 `frontend/src/layouts/HncbSiteNav.tsx`，只用在首頁：仿官網兩層選單（主選單「個人金融」選中、子選單「各類服務」選中）與麵包屑，「各類服務」下拉沿用官網分類並在「其他服務」加入 **PayPilot AI 繳費規劃（NEW）**，示意產品在官網的位置。官網選單項目僅為示意、不連到真實華南網站；只有 PayPilot 與網銀登入（D 的同意式模擬連結）可點。工作區各頁維持原導覽列。
 - **驗證**：`npm run build` 通過；以 headless Chrome 截圖檢查首頁、智慧換匯、付款方案（1400px）與 500px 窄螢幕版面，無水平溢出。A/B/D 有資料時的頁面請 owner 在 PR 中確認。
+
+### D/A｜核准的合成 PDF 辨識
+
+依 A 記錄的競賽許可與 B 對 sample_set 01–06 的授權，既有文件匯入入口可在 D 協調的 AWS Demo 模式辨識 manifest 中 `b_student_exchange` 集合。Gateway 與匯入入口均比對伺服器端 SHA-256 和檔案大小，整批含未登錄檔案則走人工覆核，不送 AWS。任意上傳、檔名與 client 標記不構成授權。公開 API、資料表與金融計算維持原規格。

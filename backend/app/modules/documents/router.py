@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -8,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import database_session
+from app.integrations.bedrock.approved_documents import is_approved_demo_pdf
 from app.modules.documents.auth import require_user_id
 from app.modules.documents.extractor import (
     DocumentExtractionOutputError,
@@ -241,6 +243,7 @@ async def import_documents(
                 },
             ) from error
 
+    aws_mode = os.getenv("BEDROCK_MODE", "mock").strip().lower() == "aws"
     if manual_draft is not None and (
         manual_draft.proposed_obligations
         or manual_draft.deductions
@@ -248,6 +251,12 @@ async def import_documents(
         or manual_draft.excluded
     ):
         draft = manual_draft
+    elif upload_contents and aws_mode and (
+        os.getenv("BEDROCK_APPROVED_PDF_DEMO") != "true"
+        or not all(is_approved_demo_pdf(content, mime_type) for _, content, mime_type in upload_contents)
+    ):
+        draft = ImportDraft()
+        validation_errors.append("此批含未核准的示範檔案，未送 AWS。請手動輸入或只上傳專案附的合成 PDF。")
     elif upload_contents:
         extractor = getattr(request.app.state, "document_extractor", None)
         if extractor is None:
@@ -283,6 +292,9 @@ async def import_documents(
                 except ValidationError as error:
                     validation_errors.extend(_validation_messages(error))
                 except DocumentExtractionProviderError as error:
+                    if aws_mode:
+                        validation_errors.append("AWS 示範辨識暫時無法使用，請先手動輸入資料。")
+                        break
                     raise HTTPException(
                         status_code=503,
                         detail={

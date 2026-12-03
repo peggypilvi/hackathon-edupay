@@ -13,15 +13,11 @@ which returns an empty structured result rather than inventing payment items.
 Users can correct the draft manually; invalid structured output is never
 confirmed automatically.
 
-The Bedrock adapter uses D's shared Gateway. AWS mode currently disables the
-generic upload extractor because an HTTP upload cannot establish trusted
-synthetic-data provenance. A confirmed that the organizer permits fully
-fictional financial documents for development/testing, but a server-managed
-fixture path with D-reviewed provenance is not implemented yet; no document
-bytes are sent to AWS from this endpoint. Arbitrary user uploads remain manual.
-When the approved path is implemented, it must validate JSON against
-`ImportDraft`; provider errors return 503 and malformed output is marked for
-correction.
+The Bedrock adapter uses D's shared Gateway. In the local AWS demo opt-in,
+the server matches every upload against the SHA-256 and size in the approved
+synthetic sample_set manifest. Other uploads use manual review. Structured
+results are validated against `ImportDraft`; unavailable AWS inference leaves
+the uploaded files in manual review. See [AWS setup](../../../../docs/AWS_SETUP.md).
 
 The prior Gemini integration and its synthetic-PDF smoke-test result are
 historical only; Gemini support and its runtime dependency have been removed.

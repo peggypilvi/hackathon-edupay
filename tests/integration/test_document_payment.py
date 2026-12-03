@@ -783,3 +783,50 @@ def test_a_endpoints_require_a_verified_server_side_user():
     response = TestClient(app).get("/api/v1/obligations")
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "AUTHENTICATION_REQUIRED"
+
+
+def test_only_approved_demo_pdfs_reach_the_aws_extractor(api, monkeypatch):
+    from app.core.config import FIXTURE_PATH
+
+    client, _, _ = api
+    approved = (FIXTURE_PATH.parent / "documents/sample_set/03_tuition_statement.pdf").read_bytes()
+    calls = []
+
+    class Extractor:
+        async def extract(self, *, content, mime_type):
+            calls.append((content, mime_type))
+            return {}
+
+    monkeypatch.setenv("BEDROCK_MODE", "aws")
+    monkeypatch.setenv("BEDROCK_APPROVED_PDF_DEMO", "true")
+    app.state.document_extractor = Extractor()
+    forged = ("03_tuition_statement.pdf", b"%PDF-1.7 unapproved", "application/pdf")
+    genuine = ("renamed.pdf", approved, "application/pdf")
+    mixed = client.post("/api/v1/documents/import", files=[("files", genuine), ("files", forged)])
+    assert mixed.status_code == 200
+    assert calls == []
+    assert "未送 AWS" in mixed.text
+    allowed = client.post("/api/v1/documents/import", files={"files": genuine})
+    assert allowed.status_code == 200
+    assert calls == [(approved, "application/pdf")]
+
+
+def test_approved_pdf_falls_back_to_review_when_aws_is_unavailable(api, monkeypatch):
+    from app.core.config import FIXTURE_PATH
+
+    client, _, _ = api
+    approved = (FIXTURE_PATH.parent / "documents/sample_set/03_tuition_statement.pdf").read_bytes()
+
+    class Unavailable:
+        async def extract(self, *, content, mime_type):
+            raise DocumentExtractionProviderError("AWS is unavailable.")
+
+    monkeypatch.setenv("BEDROCK_MODE", "aws")
+    monkeypatch.setenv("BEDROCK_APPROVED_PDF_DEMO", "true")
+    app.state.document_extractor = Unavailable()
+    result = client.post("/api/v1/documents/import", files={
+        "files": ("approved.pdf", approved, "application/pdf"),
+    })
+    assert result.status_code == 200
+    assert result.json()["data"]["extraction_status"] == "needs_correction"
+    assert "AWS 示範辨識暫時無法使用" in result.text

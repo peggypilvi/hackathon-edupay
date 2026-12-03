@@ -304,19 +304,20 @@ def configured_document_extractor() -> DocumentExtractor | None:
             "The configured document extraction provider is unsupported."
         )
 
-    # The generic upload route has no trusted synthetic-data provenance.
-    if os.getenv("BEDROCK_MODE", "mock").strip().lower() != "mock":
+    mode = os.getenv("BEDROCK_MODE", "mock").strip().lower()
+    aws_demo = mode == "aws" and os.getenv("BEDROCK_APPROVED_PDF_DEMO") == "true"
+    if mode != "mock" and not aws_demo:
         return None
 
-    class MockGatewayClient:
+    class GatewayClient:
         def converse(self, *, modelId, messages, inferenceConfig):
             try:
                 return get_bedrock_gateway().invoke(
-                    BedrockRequest(messages, inferenceConfig)
+                    BedrockRequest(messages, inferenceConfig, synthetic=aws_demo)
                 ).output
             except BedrockGatewayError:
                 raise DocumentExtractionProviderError(
                     "The configured document extraction service is unavailable."
                 ) from None
 
-    return BedrockDocumentExtractor(client=MockGatewayClient(), model_id="mock")
+    return BedrockDocumentExtractor(client=GatewayClient(), model_id="gateway")

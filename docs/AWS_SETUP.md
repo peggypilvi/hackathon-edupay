@@ -73,3 +73,14 @@ git ls-files | grep -iE 'credential|\.pem$|\.env$'
 
 - ignore 不會取消已追蹤的檔案，所以要用 `git ls-files` 檢查。另外確認 diff 裡沒有活動 Access Code、Kiro 兌換碼、OTP 或真實 Email。
 - 若憑證曾被提交，依團隊流程立即撤銷或輪替，並處理歷史紀錄。不要把範例變數換成實值後提交。
+
+
+## 本機合成 PDF 示範
+
+只在 D 持有隊伍 AWS 測試時段時使用。以本機忽略檔 `docker-compose.aws-demo.local` 設定 `BEDROCK_MODE=aws`、`BEDROCK_APPROVED_PDF_DEMO=true`、`BEDROCK_SINGLE_GATEWAY_OWNER=true`，並唯讀掛載 SDK profile。上傳 `fixtures/documents/sample_set/` 的原始合成 PDF，伺服器會比對雜湊與檔案大小。憑證更新後需重新建立 API 容器以重新讀取掛載檔案。
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.aws-demo.local up -d --no-deps --force-recreate api
+```
+
+AWS 不可用或檔案未核准時，繼續使用人工確認。結束時以 `BEDROCK_MODE=mock docker compose up -d --no-deps --force-recreate api` 回到共用 Mock 設定。
