@@ -479,6 +479,7 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
 ## 共用前端主題改版：參考華南官網風格（C 提案，待 D 審查）
 
 - **提案人／審查**：C（Rita）提出，需 D 審查共用版面；A、B 確認各自頁面顯示正常。
+- **B 確認（2026-12-03）：**資金與現金流、付款方案兩頁在新主題下顯示正常（瀏覽器實測，含帳戶卡片、方案卡片與銀行匯率表）；付款方案頁同時簡化了版面。
 - **影響範圍**：只改共用檔 `frontend/src/app/styles.css`（主題 token、按鈕、首頁）、`frontend/src/layouts/AppShell.tsx`（左側選單改為頂部導覽列＋頁尾）、`frontend/src/app/main.tsx` 的 `Landing`；以及 C 自己的 `features/fx/fx.css`、`FxPage.tsx`。**沒有改 A/B/D 的模組檔案**、API、資料表或金融規則。
 - **視覺規格**：主色 `#b3000e`（hover `#df0011`）、淡紅 `#ffeff0`、文字 `#141a26`、次要文字 `#565656`、底色 `#f4f4f4`、邊框 `#dee2e6`；卡片圓角 1rem＋淡陰影；膠囊形按鈕；頂部白色導覽列，選中項目紅字＋3px 紅底線。參考華南官網的配色與元件風格。頁尾標示「黑客松原型，資料皆為模擬」。
 - **相容性**：各模組沿用 `--accent`、`--line`、`--muted`，會自動換成新色。全域按鈕規則用 `:where()`（優先度 0），模組自訂的按鈕 class（`.b-link`、`.b-secondary`、`.a-secondary`、`.draft-secondary`）維持原樣，只有沒有 class 的主要按鈕會有 hover 陰影。舊的全域 `aside`／`nav`／`header` 選擇器已移除，`ComparisonPage` 的 `<aside>` 不再被套上側欄樣式。

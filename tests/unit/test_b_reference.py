@@ -275,7 +275,7 @@ def test_card_foreign_txn_and_online_reward_rules():
     card = result.eligible_options[0]
     assert card.fee_breakdown["card_reward_twd"] == Decimal("0")  # 實體限定回饋，線上繳費不計
     assert card.fee_breakdown["fx_value_twd"] == Decimal("32975") and not card.is_mock
-    assert any("只限實體" in n for n in card.notes) and any("清算" in n for n in card.notes)
+    assert any("只限實體" in n for n in card.notes) and any("清算日" in n for n in card.notes)
 
 
 def test_locked_fx_deposit_early_break_estimate():
@@ -308,7 +308,7 @@ def test_wire_checks_where_the_twd_is():
     by = {o.provider: o for o in result.eligible_options}
     assert by["華南"].fee_breakdown["transfer_in_twd"] == Decimal("15")  # 華南台幣不夠，要跨行轉入
     assert any("約定轉帳" in n for n in by["華南"].notes)                 # 超過非約定轉帳 5 萬上限
-    assert "transfer_in_twd" not in by["玉山"].fee_breakdown and any("直接從該帳戶扣款" in n for n in by["玉山"].notes)
+    assert "transfer_in_twd" not in by["玉山"].fee_breakdown and any("直接扣款" in n for n in by["玉山"].notes)
     assert "永豐" not in by and not by["玉山"].needs_new_account  # 沒有永豐帳戶：不列入比較
 
 
