@@ -119,3 +119,6 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - 調整 `test_huanan_draft_inputs` 的 fixture：選定方案後才清掉換匯計畫（選定方案現在會產生計畫）。
   - `optimizer/README.md` 改寫：排名公式、各項因素、不可行條件、只是提示不影響排名的項目。
   - 驗證：後端 313 passed、6 skipped。
+- **2026-12-03 B 的 demo 彩排**
+  - 本機 Compose（AWS 模式、即時牌告）以新訪客跑完 B 段落：資金分配、付款比較、選定方案後 C 的批次標示元大、補助後成本重算並提醒重選。腳本與數字寫進 `docs/DEMO.md`「B 段落細節」。
+  - 「保留不動」提示的外幣金額改為「USD 5,000」格式。
