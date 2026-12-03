@@ -167,6 +167,12 @@ def _twd(value: Decimal) -> str:
     return f"{int(round_twd(value)):,}"
 
 
+def _amount(value: Decimal) -> str:
+    """畫面說明用的外幣金額：加千分位，小數有才顯示。"""
+    return f"{value.normalize():,f}"
+
+
+
 def _funding_profile(accounts: Sequence[Mapping[str, Any]], currency: str) -> dict:
     """錢放在哪家銀行、活存利率（加權平均；沒填利率的帳戶不列入平均）。"""
     twd_by_bank: dict[str, Decimal] = {}
@@ -230,7 +236,7 @@ def _wire_funding(option, profile, bank_id, bank_name, need_twd, fx_used, curren
             text = f"{bank_name}台幣還差約 TWD {_twd(shortfall)}，付款前要先存入。"
         option.notes.append(text)
     if fx_elsewhere > 0:
-        option.notes.append(f"你在其他銀行的 {fmt(fx_elsewhere)} {currency} 保留不動，這裡全部用台幣換匯。")
+        option.notes.append(f"你在其他銀行的 {currency} {_amount(fx_elsewhere)} 保留不動，這裡全部用台幣換匯。")
     if today is not None and send_by > today and profile.get("twd_rate"):
         days = (send_by - today).days
         interest = need_twd * profile["twd_rate"] * days / 365
