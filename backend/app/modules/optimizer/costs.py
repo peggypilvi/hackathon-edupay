@@ -162,6 +162,11 @@ def _wire(obligation, amount, fx_used, rate, fees, today, *, provider, revision,
     return option
 
 
+def _twd(value: Decimal) -> str:
+    """畫面說明用的台幣金額：四捨五入到元、加千分位。"""
+    return f"{int(round_twd(value)):,}"
+
+
 def _funding_profile(accounts: Sequence[Mapping[str, Any]], currency: str) -> dict:
     """錢放在哪家銀行、活存利率（加權平均；沒填利率的帳戶不列入平均）。"""
     twd_by_bank: dict[str, Decimal] = {}
@@ -209,29 +214,29 @@ def _wire_funding(option, profile, bank_id, bank_name, need_twd, fx_used, curren
     here = profile["twd_by_bank"].get(bank_id, ZERO)
     if bank_id not in profile["banks"]:
         option.needs_new_account = True
-        option.notes.append(f"你還沒有{bank_name}的帳戶：要先開立台幣與外幣帳戶（可線上開戶），"
-                            "開戶與設定約定轉帳都要預留幾個工作日。")
+        option.notes.append(f"還沒有{bank_name}帳戶，要先線上開戶（預留幾個工作日）。")
     if need_twd > 0 and here >= need_twd:
-        option.notes.append(f"你在{bank_name}的台幣足夠，直接從該帳戶扣款，不用先轉帳。")
+        option.notes.append(f"{bank_name}台幣足夠，直接扣款。")
     elif need_twd > 0:
         shortfall = need_twd - here
         if profile["twd_total"] - here > 0:
             extra = INTERBANK_TRANSFER_FEE
             option.fee_breakdown["transfer_in_twd"] = extra
-        text = (f"你在{bank_name}的台幣{'只有 TWD ' + fmt(round_twd(here)) if here > 0 else '不夠'}，"
-                f"要先從其他銀行轉入約 TWD {fmt(round_twd(shortfall))}（網銀跨行轉帳一般 NT$15，不少數位帳戶有免費次數）。")
-        if shortfall > NON_DESIGNATED_LIMIT:
-            text += "非約定轉帳每筆上限 5 萬、每日 10 萬，這筆要先設定約定轉帳帳戶或臨櫃辦理。"
+        if extra:
+            text = f"需先從其他銀行轉入約 TWD {_twd(shortfall)} 到{bank_name}（跨行轉帳約 NT$15）。"
+            if shortfall > NON_DESIGNATED_LIMIT:
+                text += "超過 5 萬要先設定約定轉帳。"
+        else:
+            text = f"{bank_name}台幣還差約 TWD {_twd(shortfall)}，付款前要先存入。"
         option.notes.append(text)
     if fx_elsewhere > 0:
-        option.notes.append(f"這筆款項可用的既有外幣有 {fmt(fx_elsewhere)} {currency} 不在{bank_name}，不會用在這個方案"
-                            f"（外幣跨行轉帳實務上麻煩，不考慮），這筆外幣保留不動，這裡改用台幣換匯。")
+        option.notes.append(f"你在其他銀行的 {fmt(fx_elsewhere)} {currency} 保留不動，這裡全部用台幣換匯。")
     if today is not None and send_by > today and profile.get("twd_rate"):
         days = (send_by - today).days
         interest = need_twd * profile["twd_rate"] * days / 365
-        if interest >= 1:
-            option.notes.append(f"最晚 {send_by.isoformat()} 匯出即可；晚 {days} 天再換匯付款，台幣在活存約可多領 "
-                                f"TWD {fmt(round_twd(interest))} 利息，但匯率可能變動（換匯時機見智慧換匯）。")
+        if interest >= 50:  # 太少就不提，避免干擾
+            option.notes.append(f"不急著付：{send_by.isoformat()} 前匯出即可，晚付約多領 TWD {_twd(interest)} 利息"
+                                "（何時換匯見智慧換匯）。")
     return extra
 
 
@@ -269,8 +274,7 @@ def _cards(accounts, connections) -> list[Mapping[str, Any]]:
             and str(a.get("connection_id")) not in inactive]
 
 
-CARD_RATE_NOTE = ("刷外幣時，銀行以國際組織（Visa／Mastercard）清算入帳日的匯率換成台幣，通常比刷卡日晚 1–3 天；"
-                  "這裡用各銀行牌告中價估算。刷卡時請選外幣計價，避免商店的台幣計價（DCC）多收匯差。")
+CARD_RATE_NOTE = "匯率以 Visa／Mastercard 清算日為準（這裡用銀行中價估算）；刷卡請選外幣計價，不要選台幣計價。"
 
 
 def _card(obligation, amount, rate, fees, today, accounts, connections, merchant_rate,
@@ -308,16 +312,16 @@ def _card(obligation, amount, rate, fees, today, accounts, connections, merchant
             else fees.card_overseas_fee_rate
         reward_rate = dec(card.get("card_reward_rate") or 0)
         if product and online and product.get("online_overseas_reward") is False and reward_rate:
-            notes.append(f"{product['name']}的海外回饋只限實體商店，線上繳費不計回饋。")
+            notes.append(f"{product['name']}海外回饋只限實體商店，線上繳費沒有回饋。")
             reward_rate = ZERO
         if product and product.get("valid_until") and today is not None \
                 and to_date(product["valid_until"]) < today:
-            notes.append(f"回饋活動已在 {product['valid_until']} 結束，請確認目前的回饋。")
+            notes.append(f"回饋活動已在 {product['valid_until']} 結束。")
         elif product and product.get("valid_until"):
-            notes.append(f"回饋活動到 {product['valid_until']}；付款日若在之後，回饋可能改變。")
+            notes.append(f"回饋活動到 {product['valid_until']}。")
         if card.get("foreign_txn_enabled") is None:
-            notes.append("請確認這張卡已開啟國外交易／網路交易（部分銀行預設關閉，可在 App 設定）。")
-        notes.append("學費、教育類是否回饋依發卡銀行規定，建議先確認。")
+            notes.append("請確認已開啟國外交易（部分銀行預設關閉）。")
+        notes.append("學費是否有回饋依發卡銀行規定。")
         overseas_fee = charged * fee_rate
         reward = charged * reward_rate
         total = charged + overseas_fee
@@ -334,10 +338,7 @@ def _card(obligation, amount, rate, fees, today, accounts, connections, merchant
             days = (debit - today).days
             float_interest = total * profile["twd_rate"] * days / 365
             breakdown["float_interest_twd"] = -round_twd(float_interest)
-            notes.append(f"刷卡後到 {debit.isoformat()} 繳款日才扣款，這 {days} 天台幣留在活存約多領 "
-                         f"TWD {fmt(round_twd(float_interest))}（活存年利率 {fmt((profile['twd_rate'] * 100).quantize(Decimal('0.01')))}%），已算進成本。")
-        elif debit is not None:
-            notes.append(f"刷卡後到 {debit.isoformat()} 繳款日才扣款；填寫活存利率就能算這段期間多領的利息。")
+            notes.append(f"{debit.isoformat()} 繳卡費時才扣款，期間多領約 TWD {_twd(float_interest)} 利息（已算進成本）。")
         cost = round_twd(total - reward - float_interest)
         candidate = PaymentOption(
             obligation["id"], "card", card_label(card), True,
@@ -563,11 +564,10 @@ def _hold_vs_spend(fx_used, existing_fx, profile) -> dict | None:
     if annual > 0:
         months = (spread / (annual / 12)).quantize(Decimal("0.1"))
         out["breakeven_months"] = fmt(months)
-        out["verdict"] = (f"外幣利率較高：改用台幣付、留著外幣，每年約多領 TWD {fmt(round_twd(annual))}，"
-                          f"但要多付買賣價差約 TWD {fmt(round_twd(spread))}，約 {fmt(months)} 個月後才划算；"
-                          "外幣近期還要用就直接用掉。")
+        out["verdict"] = (f"若改用台幣付、留著外幣：每年多領約 TWD {_twd(annual)} 利息，但多付價差約 TWD {_twd(spread)}，"
+                          f"約 {fmt(months)} 個月才回本。近期還會用到外幣就直接用掉。")
     else:
-        out["verdict"] = "外幣利率沒有比台幣高，先用掉既有外幣較划算。"
+        out["verdict"] = "外幣利率沒有比台幣高，直接用掉已有外幣較划算。"
     return out
 
 

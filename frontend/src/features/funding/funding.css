@@ -84,3 +84,28 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .b-tx li { display: flex; justify-content: space-between; gap: 1rem; padding: .2rem 0; border-top: 1px dashed var(--line); }
 .b-profile { margin: .5rem 0; padding: .75rem 1rem; border-radius: 8px; background: #f3f7fb; }
 .b-profile ul { margin: .25rem 0 0; padding-left: 1.1rem; }
+
+/* 付款方案頁：一眼看懂 */
+.b-option-title { display: flex; gap: .7rem; align-items: flex-start; }
+.b-rank { flex: none; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #f1f1f1; font-weight: 750; }
+.b-option-best .b-rank { background: #1d7a46; color: #fff; }
+.b-option-tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .3rem; }
+.b-tag-muted { color: var(--muted) !important; background: #f3f3f3; }
+.b-keyfacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 0; padding: .7rem; border-radius: .6rem; background: #fafafa; }
+.b-keyfacts div { display: grid; gap: .15rem; }
+.b-keyfacts dt { color: var(--muted); font-size: .8rem; }
+.b-keyfacts dd { margin: 0; font-weight: 650; }
+.b-option-foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.b-fx-list { list-style: none; margin: 0 0 .5rem; padding: 0; display: grid; gap: .6rem; }
+.b-fx-list li { display: grid; gap: .15rem; }
+.b-fx-list span { color: var(--muted); font-size: .88rem; }
+.b-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.b-panel-head h2 { margin: 0; }
+.b-best { margin-left: .35rem; padding: .05rem .4rem; border-radius: 1rem; background: #ecf7f0; color: #1d5a37; font-size: .75rem; font-weight: 700; }
+.b-footnote { font-size: .82rem; }
+.b-card-ref { margin-top: 1rem; }
+.b-card-ref summary { cursor: pointer; font-weight: 650; }
+@media (max-width: 640px) { .b-keyfacts { grid-template-columns: 1fr; } }
+.b-ineligible { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .35rem; }
+.b-ineligible li { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; font-size: .92rem; }
+.b-ineligible span { color: #8a4b00; }
