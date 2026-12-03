@@ -112,6 +112,12 @@ D demo session 已接入；C 事件消費及完整端到端驗收仍未完成。
   - 修正：`backend/Dockerfile` 加一行 `COPY fixtures/documents/ /workspace/fixtures/documents/`。這是 D 的共用檔案，已記入 DECISIONS 待 D 審查。
   - 驗證（與 CI 相同指令）：`docker compose run --rm --no-deps api python -m pytest` 301 passed、6 skipped；映像檔內 13 份文件的 SHA-256 與 manifest 全部一致；`docker compose run --rm --no-deps web npm run build` 成功。先前記錄的「Vite build 在 Windows 本機崩潰」只是本機環境問題，Linux 容器內正常。
   - 之後 A 驗證時改用 CI 的指令，不只跑本機 `.venv`。
+- 2026-12-03 新增 demo 文件組 `a_demo`（5 份英文繳費單，待 A 確認後再請 D 加入白名單）
+  - 延續 B 的學生（Yi-An Lin，2027 秋季交換），只放 01–06 沒有的費用：參訪團（主力）、新生英語營、抵達服務、文件快遞、教科書預購。共 8 筆款項、6 個截止日、4 種付款方式；原始合計 3,985，確認補助後 3,485。
+  - 主力文件 11 符合 demo 需求：一份文件拆成 3 筆款項；已核准的 500 補助在同一份文件內抵扣尾款；受款人、SWIFT、帳號、參考編號都在文件上。其他份各帶一個陷阱（另購加價、已含折扣）或特點（最早截止、ACH 限美國帳戶）。
+  - 檔案：`fixtures/documents/build_demo_pdfs.py`（HTML 以 Chrome 印成 PDF，每份 1 頁）、`demo_set/*.pdf`、`expected/demo_*.json`、manifest 新增 `a_demo`。`check_extraction.py --demo` 可先以文字版測試模型。
+  - 驗證：新增 `tests/integration/test_demo_set_acceptance.py` 與 fixture 測試；本機全套 333 passed、6 skipped；18 份文件 hash 全部一致。
+  - A 已確認文件內容（2026-12-03），已在 DECISIONS 請 D 把 `a_demo` 加入白名單（「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」）。D 完成後用 AWS 實測 11 號。
 - 2026-12-03 回覆隊友與整理待辦
   - DECISIONS 回覆五節：D/A 白名單 PDF 辨識（同意，附實測結果與三點意見）、D H2 同款項防重複（同意，分期在 A 是獨立款項）、C 共用主題（A 頁面顯示正常）、D H3、D H4（知悉，A 不需修改）；索引表與「待確認」清單同步更新。PROGRESS 的 F1、F8 列更新為目前狀態。
   - 查明訂金重複扣抵：A 自己工作階段的 Enrollment Deposit 掛了一筆已確認的 500 抵扣（模型把「訂金會抵學費」誤建成抵扣訂金本身），學費另有正確的 500 抵扣，所以訂金淨額為 0。prompt 已補規則（DECISIONS 抽取規則第 10 條），未用 AWS 驗證。本機那筆錯誤資料尚未清理：A 沒有刪除或修改抵扣的 API（待辦「編輯抵扣與收入」）。

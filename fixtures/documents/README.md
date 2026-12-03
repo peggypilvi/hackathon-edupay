@@ -7,10 +7,30 @@ There are two sets that coexist: `a_edge_cases` (A's small documents) and `b_stu
 |---|---|
 | `demo_import.json` | Structured mock extraction for the tuition scenario (offline Mock). It is not extracted from the sample set PDFs. |
 | `synthetic/*.pdf` | Set `a_edge_cases`: six small fictional PDFs written by A, generated deterministically by `build_synthetic_pdfs.py`. |
+| `demo_set/*.pdf` | Set `a_demo`: five fictional English bills for the exchange-student demo (11–15), written by A in `build_demo_pdfs.py` and printed to PDF by Chrome. See "Demo set" below. |
 | `sample_set/*.pdf` | Set `b_student_exchange`: documents 01–06 from B (see "Provenance of sample_set"). Never regenerated here. |
 | `sample_set/answer_key.json` | B's original answer key for the sample set. |
 | `expected/*.json` | Expected extraction for each PDF, valid `ImportDraft` JSON. `sample_*.json` belong to the sample set. |
 | `manifest.json` | Fixture identity: set, id, filename, MIME type, SHA-256, size, expected file, scenario. |
+
+## Demo set
+
+Same student as B's sample set (Yi-An Lin, Fall 2027 exchange at Calloway Ridge University), but only
+costs that 01–06 do not cover, so the 22,430 acceptance of 01–06 is unaffected.
+
+| File | Obligations (USD) | Due | Methods | What it shows |
+|---|---|---|---|---|
+| 11 study tour statement | deposit 400, balance 1,800, materials 150 | 2027-03-31, 09-01, 09-01 | wire, card | **Demo centrepiece:** several obligations from one document, an approved 500 award credited to the balance in the same document, beneficiary / SWIFT / account / reference all stated |
+| 12 orientation invoice | 650 | 2027-06-30 | third party, card | An optional 85 airport add-on billed elsewhere must not become an obligation |
+| 13 arrival services invoice | pickup 85, temporary housing 360 | 2027-08-10 | card | A 40 discount already included must not be deducted again |
+| 14 document courier invoice | 120 | 2027-02-15 | card | Earliest deadline |
+| 15 bookstore pre-order invoice | 420 | 2027-08-20 | wire, card, ACH | Bank details for the wire; ACH is for U.S. accounts only |
+
+Eight obligations, 3,985 gross, 3,485 once the award is confirmed. Chrome embeds a creation time, so
+rebuilding gives new bytes and new manifest hashes: build once, commit, and rebuild only when the
+content must change (the server-side allowlist is keyed by the hash). The PDF text is compressed, so
+tests and `check_extraction.py --demo` use `build_demo_pdfs.document_text()` for the same content.
+The set is **not yet in D's AWS allowlist**; until it is, AWS mode treats these files as unapproved.
 
 ## Provenance of sample_set
 

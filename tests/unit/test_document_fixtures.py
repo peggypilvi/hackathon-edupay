@@ -182,11 +182,64 @@ def test_recipient_details_only_where_the_document_states_them():
     keys = {"recipient_name", "recipient_bank_code", "account_number"}
     stated = _by_id("demo-07-wire-instructions").proposed_obligations[0].recipient_details
     assert set(stated) == keys and stated["recipient_bank_code"] == "SYNTHUS00"
+    # Documents whose text states beneficiary, SWIFT and account number.
+    stating = {"demo-07-wire-instructions", "demo-11-study-tour-statement", "demo-15-bookstore-preorder-invoice"}
     for entry in ENTRIES:
-        if entry["id"] == "demo-07-wire-instructions":
-            continue
         for obligation in _expected(entry).proposed_obligations:
-            assert obligation.recipient_details == {}, entry["id"]  # user enters them by hand
+            if entry["id"] in stating:
+                assert set(obligation.recipient_details) == keys, entry["id"]
+            else:
+                assert obligation.recipient_details == {}, entry["id"]  # user enters them by hand
+
+
+DEMO_ENTRIES = [e for e in ENTRIES if e["set"] == "a_demo"]
+
+
+def _demo_generator():
+    spec = importlib.util.spec_from_file_location("build_demo_pdfs", DOCS / "build_demo_pdfs.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_demo_set_is_registered_with_its_generator():
+    assert len(DEMO_ENTRIES) == 5
+    assert {e["filename"] for e in DEMO_ENTRIES} == set(_demo_generator().DOCUMENTS)
+    assert MANIFEST["sets"]["a_demo"]["author"] == "A"
+
+
+@pytest.mark.parametrize("entry", DEMO_ENTRIES, ids=lambda e: e["id"])
+def test_demo_quotes_and_facts_appear_in_the_document_text(entry):
+    """Chrome compresses the PDF text, so check against the same content rendered as text."""
+    text = _demo_generator().document_text(entry["filename"])
+    flat = " ".join(text.split())
+    draft = _expected(entry)
+    for evidence in _quotes(draft):
+        assert evidence.quote in flat, evidence.quote
+    for obligation in draft.proposed_obligations:
+        assert obligation.reference_no in flat
+        for value in obligation.recipient_details.values():
+            assert value in flat, value
+    assert "FICTIONAL DOCUMENT" in flat and "SAMPLE" in flat
+
+
+def test_demo_centrepiece_meets_the_demo_requirements():
+    """Several obligations, a deduction linked inside the same document, all recipient fields stated."""
+    draft = _by_id("demo-11-study-tour-statement")
+    assert len(draft.proposed_obligations) == 3
+    [award] = draft.deductions
+    balance = next(o for o in draft.proposed_obligations if o.id == award.obligation_id)
+    assert balance.name == "Program balance" and balance.gross_amount - award.amount == Decimal("1300")
+    assert all(o.reference_no and len(o.recipient_details) == 3 for o in draft.proposed_obligations)
+    assert draft.excluded == []  # nothing for the user to fix by hand
+
+
+def test_demo_set_covers_different_deadlines_and_payment_methods():
+    obligations = [o for e in DEMO_ENTRIES for o in _expected(e).proposed_obligations]
+    # Feb 15, Mar 31, Jun 30, Aug 10, Aug 20, Sep 1
+    assert len(obligations) == 8 and len({o.due_date for o in obligations}) == 6
+    assert sum((o.gross_amount for o in obligations), Decimal("0")) == Decimal("3985")
+    assert {m for o in obligations for m in o.allowed_methods} == {"wire", "card", "third_party", "ach"}
 
 
 def test_checker_flags_missing_or_wrong_recipient_details():

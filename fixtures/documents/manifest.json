@@ -147,6 +147,61 @@
       "size_bytes": 86802,
       "expected": "expected/sample_06_host_grant_award.json",
       "scenario": "Host grant USD 2,000 that reduces the tuition balance (16,330 -> 14,330). Does not apply to housing."
+    },
+    {
+      "id": "demo-11-study-tour-statement",
+      "set": "a_demo",
+      "filename": "11_study_tour_statement.pdf",
+      "path": "demo_set/11_study_tour_statement.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "3b2932e7e53698b6ba22bbff33bea63594275be3046d14f2626f5b9ea6debe9d",
+      "size_bytes": 95870,
+      "expected": "expected/demo_11_study_tour_statement.json",
+      "scenario": "Demo centrepiece: three obligations (deposit 400, balance 1,800, materials 150), an approved 500 award credited to the balance in the same document, and complete wire instructions (beneficiary, SWIFT, account, reference)."
+    },
+    {
+      "id": "demo-12-orientation-invoice",
+      "set": "a_demo",
+      "filename": "12_orientation_invoice.pdf",
+      "path": "demo_set/12_orientation_invoice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "06e517d23591e836b9b40005db8bd23c1cabe04721575922f99d71f0a8649c71",
+      "size_bytes": 92605,
+      "expected": "expected/demo_12_orientation_invoice.json",
+      "scenario": "Orientation fee 650 paid through a third-party service or card. An optional 85 airport add-on is billed elsewhere and must not become an obligation."
+    },
+    {
+      "id": "demo-13-arrival-services-invoice",
+      "set": "a_demo",
+      "filename": "13_arrival_services_invoice.pdf",
+      "path": "demo_set/13_arrival_services_invoice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "594325b47964109c443e9a1b83687d1d8fa479fa914ec83e0e171584410b8600",
+      "size_bytes": 93400,
+      "expected": "expected/demo_13_arrival_services_invoice.json",
+      "scenario": "Two obligations in one invoice (pickup 85, temporary housing 360), card only. A 40 early booking discount is already included and must not be deducted again."
+    },
+    {
+      "id": "demo-14-document-courier-invoice",
+      "set": "a_demo",
+      "filename": "14_document_courier_invoice.pdf",
+      "path": "demo_set/14_document_courier_invoice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "bbffa0075116f27190db94b920351a8e15dbd5ba4f0b9078f8f34b0e56302cba",
+      "size_bytes": 90746,
+      "expected": "expected/demo_14_document_courier_invoice.json",
+      "scenario": "Express courier fee 120, card only, earliest deadline (2027-02-15)."
+    },
+    {
+      "id": "demo-15-bookstore-preorder-invoice",
+      "set": "a_demo",
+      "filename": "15_bookstore_preorder_invoice.pdf",
+      "path": "demo_set/15_bookstore_preorder_invoice.pdf",
+      "mime_type": "application/pdf",
+      "sha256": "65c42ab761d83374e3f26b76c9921fa37fe8c134c9727245301f26a2df464edd",
+      "size_bytes": 97533,
+      "expected": "expected/demo_15_bookstore_preorder_invoice.json",
+      "scenario": "Textbooks 420 with wire, card and ACH (U.S. accounts only); bank details for the wire; student discount already included."
     }
   ],
   "sets": {
@@ -163,6 +218,11 @@
       "use_approved_by": "B, confirmed in writing in docs/DECISIONS.md on 2026-12-02 (project use, including tests and the demo)",
       "answer_key": "sample_set/answer_key.json (B's original; the expected/ files follow it)",
       "bytes_unmodified": true
+    },
+    "a_demo": {
+      "description": "Fictional bills for the exchange-student demo (Fall 2027 extras that do not overlap B's 01-06).",
+      "author": "A",
+      "generated_by": "fixtures/documents/build_demo_pdfs.py (HTML printed to PDF by Chrome; bytes differ per build)"
     }
   }
 }

@@ -1,0 +1,37 @@
+{
+  "proposed_obligations": [
+    {
+      "id": "d0000013-0000-4000-8000-000000000001",
+      "name": "Airport pickup",
+      "payee": "CRU Arrival Services",
+      "currency": "USD",
+      "gross_amount": "85",
+      "due_date": "2027-08-10",
+      "allowed_methods": ["card"],
+      "reference_no": "ARR-27-6620",
+      "evidence": [{"page_number": 1, "quote": "Airport pickup", "field_path": "name"}]
+    },
+    {
+      "id": "d0000013-0000-4000-8000-000000000002",
+      "name": "Temporary housing",
+      "payee": "CRU Arrival Services",
+      "currency": "USD",
+      "gross_amount": "360",
+      "due_date": "2027-08-10",
+      "allowed_methods": ["card"],
+      "reference_no": "ARR-27-6620",
+      "evidence": [{"page_number": 1, "quote": "Temporary housing", "field_path": "name"}]
+    }
+  ],
+  "deductions": [],
+  "incomes": [],
+  "excluded": [
+    {
+      "item_type": "deduction",
+      "reason": "早鳥折扣 40 已經含在上面的金額內，不能再扣一次。",
+      "candidate_data": {"amount": "40", "currency": "USD"},
+      "evidence": [{"page_number": 1, "quote": "An early booking discount of USD 40.00 has already been applied to the amounts above.", "field_path": "excluded.discount"}]
+    }
+  ],
+  "evidence": []
+}

@@ -407,6 +407,22 @@ B 只改了測試，D 的程式沒動：
 - **請 D 確認：**是否接受新增 `scripts/` 共用目錄；以及是否在 API 映像檔加入 `botocore[crt]` 並改為可寫入的 `~/.aws` 掛載，讓容器自行更新 `aws login` 憑證（官方文件：CLI 與 SDK 每 15 分鐘自動更新，整體工作階段最長 12 小時）。若採用，腳本可簡化為不需匯出憑證。
 - **狀態：**A 已實作，待 D 確認。
 
+## 2026-12-03｜A 請 D 把 demo 文件組 `a_demo` 加入 AWS 白名單（待 D 處理）
+- **請求：**`backend/app/integrations/bedrock/approved_documents.py` 目前只放行 manifest 中 `set == "b_student_exchange"` 的 PDF。請把允許的組別擴充為 `b_student_exchange` 與 `a_demo`，其餘條件（`synthetic: true`、`mime_type == "application/pdf"`、伺服器端比對大小與 SHA-256）不變。先前提過的 `a_edge_cases`（A 的 7 份邊界案例）可一併評估，非必要。
+- **為什麼：**demo 情境是交換學生要繳多筆費用。B 的 01–06 有抵扣但抵扣對象多在別份文件裡（會被放進「不列入的項目」），也沒有一份同時具備多筆款項、同文件內抵扣與完整收款資料。`a_demo` 的 11 號補上這個缺口：上傳後確認頁直接帶出 3 筆款項、已連到尾款的 500 補助，以及受款人、SWIFT、帳號、參考編號，可一路接到付款比較與 H2 匯款草稿。
+- **內容：**5 份完全虛構的英文繳費單（學生沿用 B 的 Yi-An Lin，只含 01–06 沒有的費用，不影響 22,430 驗收），每份有「SAMPLE」浮水印與虛構聲明，A 製作，不需 B 授權。8 筆款項、6 個截止日、4 種付款方式，原始合計 USD 3,985。說明見 `fixtures/documents/README.md` 的「Demo set」。
+  | 檔案 | 大小（bytes） | SHA-256 前 16 碼 |
+  |---|---|---|
+  | `11_study_tour_statement.pdf` | 95870 | `3b2932e7e53698b6…` |
+  | `12_orientation_invoice.pdf` | 92605 | `06e517d23591e836…` |
+  | `13_arrival_services_invoice.pdf` | 93400 | `594325b47964109c…` |
+  | `14_document_courier_invoice.pdf` | 90746 | `bbffa0075116f271…` |
+  | `15_bookstore_preorder_invoice.pdf` | 97533 | `65c42ab761d83374…` |
+  完整雜湊在 `fixtures/documents/manifest.json`。Chrome 產生的 PDF 每次位元組不同，A 不會再重新產生；若內容必須修改，A 會更新 manifest 並再通知 D。
+- **影響範圍：**只改 D 的白名單條件；不改 Gateway 傳輸、API、schema 或 migration。`backend/Dockerfile` 已複製整個 `fixtures/`，映像檔內已有這 5 份（A 驗證雜湊一致）。
+- **A 已驗證：**`tests/integration/test_demo_set_acceptance.py` 以預期 JSON 走匯入與確認 API（8 筆款項、淨額 3,485、尾款 1,300、收款資料、付款方式、兩個陷阱不重複計算）；`tests/unit/test_document_fixtures.py` 檢查雜湊、原文與 demo 需求。API 映像檔內全套 333 passed、6 skipped。尚未用 AWS 實測；加入白名單前可用 `check_extraction.py --demo` 先測文字版。
+- **狀態：**待 D 處理。D 完成後，A 會在 D 協調的時段用 AWS 實測 11 號。
+
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
 
@@ -424,6 +440,7 @@ B 只改了測試，D 的程式沒動：
 | D | 確認 A 修改 `backend/Dockerfile`（多複製 `fixtures/documents/`，修正 CI 失敗） | 「A 修正 CI：API 映像檔加入 fixtures/documents/」 | 已解決（D 改為 `COPY fixtures/`） |
 | A | 回覆 D 修改 A 的 `documents/extractor.py`、`router.py` 與測試（白名單 PDF 辨識）；待 A 審查與實測 | 「D/A｜核准的合成 PDF 辨識」 | A 已回覆（2026-12-03），待 D 回覆三點 |
 | D | 確認新增 `scripts/aws-demo/` 一鍵切換腳本；評估映像檔加入 `botocore[crt]` 讓容器自行更新 `aws login` 憑證 | 「A 新增 scripts/aws-demo/ 一鍵切換 AWS 模式」 | 待回覆 |
+| D | 把 demo 文件組 `a_demo`（A 的 5 份英文繳費單）加入 AWS 白名單 | 「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」 | 待回覆 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |

@@ -1,0 +1,24 @@
+{
+  "proposed_obligations": [
+    {
+      "id": "d0000015-0000-4000-8000-000000000001",
+      "name": "Fall 2027 textbook pre-order",
+      "payee": "CRU Campus Store",
+      "currency": "USD",
+      "gross_amount": "420",
+      "due_date": "2027-08-20",
+      "allowed_methods": ["wire", "card", "ach"],
+      "reference_no": "CS27-PO-55813",
+      "recipient_details": {
+        "recipient_name": "CRU Campus Store",
+        "recipient_bank_code": "RCBKUS00",
+        "account_number": "0000-7710-4462"
+      },
+      "evidence": [{"page_number": 1, "quote": "Payment due: August 20, 2027", "field_path": "due_date"}]
+    }
+  ],
+  "deductions": [],
+  "incomes": [],
+  "excluded": [],
+  "evidence": []
+}
