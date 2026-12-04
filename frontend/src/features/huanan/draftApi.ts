@@ -25,9 +25,20 @@ export async function createSelectedDraft(obligationId: string): Promise<DraftPr
     '/obligations/' + encodeURIComponent(obligationId) + '/options',
   )
   const selection = data.selection
-  if (!selection?.offer_applied || selection.stale || selection.plan_revision !== revision ||
+  const offer = data.eligible_options.find(option => option.offer_applied)
+  if (!offer) {
+    throw new ApiError('這筆款項目前沒有華南電匯方案（例如收款方只收信用卡），不需要匯款草稿。', 409)
+  }
+  if (!selection) {
+    throw new ApiError('這筆還沒選付款方式，請到付款方案選「華南（模擬優惠）」。', 409)
+  }
+  if (!selection.offer_applied) {
+    throw new ApiError(`這筆選的是「${selection.provider}」，不是華南電匯，不需要匯款草稿。` +
+      '要用華南匯款，請到付款方案改選「華南（模擬優惠）」。', 409)
+  }
+  if (selection.stale || selection.plan_revision !== revision ||
       selection.funding_revision !== data.funding_revision) {
-    throw new ApiError('請先到付款方案選定或更新華南方案。', 409)
+    throw new ApiError('匯率或資金已更新，請到付款方案重新選一次「華南（模擬優惠）」。', 409)
   }
   const response = await api<DraftPreview>('/huanan/drafts', {
     method: 'POST',
