@@ -343,7 +343,7 @@ def test_only_owned_banks_plus_huanan_and_fx_stays_at_its_bank():
     assert by["玉山"].fee_breakdown["existing_fx_used"] == Decimal("3000")  # 外幣在玉山，從玉山匯才用得到
     assert by["華南"].fee_breakdown["existing_fx_used"] == Decimal("0")     # 不考慮外幣跨行轉帳，全額換匯
     assert by["華南"].fee_breakdown["converted_twd"] == Decimal("330000")
-    assert any("保留不動" in n for n in by["華南"].notes)
+    assert any("在其他銀行，這筆全部用台幣換匯" in n for n in by["華南"].notes)
 
 
 def test_fx_time_deposit_counts_at_its_bank_only_if_it_matures_in_time():

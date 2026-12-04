@@ -261,7 +261,8 @@ def _wire_funding(option, profile, bank_id, bank_name, need_twd, fx_used, curren
             text = f"{bank_name}台幣還差約 TWD {_twd(shortfall)}，付款前要先存入。"
         option.notes.append(text)
     if fx_elsewhere > 0:
-        option.notes.append(f"你在其他銀行的 {currency} {_amount(fx_elsewhere)} 保留不動，這裡全部用台幣換匯。")
+        where = "已先留給其他款項" if profile["fx_by_bank"].get(bank_id, ZERO) > 0 else "在其他銀行"
+        option.notes.append(f"既有 {currency} {_amount(fx_elsewhere)} {where}，這筆全部用台幣換匯。")
     return extra
 
 
