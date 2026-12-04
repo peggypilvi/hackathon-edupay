@@ -125,7 +125,7 @@ function AccountRow({ account, cards, onDelete, onEdit, busy }: {
 }
 
 function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChanged: Changed }) {
-  const [bank, setBank] = useState(MOCK_BANKS[0].code)
+  const bank = 'HNCB'  // 只開放華南：其他銀行的 API 無法假設拿得到
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -151,13 +151,8 @@ function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChange
           : <span className="b-tag b-tag-warn">不計入資金</span>}
       </li>)}
     </ul>
-    <div className="b-fields">
-      <label>模擬銀行<select value={bank} onChange={(e) => setBank(e.target.value)}>
-        {MOCK_BANKS.map((b) => <option key={b.code} value={b.code}>{b.label}</option>)}
-      </select></label>
-    </div>
     <label className="b-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-      我同意 EduPay 讀取此模擬銀行的帳戶與餘額（唯讀）</label>
+      我同意 EduPay 讀取模擬華南帳戶的帳戶與餘額（唯讀）</label>
     {error && <p role="alert" className="b-error-text">{error}</p>}
     <button type="button" disabled={!consent || busy} onClick={() => run(async () => {
       const result = await api<{ plan_update?: PlanUpdate; profile?: HuananProfile | null }>('/connections/mock',
@@ -359,7 +354,7 @@ export function FundingPage() {
           : <AccountForm key={`new-${reference.banks.length}`} banks={reference.banks} cards={reference.cards} onSaved={changed} />}
       </section>
       <section className="b-panel" aria-labelledby="b-open-finance">
-        <h2 id="b-open-finance">跨行連結（模擬）</h2>
+        <h2 id="b-open-finance">連結華南帳戶（模擬）</h2>
         <MockConnect summary={summary} onChanged={changed} />
       </section>
     </div>

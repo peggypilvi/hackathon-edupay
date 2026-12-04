@@ -335,7 +335,6 @@ def _card(obligation, amount, rate, fees, today, accounts, connections, merchant
             notes.append(f"回饋活動到 {product['valid_until']}。")
         if card.get("foreign_txn_enabled") is None:
             notes.append("請確認已開啟國外交易（部分銀行預設關閉）。")
-        notes.append("學費是否有回饋依發卡銀行規定。")
         overseas_fee = charged * fee_rate
         reward = charged * reward_rate
         total = charged + overseas_fee
@@ -352,7 +351,7 @@ def _card(obligation, amount, rate, fees, today, accounts, connections, merchant
             days = (debit - today).days
             float_interest = total * profile["twd_rate"] * days / 365
             breakdown["float_interest_twd"] = -round_twd(float_interest)
-            notes.append(f"{debit.isoformat()} 繳卡費時才扣款，期間多領約 TWD {_twd(float_interest)} 利息（已算進成本）。")
+            notes.append(f"刷卡後匯率就固定，卡費 {debit.isoformat()} 才用台幣繳；這段期間台幣多放約 TWD {_twd(float_interest)} 利息（已算進成本）。")
         cost = round_twd(total - reward - float_interest)
         candidate = PaymentOption(
             obligation["id"], "card", card_label(card), True,
