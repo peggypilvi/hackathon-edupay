@@ -134,7 +134,7 @@ def test_document_award_and_fx_change_end_to_end(env):
     assert "rate" in run3["changed_fields"] and run3["plans"][0]["required_amount"] == "13330"
     fx_note = run3["notifications"][0]
     assert "USD/TWD 賣出價 32.0" in fx_note["old_summary"] and "31.7" in fx_note["new_summary"]
-    assert "32.0" in fx_note["explanation"] and "不是預測" in fx_note["explanation"]
+    assert "32.0" in fx_note["explanation"] and "僅供參考" in fx_note["explanation"]
     assert any(c["label"].startswith("以目前報價估算") for c in fx_note["changes"])
 
     # 計畫與通知查詢

@@ -430,3 +430,17 @@ def test_market_rate_for_c_averages_bank_boards(session, monkeypatch):
 def fmt_q(value):
     from app.modules.funding.money import fmt
     return fmt(value.quantize(Decimal("0.0001")))
+
+
+def test_card_reward_expired_by_swipe_date():
+    """回饋活動在比較基準日（電匯最晚匯出日）前結束：同一天刷卡就沒有回饋。"""
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "1000", "due_date": "2027-07-15",
+               "allowed_methods": ["card"]}
+    card = _acct("c", "TWD", "0", type="credit_card", available_amount="100000", card_fee_rate="0.015",
+                 card_reward_rate="0.03", card_product_id="p", foreign_txn_enabled=True)
+    result = compare_options(tuition, [card], WIRES, today="2026-12-02",
+                             card_rate={"mid": "33", "source": "牌告中價", "is_mock": False},
+                             card_products={"p": {"id": "p", "name": "P 卡", "valid_until": "2026-12-31"}})
+    option = result.eligible_options[0]
+    assert option.fee_breakdown["card_reward_twd"] == Decimal("0")
+    assert any("已沒有回饋" in n for n in option.notes)

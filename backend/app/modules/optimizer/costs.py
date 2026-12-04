@@ -340,9 +340,12 @@ def _card(obligation, amount, rate, fees, today, accounts, connections, merchant
         if product and online and product.get("online_overseas_reward") is False and reward_rate:
             notes.append(f"{product['name']}海外回饋只限實體商店，線上繳費沒有回饋。")
             reward_rate = ZERO
-        if product and product.get("valid_until") and today is not None \
-                and to_date(product["valid_until"]) < today:
-            notes.append(f"回饋活動已在 {product['valid_until']} 結束。")
+        swipe_day = pay_on or today
+        if product and product.get("valid_until") and swipe_day is not None \
+                and to_date(product["valid_until"]) < swipe_day:
+            if reward_rate:
+                notes.append(f"回饋活動到 {product['valid_until']}，{swipe_day.isoformat()} 刷卡已沒有回饋。")
+            reward_rate = ZERO
         elif product and product.get("valid_until"):
             notes.append(f"回饋活動到 {product['valid_until']}。")
         if card.get("foreign_txn_enabled") is None:

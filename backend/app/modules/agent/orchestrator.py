@@ -207,7 +207,10 @@ def serialize_notification(row: Notification) -> dict:
 
 def _template_explanation(event: dict, changes: list[dict], extra: dict) -> str:
     if event["type"] == "fx_changed" and extra.get("previous_rate"):
-        text = (f"示範匯率事件：{extra['rate']['currency']} 賣出價由 {extra['previous_rate']['ask']} "
+        # 舊值以這次比較表的「賣出價」那一列為準（上一份計畫實際用的報價）；沒有才用事件前的報價
+        row = next((c for c in changes if "賣出價" in str(c.get("label", "")) and c.get("old")), None)
+        before = row["old"] if row else extra["previous_rate"]["ask"]
+        text = (f"示範匯率事件：{extra['rate']['currency']} 賣出價由 {before} "
                 f"變為 {extra['rate']['ask']}，已用新報價重算換匯時程與台幣估算。")
     elif event["type"] == "document_confirmed":
         text = "已依新確認的文件重算款項淨額、待換外幣與換匯時程。"
@@ -221,7 +224,7 @@ def _template_explanation(event: dict, changes: list[dict], extra: dict) -> str:
         text = "已依目前的款項、資金與匯率重新規劃。"
     if not changes:
         text += "這次沒有數字變動。"
-    return text + "匯率區間只描述過去波動，不是預測；所有資料皆為模擬。"
+    return text + "匯率預測區間僅供參考、不保證；所有資料皆為模擬。"
 
 
 def replan(session: Session, user_id: UUID, event: dict, *, reasoner: Reasoner | None = None) -> dict:

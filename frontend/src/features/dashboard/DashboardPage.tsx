@@ -128,7 +128,7 @@ export function DashboardPage() {
   return <div className="d-page">
     <div className="d-tiles">
       <Link to="/payments" className="d-tile"><span>待付款</span><strong>{open.length} 筆</strong>
-        <small>{open[0] ? `最近截止 ${open[0].due_date}` : '全部完成'}</small></Link>
+        <small>{open[0] ? `最近截止 ${open[0].due_date}` : obligations.length ? '全部完成' : '尚無款項'}</small></Link>
       <Link to="/funding" className="d-tile"><span>可用資金</span>
         <strong>{balances.length ? balances.map(([c, v]) => money(v, c)).join('・') : '尚未連結'}</strong></Link>
       <Link to="/funding" className={gap ? 'd-tile d-tile-warn' : 'd-tile'}><span>台幣缺口</span>
