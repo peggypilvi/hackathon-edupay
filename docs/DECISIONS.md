@@ -676,3 +676,13 @@ D 沿用 `GET /huanan/transactions`，僅提供已連結的模擬華南客戶在
 
 新增 D 模組唯讀端點 `GET /huanan/funding-zone` 與華南頁專區。只有已連結模擬華南的使用者可讀取本人資料。D 以 A 的待付款項及 B 的有效華南模擬帳戶為輸入，沿用 B 同幣別配置規則，每筆呈現應繳、可配置及尚缺金額。頁面定期更新試算。影響 D 的模組 API 與華南頁，依賴 A/B 現有讀取介面和 B 配置公式。新增端點與既有呼叫相容，無遷移、交易或餘額寫入。驗收使用現有華南模擬帳戶與合成款項，涵蓋權限、金額與帳戶變更。
 - **A 確認（2026-12-03）：知悉，A 不需修改。**H4 讀 A 的待付款項；A 的 `get_obligations` 回傳所有狀態，請依 B 的做法排除 `sent`／`received`，並以 `net_amount`（已扣除確認的抵扣）作為應繳金額。
+
+## C｜Agent 改用 Bedrock 純文字工具迴圈（C 提案，待 D 審查）
+
+- **提案人／審查**：C（Rita）提出；D 審查 Gateway 使用方式與送往 AWS 的資料範圍，A、B 確認工具結果欄位可以送出。
+- **變更**：`C_AGENT_LLM=enabled` 且 `BEDROCK_MODE=aws` 時，`configured_reasoner()` 改回傳 `TextToolReasoner`，取代只送固定提示的 `DemoExplanationReasoner`。所有事件類型都會用到，不再只限匯率事件。模型用 JSON 文字選擇唯讀工具（`{"call": [...]}`），伺服器執行 allowlist 內的工具後，把結果以文字回傳，最後由模型寫說明（`{"explanation": "..."}`）。
+- **為何用純文字**：D 的 `AwsBedrockProvider` 只放行 `text` 區塊，Converse 原生的 `toolUse`／`toolResult` 會被拒絕。這個做法**不需要修改 D 的程式碼**。原生的 `GatewayReasoner` 保留給離線測試；等 D 放行那兩種區塊後即可切換。
+- **送往 AWS 的資料**：事件類型、風險偏好、事件細節（示範匯率前後值），以及伺服器從資料庫算出的工具結果：款項名稱／幣別／淨額／期限、外幣分配與缺口、匯率、統計區間、換匯步驟、現金流檢查、華南模擬報價差額。全部來自 Demo 合成資料；每個工具結果截斷在 4,000 字以內。`synthetic=True` 只由伺服器端的 reasoner 設定，client 的欄位不會變成這個標記。**風險：**如果有人在 AWS 模式下手動輸入真實款項，這些資料也會被送出。所以 AWS 模式只在 D 協調的 Demo 時段、由團隊成員操作合成資料時開啟。
+- **安全界線（不變）**：金額全部由確定性工具計算；必要工具無論模型選了什麼都會補跑；allowlist 以外的工具名稱（包含交易類）一律拒絕；說明中只要有工具結果裡沒出現的數字，就改用模板；格式錯誤或用完輪數就退回規則式說明，不影響重新規劃本身。每個事件最多 3 輪（3 次請求），一律經過共用 Gateway 的 1.1 秒間距與佇列。
+- **相容性**：API、資料表、契約都不變。`reasoner` 欄位值維持 `bedrock`／`bedrock→deterministic`。前端標籤從「Bedrock 示範提醒」改為「AI 說明（Bedrock）」。
+- **驗證**：`tests/integration/test_fx_agent_api.py` 以腳本 Gateway 測試正常迴圈（含程式碼框 JSON、未知／交易工具被拒、只送 text 區塊、`synthetic=True`、必要工具補跑），以及三種退回情況：亂編數字、非 JSON、用完輪數。後端全套 314 passed、6 skipped。**尚未實際呼叫 AWS。**

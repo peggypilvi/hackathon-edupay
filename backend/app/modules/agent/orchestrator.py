@@ -309,6 +309,7 @@ def _execute(session: Session, user_id: UUID, event: dict, run: AgentRun, reason
     try:
         loop = reasoner.run({**event, "details": extra}, execute)
         used_reasoner = loop.reasoner + ("（模擬）" if loop.is_mock and "mock" not in loop.reasoner else "")
+        llm_failed = loop.failed
     except Exception:  # noqa: BLE001 LLM／Gateway 失敗：退回規則式，不擋重規劃
         loop, llm_failed = None, True
         used_reasoner = f"{reasoner.name}→deterministic"
