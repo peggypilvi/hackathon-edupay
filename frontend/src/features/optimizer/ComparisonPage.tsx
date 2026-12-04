@@ -253,7 +253,7 @@ function BankReferencePanel({ currency }: { currency: string }) {
               card.valid_until ? `活動到 ${card.valid_until}` : ''].filter(Boolean).join('・') || '—'}</small></td>
           </tr>)}</tbody>
         </table></div>
-        <p className="b-muted b-footnote">回饋整理自公開網站，學費是否回饋依發卡銀行規定。</p>
+        <p className="b-muted b-footnote">回饋整理自公開網站。</p>
       </details>}
     </>}
   </section>

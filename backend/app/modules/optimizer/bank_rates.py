@@ -294,10 +294,11 @@ def _fmt(value: Decimal | None) -> str | None:
 def current_rates(session: Session, *, auto_refresh: bool = True) -> list[dict]:
     """每家銀行每個幣別最新一筆牌告。需要時先自動更新（TTL 內不重抓）。"""
     if auto_refresh and mode() != "off":
+        # 用獨立 session 更新，不 commit／rollback 呼叫端的交易（D 確認匯款時在 sessions.begin() 內呼叫）
         try:
-            refresh(session)
+            with Session(bind=session.get_bind()) as own:
+                refresh(own)
         except Exception as error:  # noqa: BLE001 更新失敗不影響讀取舊資料
-            session.rollback()
             logger.warning("bank rate refresh failed: %s", type(error).__name__)
     newest = (select(BankRateSnapshot.bank_id, BankRateSnapshot.currency,
                      func.max(BankRateSnapshot.fetched_at).label("fetched_at"))

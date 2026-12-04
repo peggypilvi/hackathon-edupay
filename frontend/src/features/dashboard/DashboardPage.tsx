@@ -15,6 +15,7 @@ type Data = {
   plans: FxPlan[]
   notifications: AppNotification[]
   options: Record<string, OptionsData | null>
+  sent: Record<string, string>
 }
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; data: Data }
 type StepState = 'done' | 'todo' | 'warn'
@@ -26,14 +27,17 @@ const statusText: Record<string, string> = {
 const soft = async <T,>(path: string): Promise<T | null> => api<T>(path).then((r) => r.data).catch(() => null)
 
 async function load(): Promise<Data> {
-  const [obligations, summary, cashflow, plans, notifications] = await Promise.all([
+  const [obligations, summary, cashflow, plans, notifications, transactions] = await Promise.all([
     api<Obligation[]>('/obligations').then((r) => r.data),
     soft<FundingSummary>('/funding/summary'), soft<Cashflow>('/cashflow'),
     soft<FxPlan[]>('/fx/plans'), soft<AppNotification[]>('/notifications'),
+    soft<{ obligation_id: string; receipt_status: string }[]>('/huanan/transactions'),
   ])
+  const sent = Object.fromEntries((transactions ?? []).map((t) => [t.obligation_id,
+    t.receipt_status === 'received' ? '已收款' : t.receipt_status === 'needs_review' ? '待核對' : '已模擬匯出']))
   const open = obligations.filter((o) => !PAID.includes(o.status))
   const pairs = await Promise.all(open.map(async (o) => [o.id, await soft<OptionsData>(`/obligations/${o.id}/options`)] as const))
-  return { obligations, summary, cashflow, plans: plans ?? [], notifications: notifications ?? [], options: Object.fromEntries(pairs) }
+  return { obligations, summary, cashflow, plans: plans ?? [], notifications: notifications ?? [], options: Object.fromEntries(pairs), sent }
 }
 
 function Step({ n, title, to, state, main, sub }: {
@@ -45,8 +49,8 @@ function Step({ n, title, to, state, main, sub }: {
   </Link>
 }
 
-function Flow({ o, options, steps, today }: { o: Obligation; options: OptionsData | null | undefined; steps: PlanStep[]; today: string }) {
-  const paid = PAID.includes(o.status)
+function Flow({ o, options, steps, today, sent }: { o: Obligation; options: OptionsData | null | undefined; steps: PlanStep[]; today: string; sent?: string }) {
+  const paid = PAID.includes(o.status) || !!sent
   const sel = options?.selection ?? null
   const best: PaymentOption | undefined = options?.eligible_options?.[0]
   const fxUsed = best?.fee_breakdown?.existing_fx_used
@@ -72,8 +76,8 @@ function Flow({ o, options, steps, today }: { o: Obligation; options: OptionsDat
       <Step n={4} title="換匯" to="/fx" state={paid ? 'done' : !needsFx ? 'done' : steps.length ? 'todo' : 'warn'}
         main={!needsFx ? '不需換匯' : next ? `下次 ${next.date}` : '尚未規劃'}
         sub={needsFx && next ? `${money(next.amount, o.currency)}・${next.bank_name ?? ''}・共 ${steps.length} 批` : undefined} />
-      <Step n={5} title="付款" to="/huanan" state={paid ? 'done' : 'todo'}
-        main={paid ? statusText[o.status] : hncb ? '華南匯款草稿' : '待付款'}
+      <Step n={5} title="付款" to={`/huanan?obligation=${o.id}`} state={paid ? 'done' : 'todo'}
+        main={sent ?? (paid ? statusText[o.status] : hncb ? '華南匯款草稿' : '待付款')}
         sub={paid ? undefined : hncb ? '連結後一鍵預填（模擬）' : `${o.latest_send_date} 前`} />
     </div>
   </li>
@@ -92,7 +96,7 @@ export function DashboardPage() {
   if (state.status === 'error') return <div role="alert"><p>無法載入資料。</p>
     <button className="button" onClick={() => { setState({ status: 'loading' }); setAttempt(attempt + 1) }}>重新載入</button></div>
 
-  const { obligations, summary, cashflow, plans, notifications, options } = state.data
+  const { obligations, summary, cashflow, plans, notifications, options, sent } = state.data
   const today = new Date().toLocaleDateString('sv-SE')
   const open = obligations.filter((o) => !PAID.includes(o.status)).sort((a, b) => a.due_date.localeCompare(b.due_date))
   const done = obligations.filter((o) => PAID.includes(o.status))
@@ -120,7 +124,7 @@ export function DashboardPage() {
       <h2>繳費進度</h2>
       {obligations.length === 0 ? <p>還沒有款項。<Link to="/payments">上傳繳費文件</Link></p> :
         <ul className="d-flows">
-          {[...open, ...done].map((o) => <Flow key={o.id} o={o} options={options[o.id]} today={today}
+          {[...open, ...done].map((o) => <Flow key={o.id} o={o} options={options[o.id]} today={today} sent={sent[o.id]}
             steps={steps.filter((s) => s.obligation_id === o.id)} />)}
         </ul>}
     </section>

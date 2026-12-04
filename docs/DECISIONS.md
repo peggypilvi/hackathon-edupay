@@ -745,3 +745,18 @@ D 沿用 `GET /huanan/transactions`，僅提供已連結的模擬華南客戶在
 ## D｜隔離 Demo 文件重放
 
 隔離 Demo 依合成 PDF manifest 的 SHA-256、檔案大小及 MIME 比對 01–06、11–16 和 07 電匯樣本，將既有預期 JSON 交給 A 的匯入與人工確認流程。頁面標示固定結果。影響 D 的隔離啟動入口、共用頁面提示及 Demo 驗收；A 的 API 與實際 AWS 抽取流程照既有契約，無資料遷移。測試含多份上傳、未登錄檔案，以及單筆款項到 H2/H3/H4。
+
+## 2026-12-04｜B 代改：主程式串接華南匯款草稿（H2／H3），跨行模擬帳戶對應真實銀行（請 D 事後審查）
+
+- **為什麼由 B 改：**D 的真實草稿流程（H2 建立／確認、H3 交易進度）原本只在 `run_h2_review.sh` 的隔離環境啟用，平常的畫面跑的是固定 USD 1,000 的離線演練，無法跟款項、付款比較、換匯計畫串起來。提交在即，B 的使用者決定先接上。**D 可以調整或還原。**
+- **改了什麼：**
+  - `backend/alembic.ini` 的 `version_locations` 加上 `app/modules/huanan/migration_proposals`，主資料庫會跑 D 的 `0009_huanan_mock_drafts`（檔案沒有搬動，D 的 migration 測試照舊）。
+  - `backend/app/main.py` 掛上 `draft_router`（`/api/v1/huanan/drafts`、`/drafts/{id}/confirm`、`/transactions`），與審查環境相同，但使用真實時鐘（報價有效至 2027-02-01）。`tests/contract/test_huanan_draft_router.py` 的「主程式不掛路由」改成「已掛上」。
+  - 華南頁一律用 `DraftFlow`（不再看 `VITE_HUANAN_DRAFTS_ENABLED`），可用 `/huanan?obligation=<id>` 指定款項；`DraftDemo` 檔案保留未刪。
+  - 總覽第 5 步連到 `/huanan?obligation=<id>`，並讀 `/huanan/transactions` 顯示「已模擬匯出／待核對／已收款」。
+- **建立草稿的前提（D 既有規則，沒改）：**已連結模擬華南；在付款方案選定**華南（模擬優惠）**；款項有文件來源與收款人、銀行代碼、帳號、參考編號（手動款項會被 `RECIPIENT_UNVERIFIED` 擋下）；需要換匯時換匯計畫是最新版本；華南台幣足夠付 `new_cash_twd`。
+- **跨行模擬帳戶（B 自己的模組）：**`MOCK_BANK_A`／`MOCK_BANK_B` 原本沒有 `bank_id`，付款比較用不上。改為對應元大（台幣＋美元活存）與玉山（台幣活存＋信用卡），帳戶有暱稱與 `bank_id`，比價會列出該行電匯、元大的美元也能先用。代碼不變，既有測試照舊。資金頁「跨行連結（模擬）」欄位縮窄。
+
+## B 代改：華南草稿的錯誤訊息分情況說明（請 D 事後審查）
+
+`frontend/src/features/huanan/draftApi.ts` 原本不管什麼原因都顯示「請先到付款方案選定或更新華南方案」。使用者選了信用卡（例如只收卡的 Express courier fee）也看到這句，以為沒選到。改為分四種情況：這筆沒有華南電匯方案、還沒選、選的不是華南電匯（顯示選了哪個）、匯率或資金已更新需重選。判斷條件不變，只改訊息。

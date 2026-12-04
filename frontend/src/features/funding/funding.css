@@ -112,3 +112,5 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .b-ineligible span { color: #8a4b00; }
 .b-fx-panel > summary { cursor: pointer; list-style: revert; }
 .b-fx-panel[open] > summary { margin-bottom: .6rem; }
+.b-columns-main { grid-template-columns: minmax(0, 2.2fr) minmax(15rem, 1fr); align-items: start; }
+@media (max-width: 900px) { .b-columns-main { grid-template-columns: 1fr; } }

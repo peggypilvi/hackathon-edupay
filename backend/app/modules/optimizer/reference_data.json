@@ -242,7 +242,7 @@
       "name": "國泰世華 CUBE 卡",
       "overseas_fee_rate": "0.015",
       "reward_rate": "0.012",
-      "reward_note": "固定回饋方案一般消費 1.2%；切換「趣旅行」海外實體最高 3.3%（依等級，部分來源說只限實體商店）。學費是否回饋請向銀行確認。",
+      "reward_note": "固定回饋方案一般消費 1.2%；切換「趣旅行」海外實體最高 3.3%（依等級）。",
       "verification": "secondary",
       "source_urls": [
         "https://udn.com/news/story/7239/9654250",
@@ -258,7 +258,7 @@
       "name": "玉山 Unicard",
       "overseas_fee_rate": "0.015",
       "reward_rate": null,
-      "reward_note": "百大指定特店依方案最高 4.5% 玉山 e point；海外實體商店登錄活動最高 1.5%。學費不在指定特店，基本回饋待以官網核對，試算時以 0 計。",
+      "reward_note": "百大指定特店依方案最高 4.5% 玉山 e point；海外實體商店登錄活動最高 1.5%。學費不在指定特店，試算時以 0 計。",
       "verification": "secondary",
       "source_urls": [
         "https://www.money101.com.tw/blog/玉山unicard全解析",
@@ -462,5 +462,5 @@
       "3.3%"
     ]
   },
-  "card_note": "信用卡海外交易手續費多為 1.5%（國際組織 1%＋發卡行約 0.5%）。回饋多為活動期間限定，學費／教育類是否回饋各來源都未說明，請向發卡銀行確認。"
+  "card_note": "信用卡海外交易手續費多為 1.5%（國際組織 1%＋發卡行約 0.5%）。回饋多為活動期間限定。"
 }
