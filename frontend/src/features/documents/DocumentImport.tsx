@@ -46,8 +46,11 @@ type IncomeDraft = {
   evidence?: Evidence[]
 }
 
+type DocumentRef = { id: string; filename: string }
+
 type Review = {
   extraction_id: string
+  documents?: DocumentRef[]
   extraction_status: string
   validation_errors: string[]
   proposed_obligations: ObligationDraft[]
@@ -96,16 +99,55 @@ function compact(values: Record<string, string>): Record<string, string> {
 
 const EXCLUDED_KIND: Record<string, string> = { obligation: '款項', deduction: '抵扣', income: '收入' }
 
-/** Collapsed list of the document quotes behind an item. Internal document ids are not shown. */
-function Sources({ evidence }: { evidence?: Evidence[] }) {
+/** Collapsed list of the document quotes behind an item, labelled with the file name.
+ * Internal document ids are never shown. */
+function Sources({ evidence, names }: { evidence?: Evidence[]; names: Record<string, string> }) {
   const quoted = (evidence ?? []).filter((entry) => entry.quote)
   if (!quoted.length) return null
   return <details className="a-sources">
     <summary>文件來源（{quoted.length}）</summary>
-    <ul>{quoted.map((entry, index) => <li key={index}>
-      {entry.page_number ? <span className="a-source-page">第 {entry.page_number} 頁</span> : null}「{entry.quote}」
-    </li>)}</ul>
+    <ul>{quoted.map((entry, index) => {
+      const file = entry.document_id ? names[entry.document_id] : undefined
+      return <li key={index}>
+        {file && <span className="a-source-file">{file}</span>}
+        {entry.page_number ? <span className="a-source-page">第 {entry.page_number} 頁</span> : null}「{entry.quote}」
+      </li>
+    })}</ul>
   </details>
+}
+
+const MANUAL_GROUP = 'manual'
+const OTHER_GROUP = 'other'
+
+function firstEvidenceDocument(evidence?: Evidence[]): string | null {
+  return evidence?.find((entry) => entry.document_id)?.document_id ?? null
+}
+
+/** Which uploaded file an item belongs to on the review page. */
+function documentOf(item: { source_document_ids?: string[]; source_document_id?: string | null; evidence?: Evidence[] }): string | null {
+  return item.source_document_ids?.[0] ?? item.source_document_id ?? firstEvidenceDocument(item.evidence)
+}
+
+type Group = { key: string; title: string; obligations: number[]; deductions: number[]; incomes: number[]; excluded: number[] }
+
+/** Items grouped by uploaded file, in upload order; manual items and unknown sources come last. */
+function groupByDocument(review: Review, names: Record<string, string>): Group[] {
+  const groups = new Map<string, Group>()
+  const groupFor = (documentId: string | null) => {
+    const key = documentId && names[documentId] ? documentId : documentId ? OTHER_GROUP : MANUAL_GROUP
+    if (!groups.has(key)) {
+      const title = key === MANUAL_GROUP ? '手動輸入' : key === OTHER_GROUP ? '其他來源' : names[key]
+      groups.set(key, { key, title, obligations: [], deductions: [], incomes: [], excluded: [] })
+    }
+    return groups.get(key) as Group
+  }
+  for (const document of review.documents ?? []) groupFor(document.id)  // keep upload order, show empty files too
+  review.proposed_obligations.forEach((item, index) => groupFor(documentOf(item)).obligations.push(index))
+  review.deductions.forEach((item, index) => groupFor(documentOf(item)).deductions.push(index))
+  review.incomes.forEach((item, index) => groupFor(documentOf(item)).incomes.push(index))
+  review.excluded.forEach((item, index) => groupFor(documentOf(item)).excluded.push(index))
+  const order = [...(review.documents ?? []).map((document) => document.id), OTHER_GROUP, MANUAL_GROUP]
+  return order.map((key) => groups.get(key)).filter((group): group is Group => Boolean(group))
 }
 
 type Envelope<T> = { data: T; revision: number }
@@ -438,40 +480,48 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
 
       {error && <p role="alert" className="a-error">{error}</p>}
       {message && <p role="status" className="a-success">{message}</p>}
-      {review && <div className="a-review">
-        <h3>確認抽取內容</h3>
-        {review.data.validation_errors.map((item) => <p role="alert" className="a-error" key={item}>{item}</p>)}
-        {!review.data.proposed_obligations.length && <p>沒有可確認的款項，請補上手動資料後重新匯入。</p>}
-        {review.data.proposed_obligations.map((item, index) => <fieldset key={item.id ?? index}>
-          <legend>款項 {index + 1}</legend>
-          <div className="a-item-actions">
-            <button type="button" className="a-remove" onClick={() => removeObligation(index)}>
-              移除此款項
-            </button>
-            <span className="a-muted">AI 抽錯或重複時使用（例如已包含在其他帳單內的費用）。</span>
-          </div>
-          <label>名稱<input value={item.name} onChange={(event) => updateObligation(index, { name: event.target.value })} /></label>
-          <label>收款方<input value={item.payee ?? ''} onChange={(event) => updateObligation(index, { payee: event.target.value })} /></label>
-          <label>幣別<input value={item.currency} maxLength={3} onChange={(event) => updateObligation(index, { currency: event.target.value.toUpperCase() })} /></label>
-          <label>金額<input inputMode="decimal" value={item.gross_amount} onChange={(event) => updateObligation(index, { gross_amount: event.target.value })} /></label>
-          <label>截止日<input type="date" value={item.due_date} onChange={(event) => updateObligation(index, { due_date: event.target.value })} /></label>
-          <label>參考編號<input value={item.reference_no ?? ''} onChange={(event) => updateObligation(index, { reference_no: event.target.value || null })} /></label>
-          <fieldset>
-            <legend>收款方接受的付款方式</legend>
-            {PAYMENT_METHODS.map(({ code, label }) => <label className="a-check" key={code}>
-              <input type="checkbox" checked={item.allowed_methods.includes(code)} onChange={(event) => updateObligation(index, {
-                allowed_methods: METHOD_CODES.filter((method) => method === code
-                  ? event.target.checked : item.allowed_methods.includes(method)),
-              })} />{label}</label>)}
-            {!item.allowed_methods.length && <p className="a-error">請至少勾選一種付款方式。</p>}
+      {review && (() => {
+        const names = Object.fromEntries((review.data.documents ?? []).map((document) => [document.id, document.filename]))
+        const groups = groupByDocument(review.data, names)
+        const separated = groups.length > 1
+
+        const renderObligation = (index: number) => {
+          const item = review.data.proposed_obligations[index]
+          const alsoIn = (item.source_document_ids ?? []).slice(1).map((id) => names[id]).filter(Boolean)
+          return <fieldset key={item.id ?? index}>
+            <legend>款項 {index + 1}</legend>
+            <div className="a-item-actions">
+              <button type="button" className="a-remove" onClick={() => removeObligation(index)}>
+                移除此款項
+              </button>
+              <span className="a-muted">AI 抽錯或重複時使用（例如已包含在其他帳單內的費用）。</span>
+            </div>
+            {alsoIn.length > 0 && <p className="a-muted">這筆款項也出現在：{alsoIn.join('、')}（已合併為一筆）。</p>}
+            <label>名稱<input value={item.name} onChange={(event) => updateObligation(index, { name: event.target.value })} /></label>
+            <label>收款方<input value={item.payee ?? ''} onChange={(event) => updateObligation(index, { payee: event.target.value })} /></label>
+            <label>幣別<input value={item.currency} maxLength={3} onChange={(event) => updateObligation(index, { currency: event.target.value.toUpperCase() })} /></label>
+            <label>金額<input inputMode="decimal" value={item.gross_amount} onChange={(event) => updateObligation(index, { gross_amount: event.target.value })} /></label>
+            <label>截止日<input type="date" value={item.due_date} onChange={(event) => updateObligation(index, { due_date: event.target.value })} /></label>
+            <label>參考編號<input value={item.reference_no ?? ''} onChange={(event) => updateObligation(index, { reference_no: event.target.value || null })} /></label>
+            <fieldset>
+              <legend>收款方接受的付款方式</legend>
+              {PAYMENT_METHODS.map(({ code, label }) => <label className="a-check" key={code}>
+                <input type="checkbox" checked={item.allowed_methods.includes(code)} onChange={(event) => updateObligation(index, {
+                  allowed_methods: METHOD_CODES.filter((method) => method === code
+                    ? event.target.checked : item.allowed_methods.includes(method)),
+                })} />{label}</label>)}
+              {!item.allowed_methods.length && <p className="a-error">請至少勾選一種付款方式。</p>}
+            </fieldset>
+            {RECIPIENT_FIELDS.map(({ key, label }) => <label key={key}>{label}
+              <input value={item.recipient_details?.[key] ?? ''} onChange={(event) => updateRecipient(index, key, event.target.value)} /></label>)}
+            {!RECIPIENT_FIELDS.every(({ key }) => item.recipient_details?.[key]) && <p className="a-muted">
+              文件沒有寫明的收款資料請自行輸入；華南模擬匯款草稿需要收款人、銀行代碼、帳號與參考編號。</p>}
+            <Sources evidence={item.evidence} names={names} />
           </fieldset>
-          {RECIPIENT_FIELDS.map(({ key, label }) => <label key={key}>{label}
-            <input value={item.recipient_details?.[key] ?? ''} onChange={(event) => updateRecipient(index, key, event.target.value)} /></label>)}
-          {!RECIPIENT_FIELDS.every(({ key }) => item.recipient_details?.[key]) && <p className="a-muted">
-            文件沒有寫明的收款資料請自行輸入；華南模擬匯款草稿需要收款人、銀行代碼、帳號與參考編號。</p>}
-          <Sources evidence={item.evidence} />
-        </fieldset>)}
-        {review.data.deductions.map((item, index) => {
+        }
+
+        const renderDeduction = (index: number) => {
+          const item = review.data.deductions[index]
           const target = review.data.proposed_obligations.find((o) => o.id === item.obligation_id)?.name
             ?? existing.find((o) => o.id === item.obligation_id)?.name
           return <fieldset key={item.id ?? index}>
@@ -482,78 +532,118 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
             <label className="a-check a-confirm"><input type="checkbox" checked={item.effective_status === 'confirmed'}
               onChange={(event) => updateDeduction(index, { effective_status: event.target.checked ? 'confirmed' : 'pending_review' })} />
               抵扣已確定生效（勾選後會從應繳金額扣除；條件未達成請勿勾選）</label>
-            <Sources evidence={item.evidence} />
+            <Sources evidence={item.evidence} names={names} />
           </fieldset>
-        })}
-        {review.data.incomes.map((item, index) => <fieldset key={item.id ?? index}>
-          <legend>收入 {index + 1}</legend>
-          <label>名稱<input value={item.name} onChange={(event) => updateIncome(index, { name: event.target.value })} /></label>
-          <label>金額<input inputMode="decimal" value={item.amount} onChange={(event) => updateIncome(index, { amount: event.target.value })} /></label>
-          <label>幣別<input value={item.currency} maxLength={3} onChange={(event) => updateIncome(index, { currency: event.target.value.toUpperCase() })} /></label>
-          <label>預計日期<input type="date" value={item.expected_date ?? ''} onChange={(event) => updateIncome(index, { expected_date: event.target.value || null })} /></label>
-          <label className="a-check"><input type="checkbox" checked={item.status === 'confirmed'}
-            onChange={(event) => updateIncome(index, { status: event.target.checked ? 'confirmed' : 'pending_review' })} />
-            確認此收入</label>
-        </fieldset>)}
-        {review.data.excluded.length > 0 && <section className="a-excluded-list">
-          <h4>不列入的項目（{review.data.excluded.length}）</h4>
-          <p className="a-muted">這些內容不會建立款項、抵扣或收入，只供你核對。若判斷錯了，可以展開把它加回草稿。</p>
-          {review.data.excluded.map((item, index) => {
-            const fields = item.candidate_data
-            const kind = EXCLUDED_KIND[item.item_type ?? ''] ?? '項目'
-            const amount = fields.gross_amount ?? fields.amount
-            const title = fields.name ?? (item.item_type === 'deduction' ? '抵扣' : kind)
-            const needsTarget = item.item_type === 'deduction' && !fields.obligation_id
-            const complete =
-              (item.item_type === 'obligation' && Boolean(fields.name && fields.currency && fields.gross_amount && fields.due_date))
-              || (item.item_type === 'deduction' && Boolean(fields.amount && fields.currency))
-              || (item.item_type === 'income' && Boolean(fields.name && fields.amount && fields.currency))
-            const canRestore = complete && (!needsTarget || Boolean(linkTargets[index]))
-            const targets = [
-              ...review.data.proposed_obligations.filter((o) => o.id && o.currency === fields.currency)
-                .map((o) => ({ id: o.id as string, label: `${o.name}（本次草稿，截止 ${o.due_date}）` })),
-              ...existing.filter((o) => o.currency === fields.currency)
-                .map((o) => ({ id: o.id, label: `${o.name}（已確認，截止 ${o.due_date}，應繳 ${o.currency} ${formatMoney(o.net_amount)}）` })),
-            ]
-            return <div className="a-excluded" key={`${item.source_document_id ?? 'manual'}-${index}`}>
-              <div className="a-excluded-head">
-                <span className="a-tag">{kind}</span>
-                <strong>{title}</strong>
-                {amount && <span className="a-excluded-amount">{fields.currency ?? ''} {formatMoney(amount)}</span>}
-              </div>
-              <p className="a-excluded-reason">不列入的原因：{item.reason}</p>
-              {fields.condition && <p className="a-muted">條件：{fields.condition}</p>}
-              <Sources evidence={item.evidence} />
-              {item.item_type && <details className="a-restore">
-                <summary>判斷錯了？把這筆加回草稿</summary>
-                {!complete
-                  ? <p className="a-muted">AI 沒有抽出足夠的資料（例如金額或截止日），無法直接加回；請改用「手動輸入款項」建立。</p>
-                  : <>
-                    <p className="a-muted">
-                      {item.item_type === 'deduction'
-                        ? '加回後會成為一筆待確認的抵扣；確認匯入時仍要勾選「抵扣已確定生效」，才會從應繳金額扣除。'
-                        : `加回後會成為一筆${kind}，確認匯入時才會建立。`}
-                    </p>
-                    {needsTarget && <label>要從哪一筆款項扣除？
-                      <select value={linkTargets[index] ?? ''} onChange={(event) => setLinkTargets({ ...linkTargets, [index]: event.target.value })}>
-                        <option value="">請選擇款項</option>
-                        {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                      </select></label>}
-                    {needsTarget && !targets.length && <p className="a-muted">沒有同幣別的款項可以扣除。</p>}
-                    <button type="button" className="a-secondary" disabled={!canRestore} onClick={() => restoreExcluded(index)}>
-                      加回草稿
-                    </button>
-                  </>}
-              </details>}
+        }
+
+        const renderIncome = (index: number) => {
+          const item = review.data.incomes[index]
+          return <fieldset key={item.id ?? index}>
+            <legend>收入 {index + 1}</legend>
+            <label>名稱<input value={item.name} onChange={(event) => updateIncome(index, { name: event.target.value })} /></label>
+            <label>金額<input inputMode="decimal" value={item.amount} onChange={(event) => updateIncome(index, { amount: event.target.value })} /></label>
+            <label>幣別<input value={item.currency} maxLength={3} onChange={(event) => updateIncome(index, { currency: event.target.value.toUpperCase() })} /></label>
+            <label>預計日期<input type="date" value={item.expected_date ?? ''} onChange={(event) => updateIncome(index, { expected_date: event.target.value || null })} /></label>
+            {item.condition && <p className="a-muted">條件：{item.condition}</p>}
+            <label className="a-check"><input type="checkbox" checked={item.status === 'confirmed'}
+              onChange={(event) => updateIncome(index, { status: event.target.checked ? 'confirmed' : 'pending_review' })} />
+              確認此收入</label>
+            <Sources evidence={item.evidence} names={names} />
+          </fieldset>
+        }
+
+        const renderExcluded = (index: number) => {
+          const item = review.data.excluded[index]
+          const fields = item.candidate_data
+          const kind = EXCLUDED_KIND[item.item_type ?? ''] ?? '項目'
+          const amount = fields.gross_amount ?? fields.amount
+          const title = fields.name ?? (item.item_type === 'deduction' ? '抵扣' : kind)
+          const needsTarget = item.item_type === 'deduction' && !fields.obligation_id
+          const complete =
+            (item.item_type === 'obligation' && Boolean(fields.name && fields.currency && fields.gross_amount && fields.due_date))
+            || (item.item_type === 'deduction' && Boolean(fields.amount && fields.currency))
+            || (item.item_type === 'income' && Boolean(fields.name && fields.amount && fields.currency))
+          const canRestore = complete && (!needsTarget || Boolean(linkTargets[index]))
+          const targets = [
+            ...review.data.proposed_obligations.filter((o) => o.id && o.currency === fields.currency)
+              .map((o) => ({ id: o.id as string, label: `${o.name}（本次草稿，截止 ${o.due_date}）` })),
+            ...existing.filter((o) => o.currency === fields.currency)
+              .map((o) => ({ id: o.id, label: `${o.name}（已確認，截止 ${o.due_date}，應繳 ${o.currency} ${formatMoney(o.net_amount)}）` })),
+          ]
+          return <div className="a-excluded" key={`${item.source_document_id ?? 'manual'}-${index}`}>
+            <div className="a-excluded-head">
+              <span className="a-tag">{kind}</span>
+              <strong>{title}</strong>
+              {amount && <span className="a-excluded-amount">{fields.currency ?? ''} {formatMoney(amount)}</span>}
             </div>
-          })}
-        </section>}
+            <p className="a-excluded-reason">不列入的原因：{item.reason}</p>
+            {fields.condition && <p className="a-muted">條件：{fields.condition}</p>}
+            <Sources evidence={item.evidence} names={names} />
+            {item.item_type && <details className="a-restore">
+              <summary>判斷錯了？把這筆加回草稿</summary>
+              {!complete
+                ? <p className="a-muted">AI 沒有抽出足夠的資料（例如金額或截止日），無法直接加回；請改用「手動輸入款項」建立。</p>
+                : <>
+                  <p className="a-muted">
+                    {item.item_type === 'deduction'
+                      ? '加回後會成為一筆待確認的抵扣；確認匯入時仍要勾選「抵扣已確定生效」，才會從應繳金額扣除。'
+                      : `加回後會成為一筆${kind}，確認匯入時才會建立。`}
+                  </p>
+                  {needsTarget && <label>要從哪一筆款項扣除？
+                    <select value={linkTargets[index] ?? ''} onChange={(event) => setLinkTargets({ ...linkTargets, [index]: event.target.value })}>
+                      <option value="">請選擇款項</option>
+                      {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                    </select></label>}
+                  {needsTarget && !targets.length && <p className="a-muted">沒有同幣別的款項可以扣除。</p>}
+                  <button type="button" className="a-secondary" disabled={!canRestore} onClick={() => restoreExcluded(index)}>
+                    加回草稿
+                  </button>
+                </>}
+            </details>}
+          </div>
+        }
+
+        const renderGroupItems = (group: Group) => <>
+          {group.obligations.map(renderObligation)}
+          {group.deductions.map(renderDeduction)}
+          {group.incomes.map(renderIncome)}
+          {group.excluded.length > 0 && <section className="a-excluded-list">
+            <h4>不列入的項目（{group.excluded.length}）</h4>
+            <p className="a-muted">這些內容不會建立款項、抵扣或收入，只供你核對。若判斷錯了，可以展開把它加回草稿。</p>
+            {group.excluded.map(renderExcluded)}
+          </section>}
+        </>
+
+        return <div className="a-review">
+        <h3>確認抽取內容</h3>
+        {review.data.validation_errors.map((item) => <p role="alert" className="a-error" key={item}>{item}</p>)}
+        {!review.data.proposed_obligations.length && <p>沒有可確認的款項，請補上手動資料後重新匯入。</p>}
+        {separated
+          ? groups.map((group) => {
+            const count = group.obligations.length + group.deductions.length + group.incomes.length
+            return <section className="a-doc-group" key={group.key} aria-label={group.title}>
+              <header className="a-doc-group-head">
+                <svg className="a-doc-icon" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none"
+                  stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" />
+                </svg>
+                <strong>{group.title}</strong>
+                <span className="a-muted">
+                  {count ? `${count} 筆待確認` : '沒有抽出款項、抵扣或收入'}
+                  {group.excluded.length ? `，${group.excluded.length} 筆不列入` : ''}
+                </span>
+              </header>
+              {renderGroupItems(group)}
+            </section>
+          })
+          : groups.map((group) => <div key={group.key}>{renderGroupItems(group)}</div>)}
         <button disabled={busy || !(
           review.data.proposed_obligations.length || review.data.deductions.length || review.data.incomes.length
         ) || review.data.proposed_obligations.some((item) => !item.allowed_methods.length)} onClick={confirmImport}>
           {busy ? '確認中…' : '確認並加入清單'}
         </button>
-      </div>}
+      </div>
+      })()}
     </section>
   )
 }

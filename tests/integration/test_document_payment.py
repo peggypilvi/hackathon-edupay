@@ -957,6 +957,7 @@ def test_a_endpoints_require_a_verified_server_side_user():
     response = TestClient(app).get("/api/v1/obligations")
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "AUTHENTICATION_REQUIRED"
+    assert TestClient(app).get("/api/v1/documents").status_code == 401
 
 
 def test_only_approved_demo_pdfs_reach_the_aws_extractor(api, monkeypatch):
@@ -1300,3 +1301,38 @@ def test_incomes_of_other_users_are_not_found(api):
     assert client.delete(f"{route}?expected_revision=1").status_code == 404
     app.dependency_overrides[require_user_id] = lambda: user_id
     assert len(client.get("/api/v1/incomes").json()["data"]) == 1
+
+
+def test_import_lists_the_uploaded_files_in_order(api):
+    """The review page groups items by file and labels sources with the file name."""
+    client, _, _ = api
+    response = client.post("/api/v1/documents/import", files=[
+        ("files", ("bill-a.pdf", b"%PDF-1.7 synthetic a", "application/pdf")),
+        ("files", ("C:\\Users\\x\\bill-b.pdf", b"%PDF-1.7 synthetic b", "application/pdf")),
+        ("files", ("bill-a-copy.pdf", b"%PDF-1.7 synthetic a", "application/pdf")),  # same bytes as a
+    ])
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert [d["filename"] for d in data["documents"]] == ["bill-a.pdf", "bill-b.pdf"]
+    assert [d["id"] for d in data["documents"]] == data["document_ids"]
+
+
+def test_documents_list_file_names_for_the_verified_user_only(api):
+    client, engine, user_id = api
+    assert client.get("/api/v1/documents").json()["data"] == []
+    imported = client.post("/api/v1/documents/import", files=[
+        ("files", ("bill-a.pdf", b"%PDF-1.7 synthetic a", "application/pdf")),
+        ("files", ("bill-b.pdf", b"%PDF-1.7 synthetic b", "application/pdf")),
+    ]).json()["data"]
+    listed = client.get("/api/v1/documents").json()["data"]
+    assert sorted((d["id"], d["filename"]) for d in listed) == sorted(
+        (d["id"], d["filename"]) for d in imported["documents"])
+    assert set(listed[0]) == {"id", "filename"}  # no content, hash or storage reference
+
+    other_user = uuid4()
+    with Session(engine) as session:
+        session.add(User(id=other_user, customer_status="guest", is_mock=True))
+        session.commit()
+    app.dependency_overrides[require_user_id] = lambda: other_user
+    assert client.get("/api/v1/documents").json()["data"] == []
+    app.dependency_overrides[require_user_id] = lambda: user_id

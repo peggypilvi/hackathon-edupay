@@ -91,14 +91,21 @@ function formatMoney(value: string): string {
 }
 
 /** Collapsed list of the document quotes behind a record. Internal document ids are not shown. */
-function SourceList({ evidence }: { evidence: Evidence[] }) {
+function SourceList({ evidence, names }: { evidence: Evidence[]; names: Record<string, string> }) {
   const quoted = evidence.filter((entry) => entry.quote)
-  if (!quoted.length) return <span className="a-sources-none">{evidence.length ? '來自上傳文件' : '手動輸入'}</span>
+  if (!quoted.length) {
+    const files = [...new Set(evidence.map((entry) => entry.document_id && names[entry.document_id]).filter(Boolean))]
+    return <span className="a-sources-none">{evidence.length ? `來自上傳文件${files.length ? `：${files.join('、')}` : ''}` : '手動輸入'}</span>
+  }
   return <details className="a-sources">
     <summary>文件來源（{quoted.length}）</summary>
-    <ul>{quoted.map((entry, index) => <li key={index}>
-      {entry.page_number ? <span className="a-source-page">第 {entry.page_number} 頁</span> : null}「{entry.quote}」
-    </li>)}</ul>
+    <ul>{quoted.map((entry, index) => {
+      const file = entry.document_id ? names[entry.document_id] : undefined
+      return <li key={index}>
+        {file && <span className="a-source-file">{file}</span>}
+        {entry.page_number ? <span className="a-source-page">第 {entry.page_number} 頁</span> : null}「{entry.quote}」
+      </li>
+    })}</ul>
   </details>
 }
 
@@ -224,6 +231,7 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
   const [incomes, setIncomes] = useState<Income[]>([])
   const [incomeRevision, setIncomeRevision] = useState(1)
   const [deductions, setDeductions] = useState<Deduction[]>([])
+  const [documentNames, setDocumentNames] = useState<Record<string, string>>({})
   const [itemEdit, setItemEdit] = useState<ItemEdit | null>(null)
   const [itemSaving, setItemSaving] = useState(false)
   const [error, setError] = useState('')
@@ -237,11 +245,14 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
   const today = localToday()
 
   async function fetchAll() {
-    const [obligationData, incomeData, deductionData] = await Promise.all([
+    const [obligationData, incomeData, deductionData, documentData] = await Promise.all([
       getData<Obligation[]>('/api/v1/obligations'),
       getData<Income[]>('/api/v1/incomes'),
       getData<Deduction[]>('/api/v1/deductions'),
+      // File names only label sources; the page still works without them.
+      getData<{ id: string; filename: string }[]>('/api/v1/documents').catch(() => ({ data: [], revision: 0 })),
     ])
+    setDocumentNames(Object.fromEntries(documentData.data.map((document) => [document.id, document.filename])))
     setObligations(obligationData.data)
     setIncomes(incomeData.data)
     setIncomeRevision(incomeData.revision)
@@ -509,7 +520,7 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
         <strong>{item.currency} {formatMoney(item.amount)}</strong>
       </div>
       <div className="a-record-footer">
-        <SourceList evidence={item.source_evidence} />
+        <SourceList evidence={item.source_evidence} names={documentNames} />
         {!edit && <div className="a-record-actions">
           <button className="a-secondary" onClick={() => startItemEdit({
             kind: 'income', id: item.id, name: item.name, amount: item.amount,
@@ -561,7 +572,7 @@ export function PaymentsPage({ refreshKey = 0 }: { refreshKey?: number }) {
         {net !== gross && <span>原始 {item.currency} {gross}，已扣除確認的抵扣</span>}
       </div>
       <div className="a-record-footer">
-        <SourceList evidence={item.source_evidence} />
+        <SourceList evidence={item.source_evidence} names={documentNames} />
         <div className="a-record-actions">
           <label>狀態
             <select value={item.status} onChange={(event) => {

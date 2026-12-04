@@ -21,9 +21,10 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 
 | Owner | Method / path | Request | Response data |
 |---|---|---|---|
-| A | POST /documents/import | multipart files[]? and/or manual? | extraction_id, extraction_status, proposed_obligations[], deductions[], incomes[], excluded[], evidence[] |
+| A | POST /documents/import | multipart files[]? and/or manual? | extraction_id, extraction_status, document_ids[], documents[]（id, filename：本次上傳的檔名，依上傳順序、重複檔案只列一次；確認頁依檔案分組用）, proposed_obligations[], deductions[], incomes[], excluded[], evidence[] |
 | A | POST /documents/{id}/confirm | edited extraction, expected_revision | obligations[], deductions[], incomes[], event_id, plan_update |
 | A | GET /obligations | — | obligations[] 含 net_amount/latest_send_date |
+| A | GET /documents | — | documents[]（id, filename；只有使用者自己上傳過的檔名，不含內容、雜湊或儲存位置；用來把來源的 document_id 顯示成檔名） |
 | A | GET /incomes | — | incomes[]；envelope 的 revision 是使用者 revision，編輯或刪除收入時當 expected_revision |
 | A | GET /deductions | — | deductions[]（id,obligation_id,amount,currency,condition,effective_status,來源） |
 | A | PATCH /deductions/{id} | expected_revision（所屬款項的 revision）＋ amount／condition／effective_status；不可改幣別與所屬款項 | deduction,obligation,plan_update（A 提案，待 B/C/D 審查，見 DECISIONS） |
