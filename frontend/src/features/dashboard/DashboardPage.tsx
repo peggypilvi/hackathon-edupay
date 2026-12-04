@@ -73,7 +73,7 @@ function Flow({ o, options, steps, today, sent, onPaid }: { o: Obligation; optio
   const best: PaymentOption | undefined = options?.eligible_options?.[0]
   const fxUsed = best?.fee_breakdown?.existing_fx_used
   const newCash = sel?.new_cash_twd ?? best?.new_cash_twd
-  const method = sel ? `${sel.provider}・${methodNames[sel.method] ?? sel.method}` : best ? `${best.provider}・${methodNames[best.method] ?? best.method}` : '沒有可行方案'
+  const method = sel ? `${sel.provider}・${methodNames[sel.method] ?? sel.method}` : best ? `${best.provider}・${methodNames[best.method] ?? best.method}` : paid ? '已完成' : '沒有可行方案'
   const next = steps.find((s) => s.date >= today) ?? steps[steps.length - 1]
   const needsFx = sel ? sel.method === 'wire' : best?.method === 'wire'
   return <li className="d-flow">
@@ -86,7 +86,7 @@ function Flow({ o, options, steps, today, sent, onPaid }: { o: Obligation; optio
       <Step n={1} title="繳費文件" to="/payments" state="done" main={money(o.net_amount, o.currency)}
         sub={o.gross_amount !== o.net_amount ? `原 ${money(o.gross_amount)}，已扣抵` : `最晚匯出 ${o.latest_send_date}`} />
       <Step n={2} title="資金" to="/funding" state={paid ? 'done' : fxUsed && fxUsed !== '0' ? 'done' : 'todo'}
-        main={fxUsed && fxUsed !== '0' ? `先用既有 ${money(fxUsed, o.currency)}` : '沒有既有外幣'}
+        main={fxUsed && fxUsed !== '0' ? `先用既有 ${money(fxUsed, o.currency)}` : paid && !options ? '已扣款' : '沒有既有外幣'}
         sub={newCash ? `要拿出 ${money(newCash, 'TWD')}` : undefined} />
       <Step n={3} title="付款方式" to="/comparison" state={paid || sel ? 'done' : 'todo'}
         main={method} sub={sel ? `已選定・${money(sel.cost_twd, 'TWD')}` : best?.cost_twd ? `建議・${money(best.cost_twd, 'TWD')}` : undefined} />
