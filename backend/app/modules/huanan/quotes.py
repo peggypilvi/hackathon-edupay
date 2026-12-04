@@ -22,6 +22,7 @@ OFFER = {
     "base_provider": "fixture",
     "fx_discount": "0.03",
     "fee_discount": "0.5",
+    "valid_until": "2027-01-31",  # OFFER_END（台北 2/1 0:00）前一天；B 用來算提早付款少領的利息
 }
 
 
