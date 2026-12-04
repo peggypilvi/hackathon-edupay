@@ -31,7 +31,7 @@ a { color: inherit; }
 .site-header { position: sticky; top: 0; z-index: 10; background: #eceef1; box-shadow: 0 2px 8px rgba(0, 0, 0, .06); }
 .site-header-inner { max-width: 80rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem); height: 92px; display: flex; align-items: center; gap: 2rem; }
 .brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.15rem; text-decoration: none; color: var(--ink); white-space: nowrap; }
-.brand-hncb { display: block; height: 2.7rem; width: auto; }
+.brand-hncb { display: block; height: 3.8rem; width: auto; mix-blend-mode: multiply; }
 .main-nav { display: flex; align-items: stretch; gap: 1.7rem; height: 100%; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .main-nav::-webkit-scrollbar { display: none; }
 .main-nav a { position: relative; display: flex; align-items: center; font-weight: 700; font-size: 1.02rem; letter-spacing: .04em; color: var(--ink); text-decoration: none; white-space: nowrap; }
@@ -85,7 +85,7 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
 .hero-inner { max-width: 80rem; margin: 0 auto; padding: clamp(3rem, 9vw, 6rem) clamp(1rem, 4vw, 2.5rem); }
 .hero h1 { margin: 1.1rem 0 1rem; font-size: clamp(2rem, 5vw, 3.2rem); color: #fff; line-height: 1.25; }
 .hero h1::before { display: none; }
-.hero-title { display: flex; align-items: center; flex-wrap: wrap; gap: clamp(.75rem, 2vw, 1.5rem); margin-top: 0 !important; }
+.hero-title { display: flex; align-items: center; flex-wrap: nowrap; gap: clamp(.75rem, 2vw, 1.5rem); margin-top: 0 !important; }
 /* 標題字體：Orbitron（SIL Open Font License 1.1，字檔放在 assets/fonts） */
 .hero-wordmark {
   font-family: "Orbitron", "PingFang TC", sans-serif; font-weight: 900; letter-spacing: .04em; line-height: 1.1;
@@ -94,6 +94,32 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 3px 10px rgba(0, 0, 0, .22));
   animation: wordmark-shine 5s ease-in-out infinite;
+}
+/* 標語對話框：圓滾滾的貼紙風泡泡，左下用兩顆小圓點當尾巴指向圖示 */
+.hero-bubble {
+  position: relative; flex: none; align-self: flex-start; margin: -1.4rem 0 0 6rem;
+  padding: .5em 1.15em .55em; border-radius: 999px;
+  background: #fff7f8; color: #3a2a2c;
+  border: .22em solid #ffb3bc;
+  font-size: clamp(1.4rem, 3vw, 2.5rem); font-weight: 900; letter-spacing: .06em; line-height: 1.15; white-space: nowrap;
+  box-shadow: 0 .28em 0 #ffd3d9, 0 14px 28px rgba(0, 0, 0, .25);
+  transform: rotate(6deg);
+  animation: bubble-wiggle 2.8s ease-in-out infinite;
+}
+.hero-bubble-hua { font-style: normal; color: var(--accent); }
+.hero-bubble::before, .hero-bubble::after {
+  content: ""; position: absolute; border-radius: 50%;
+  background: #fff7f8; border: .12em solid #ffb3bc; box-shadow: 0 .12em 0 #ffd3d9;
+}
+.hero-bubble::before { width: .62em; height: .62em; left: -.55em; bottom: -.2em; }
+.hero-bubble::after { width: .34em; height: .34em; left: -1em; bottom: -.62em; }
+/* 畫面不夠寬時，對話框換到下一行，避免擠壓標題 */
+@media (max-width: 1100px) { .hero-title { flex-wrap: wrap; } .hero-bubble { margin-left: 1.5rem; } }
+@keyframes bubble-wiggle {
+  0%, 100% { transform: rotate(6deg) translateY(0) scale(1); }
+  25% { transform: rotate(3deg) translateY(-6px) scale(1.04); }
+  50% { transform: rotate(7deg) translateY(-2px) scale(1); }
+  75% { transform: rotate(4deg) translateY(-7px) scale(1.03); }
 }
 .hero-icon {
   width: clamp(5rem, 11vw, 8.5rem); height: auto; flex: none;
@@ -106,7 +132,7 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
   0%, 100% { transform: translateY(0) rotate(-4deg); }
   50% { transform: translateY(-10px) rotate(5deg); }
 }
-@media (prefers-reduced-motion: reduce) { .hero-wordmark, .hero-icon { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .hero-wordmark, .hero-icon, .hero-bubble { animation: none; } }
 .hero p { max-width: 40rem; margin: 0 0 2rem; font-size: 1.08rem; line-height: 1.8; color: rgba(255, 255, 255, .92); }
 .hero .button { color: var(--accent); background: #fff; border-color: #fff; font-size: 1.05rem; padding: .8rem 1.6rem; }
 .hero .button:hover { color: var(--accent-hover); background: #fff; }
@@ -132,6 +158,8 @@ small { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
 /* ---------------------------------------------------------------- 首頁：華南官網選單（示意） */
 .hncb-site { position: relative; z-index: 20; background: #e6e9ec; padding: 0 clamp(1rem, 4vw, 2.5rem); }
 .hncb-top { max-width: 80rem; margin: 0 auto; height: 92px; display: flex; align-items: center; gap: 1.5rem; }
+/* 首頁 logo 往畫面中間挪一些（寬螢幕才挪，避免擠到主選單） */
+@media (min-width: 1300px) { .hncb-top .brand { margin-left: 4rem; } }
 .hncb-main { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: clamp(1rem, 2vw, 2rem); overflow-x: auto; scrollbar-width: none; }
 .hncb-main::-webkit-scrollbar { display: none; }
 .hncb-main span { position: relative; padding: .5rem 0; font-weight: 700; font-size: 1.02rem; letter-spacing: .04em; white-space: nowrap; cursor: default; color: var(--ink); }

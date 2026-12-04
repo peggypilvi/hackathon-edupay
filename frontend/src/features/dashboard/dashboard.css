@@ -25,3 +25,4 @@
 .d-todo .d-step-head i { background: var(--accent); color: #fff; }
 .d-warn { border-color: #e9b4b9; }
 @media (max-width: 860px) { .d-tiles { grid-template-columns: 1fr 1fr; } .d-steps { grid-template-columns: 1fr 1fr; } .d-step::after { display: none; } }
+.d-pay { justify-self: start; margin-top: .2rem; padding: .3rem .7rem; font-size: .82rem; }

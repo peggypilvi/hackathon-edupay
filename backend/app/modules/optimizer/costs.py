@@ -121,10 +121,13 @@ def _deadline_reason(send_by: date, today: date | None) -> str | None:
 
 def _wire(obligation, amount, fx_used, rate, fees, today, *, provider, revision,
           fx_discount=ZERO, fee_discount=ZERO, offer=False, existing_rate=None,
-          profile=None, bank_id=None, bank_name=None, fx_elsewhere=ZERO) -> PaymentOption:
+          profile=None, bank_id=None, bank_name=None, fx_elsewhere=ZERO,
+          pay_by: date | None = None) -> PaymentOption:
+    """pay_by：優惠期限。比最晚匯出日早時要提早付款，少領的利息算進成本（比較基準是最晚匯出日）。"""
     ask = dec(rate["ask"]) - fx_discount
     currency = obligation["currency"]
-    send_by = latest_send_date(obligation["due_date"], fees.wire_business_days)
+    basis = latest_send_date(obligation["due_date"], fees.wire_business_days)
+    send_by = min(basis, pay_by) if pay_by is not None else basis
     option = PaymentOption(obligation["id"], "wire", provider, True,
                            arrival_business_days=fees.wire_business_days,
                            latest_send_date=send_by, offer_applied=offer,
@@ -157,9 +160,23 @@ def _wire(obligation, amount, fx_used, rate, fees, today, *, provider, revision,
     if profile is not None and bank_id:
         fees_twd += _wire_funding(option, profile, bank_id, bank_name or provider,
                                   new_fx + fees_twd, fx_used, currency, send_by, today, fx_elsewhere)
-    option.cost_twd = round_twd(fx_value + fees_twd)
+    early = _early_interest(basis, send_by, new_fx + fees_twd, fx_value - new_fx, profile)
+    if early > 0:
+        option.fee_breakdown["early_payment_interest_twd"] = round_twd(early)
+        option.notes.append(f"優惠要在 {send_by.isoformat()} 前匯出，比最晚匯出日早 {(basis - send_by).days} 天，"
+                            f"少領約 TWD {_twd(early)} 利息（已算進成本）。")
+    option.cost_twd = round_twd(fx_value + fees_twd + early)
     option.new_cash_twd = round_twd(new_fx + fees_twd)
     return option
+
+
+def _early_interest(basis: date, pay_on: date, twd_out: Decimal, fx_value: Decimal, profile) -> Decimal:
+    """比基準日早付款少領的利息：台幣按台幣活存利率、動用的既有外幣按外幣活存利率。"""
+    days = (basis - pay_on).days
+    if days <= 0 or not profile:
+        return ZERO
+    twd_rate, fx_rate = profile.get("twd_rate") or ZERO, profile.get("fx_rate") or ZERO
+    return (twd_out * twd_rate + fx_value * fx_rate) * days / 365
 
 
 def _twd(value: Decimal) -> str:
@@ -245,12 +262,6 @@ def _wire_funding(option, profile, bank_id, bank_name, need_twd, fx_used, curren
         option.notes.append(text)
     if fx_elsewhere > 0:
         option.notes.append(f"你在其他銀行的 {currency} {_amount(fx_elsewhere)} 保留不動，這裡全部用台幣換匯。")
-    if today is not None and send_by > today and profile.get("twd_rate"):
-        days = (send_by - today).days
-        interest = need_twd * profile["twd_rate"] * days / 365
-        if interest >= 50:  # 太少就不提，避免干擾
-            option.notes.append(f"不急著付：{send_by.isoformat()} 前匯出即可，晚付約多領 TWD {_twd(interest)} 利息"
-                                "（何時換匯見智慧換匯）。")
     return extra
 
 
@@ -288,11 +299,12 @@ def _cards(accounts, connections) -> list[Mapping[str, Any]]:
             and str(a.get("connection_id")) not in inactive]
 
 
-CARD_RATE_NOTE = "匯率以 Visa／Mastercard 清算日為準（這裡用銀行中價估算）；刷卡請選外幣計價，不要選台幣計價。"
+CARD_RATE_NOTE = "匯率以 Visa／Mastercard 清算日為準（這裡用銀行中價估算），只能在刷卡那天一次鎖定，不能分批換；請選外幣計價。"
 
 
 def _card(obligation, amount, rate, fees, today, accounts, connections, merchant_rate,
-          *, revision, card_products=None, profile=None) -> PaymentOption:
+          *, revision, card_products=None, profile=None, pay_on: date | None = None) -> PaymentOption:
+    """pay_on：比較基準日（電匯最晚匯出日）。假設同一天刷卡，卡費晚繳的利息算到這天之後。"""
     send_by = latest_send_date(obligation["due_date"], fees.card_business_days)
     base = PaymentOption(obligation["id"], "card", "信用卡", False,
                          arrival_business_days=fees.card_business_days,
@@ -346,12 +358,14 @@ def _card(obligation, amount, rate, fees, today, accounts, connections, merchant
                      "card_overseas_fee_twd": round_twd(overseas_fee),
                      "card_reward_twd": -round_twd(reward)}
         float_interest = ZERO
-        debit = _card_debit_date(card, today) if today is not None else None
+        swipe = pay_on or today
+        debit = _card_debit_date(card, swipe) if swipe is not None else None
         if debit is not None and profile and profile.get("twd_rate"):
-            days = (debit - today).days
+            days = (debit - swipe).days
             float_interest = total * profile["twd_rate"] * days / 365
             breakdown["float_interest_twd"] = -round_twd(float_interest)
-            notes.append(f"刷卡後匯率就固定，卡費 {debit.isoformat()} 才用台幣繳；這段期間台幣多放約 TWD {_twd(float_interest)} 利息（已算進成本）。")
+            notes.append(f"{swipe.isoformat()} 刷卡、卡費 {debit.isoformat()} 才用台幣繳，"
+                         f"台幣多放約 TWD {_twd(float_interest)} 利息（已算進成本）。")
         cost = round_twd(total - reward - float_interest)
         candidate = PaymentOption(
             obligation["id"], "card", card_label(card), True,
@@ -488,9 +502,10 @@ def compare_options(
             primary = {"currency": currency, "bid": card_rate["mid"], "ask": card_rate["mid"],
                        "as_of": card_rate.get("as_of"), "source": card_rate.get("source"),
                        "is_mock": card_rate.get("is_mock", False)}
+        pay_on = max(usable_by, today) if today is not None else usable_by
         options.append(_card(obligation, amount, primary, fees, today, accounts, connections,
                              merchant_rate, revision=revision, card_products=card_products,
-                             profile=profile))
+                             profile=profile, pay_on=pay_on))
         options.append(_third_party(obligation, amount, primary, fees, today, revision=revision))
         for offer in offers or ():
             if today is not None and offer.get("valid_until") and to_date(offer["valid_until"]) < today:
@@ -504,7 +519,8 @@ def compare_options(
                                  fee_discount=dec(offer.get("fee_discount") or 0), offer=True,
                                  existing_rate=existing_rate, profile=profile,
                                  bank_id=base.get("bank_id"), bank_name=base.get("provider"),
-                                 fx_elsewhere=fx_elsewhere))
+                                 fx_elsewhere=fx_elsewhere,
+                                 pay_by=to_date(offer["valid_until"]) if offer.get("valid_until") else None))
     skipped = [r for r in fx_rates if not has_account(r.get("bank_id"))]
     if fx_rates and len(skipped) == len(fx_rates):
         options.append(PaymentOption(obligation["id"], "wire", "電匯", False, revision=revision,

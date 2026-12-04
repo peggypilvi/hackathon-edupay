@@ -371,9 +371,27 @@ def test_card_float_interest_until_due_date():
     result = compare_options(tuition, [twd, card], WIRES, today="2026-12-02",
                              card_rate={"mid": "32.975", "source": "牌告中價", "is_mock": False})
     option = result.eligible_options[0]
-    # 12/02 刷卡、12/04 入帳、12/05 結帳、12/20 扣款：18 天 × 0.6%，33,469.6 × 0.006 × 18/365 ≈ 9.9
-    assert option.fee_breakdown["float_interest_twd"] == Decimal("-10")
-    assert option.cost_twd == Decimal("33460") and any("2026-12-20" in n for n in option.notes)
+    # 和電匯同一天（最晚匯出日 2027-07-08）刷卡、07-10 入帳、08-05 結帳、08-20 扣款：
+    # 43 天 × 0.6%，33,469.6 × 0.006 × 43/365 ≈ 23.7
+    assert option.fee_breakdown["float_interest_twd"] == Decimal("-24")
+    assert option.cost_twd == Decimal("33446") and any("2027-08-20" in n for n in option.notes)
+
+
+def test_offer_deadline_before_send_date_costs_interest():
+    """優惠期限比最晚匯出日早：要提早付款，少領的利息算進成本；最晚匯出日改成優惠期限。"""
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "1000", "due_date": "2027-07-15",
+               "allowed_methods": ["wire"]}
+    twd = _acct("d", "TWD", "1000000", interest_rate="0.01", bank_id="hncb")
+    offer = {"provider": "華南（模擬優惠）", "fx_discount": "0", "fee_discount": "0",
+             "base_provider": WIRES[0]["provider"], "valid_until": "2027-01-31"}
+    result = compare_options(tuition, [twd], WIRES, [offer], today="2026-12-02")
+    by = {o.provider: o for o in result.eligible_options}
+    plain, early = by[WIRES[0]["provider"]], by["華南（模擬優惠）"]
+    assert early.latest_send_date.isoformat() == "2027-01-31"
+    days = (plain.latest_send_date - early.latest_send_date).days
+    interest = early.fee_breakdown["early_payment_interest_twd"]
+    assert interest == round(early.new_cash_twd * Decimal("0.01") * days / 365)
+    assert early.cost_twd == plain.cost_twd + interest
 
 
 def test_hold_vs_spend_opportunity_cost():

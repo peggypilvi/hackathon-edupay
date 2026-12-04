@@ -674,3 +674,49 @@ def test_exchange_bank_for_c_follows_selection(planned):
     market = client.get("/api/v1/reference/market-rate?currency=USD").json()["data"]
     assert market["mid"] == "33.015" and market["best_ask"]["bank_id"] == "hncb"
     gen.close()
+
+
+# --- 使用者確認已付款：扣餘額、改狀態 -----------------------------------------------
+
+def test_mark_paid_wire_deducts_fx_and_twd(planned, monkeypatch):
+    _clock(monkeypatch, 2026, 12, 1)
+    client, obligation_id, _, _ = planned
+    assert client.post(f"/api/v1/obligations/{obligation_id}/paid").status_code == 409   # 還沒選方案
+    data, revision = _options(client, obligation_id)
+    wire = next(o for o in data["eligible_options"] if o["method"] == "wire")
+    client.put(f"/api/v1/obligations/{obligation_id}/selected-option",
+               json={"option_id": wire["id"], "expected_revision": revision})
+
+    paid = client.post(f"/api/v1/obligations/{obligation_id}/paid")
+    assert paid.status_code == 200, paid.json()
+    body = paid.json()["data"]
+    by_currency = {d["currency"]: d["amount"] for d in body["deductions"]}
+    assert by_currency["USD"] == wire["fee_breakdown"]["existing_fx_used"] == "5000"
+    assert by_currency["TWD"] == wire["new_cash_twd"] and body["unfunded_twd"] is None
+
+    summary = client.get("/api/v1/funding/summary").json()["data"]["balances_by_currency"]
+    assert summary.get("USD", "0") in {"0", None}
+    assert Decimal(summary["TWD"]) == Decimal("600000") - Decimal(wire["new_cash_twd"])
+    from uuid import UUID
+    from app.modules.documents.models import PaymentObligation
+    gen = app.dependency_overrides[database_session]()
+    assert next(gen).get(PaymentObligation, UUID(obligation_id)).status == "sent"
+    gen.close()
+    assert client.post(f"/api/v1/obligations/{obligation_id}/paid").status_code == 409   # 不重複扣
+
+
+def test_mark_paid_card_uses_credit_line(planned, monkeypatch):
+    _clock(monkeypatch, 2026, 12, 1)
+    client, obligation_id, _, _ = planned
+    client.post("/api/v1/accounts", json={"bank_code": "CARD", "type": "credit_card", "currency": "TWD",
+                                          "balance": "0", "available_amount": "2000000"})
+    data, revision = _options(client, obligation_id)
+    card = next(o for o in data["eligible_options"] if o["method"] == "card")
+    client.put(f"/api/v1/obligations/{obligation_id}/selected-option",
+               json={"option_id": card["id"], "expected_revision": revision})
+    body = client.post(f"/api/v1/obligations/{obligation_id}/paid").json()["data"]
+    assert [d["currency"] for d in body["deductions"]] == ["TWD"] and body["deductions"][0]["credit"]
+    summary = client.get("/api/v1/funding/summary").json()["data"]
+    assert summary["balances_by_currency"] == {"TWD": "600000", "USD": "5000"}   # 存款不動
+    assert Decimal(summary["credit_limits"][0]["available_amount"]) == \
+        Decimal("2000000") - Decimal(card["new_cash_twd"])

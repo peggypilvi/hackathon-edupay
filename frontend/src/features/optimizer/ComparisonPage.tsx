@@ -166,6 +166,7 @@ function Options({ obligation }: { obligation: Obligation }) {
     <button type="button" className="b-secondary" onClick={() => setAttempt(attempt + 1)}>重新計算</button></div>
 
   const { eligible_options: eligible, ineligible_options: ineligible, partner_offer: upsell, selection } = state.data
+  const basisDate = eligible.find((o) => o.method === 'wire' && !o.offer_applied)?.latest_send_date
   const selectedId = selection && !selection.stale ? selection.option_id : null
   return <>
     {selection && <SelectionBanner selection={selection} onClear={clear} busy={busy} />}
@@ -184,7 +185,7 @@ function Options({ obligation }: { obligation: Obligation }) {
         <strong>{methodNames[o.method] ?? o.method}{o.method === 'wire' && o.provider !== '電匯' && o.provider !== '—' ? `・${providerName(o.provider)}` : ''}</strong>
         <span>{o.reason}</span></li>)}</ul>
     </>}
-    <p className="b-muted b-footnote">依台幣總成本排名，華南不置頂。</p>
+    <p className="b-muted b-footnote">依台幣總成本排名，華南不置頂。{basisDate && `都以 ${basisDate}（電匯最晚匯出日）同一天付款計；何時換匯看智慧換匯。`}</p>
   </>
 }
 
