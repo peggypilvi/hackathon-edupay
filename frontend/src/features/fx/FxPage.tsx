@@ -172,14 +172,14 @@ function ForecastPanel({ forecast }: { forecast: Forecast }) {
   const esunToday = forecast.base?.source === 'esun' ? pts[0] : null
   const offset = esunToday ? 0 : -1
   const rows = HORIZONS.map((hz) => ({ ...hz, p: pts[hz.index + offset] })).filter((r) => r.p)
-  return <div className="c-forecast">
-    <h3>匯率預測區間</h3>
+  return <details className="c-more c-forecast">
+    <summary>匯率預測區間</summary>
     <dl className="c-stats">
       {esunToday && <div><dt>今天（玉山預測）</dt><dd>{esunToday.ask_low} – {esunToday.ask_high}</dd></div>}
       {rows.map((r) => <div key={r.label}><dt>{r.label}（{r.p.date}）</dt>
         <dd>{r.p.ask}<small className="c-fc-range"> {r.p.ask_low} – {r.p.ask_high}</small></dd></div>)}
     </dl>
-  </div>
+  </details>
 }
 
 function rateSource(rate: Rate): string {
@@ -193,7 +193,7 @@ function RatePanel({ history, forecast }: { history: History; forecast: Forecast
   const real = current?.source === 'bank_board_average'
   return <section className="c-panel">
     <div className="c-head"><h2>USD / TWD 匯率</h2>
-      <span className={real ? 'c-tag' : 'c-tag c-tag-warn'}>{real ? '官網牌告' : '模擬資料'}</span></div>
+      {!real && <span className="c-tag c-tag-warn">模擬資料</span>}</div>
     {current ? <div className="c-tiles">
       <div className="c-tile"><span>銀行賣出價（換美元用）</span><strong>{current.ask}</strong></div>
       <div className="c-tile"><span>銀行買入價</span><strong>{current.bid}</strong></div>

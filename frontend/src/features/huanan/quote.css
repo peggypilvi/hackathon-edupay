@@ -48,3 +48,20 @@
   color: var(--muted);
   font-size: .9rem;
 }
+
+/* 繳費款項選單不超出卡片 */
+.huanan-pick { display: grid; gap: .35rem; min-width: 0; }
+.huanan-pick select { width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; text-overflow: ellipsis; }
+/* 模擬帳戶：一個按鈕／狀態標籤 */
+.huanan-account-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+.huanan-linked { display: inline-flex; align-items: center; gap: .3rem; padding: .45rem 1rem; border-radius: 999px;
+  background: var(--accent-soft, #ffeff0); color: var(--accent, #b3000e); font-weight: 700; border: 1px solid #f3d3d6; }
+.huanan-pick select { appearance: none; -webkit-appearance: none; padding: .6rem 2.4rem .6rem .9rem; font: inherit; font-size: .95rem;
+  color: var(--ink, #141a26); background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23565656' stroke-width='2'/%3E%3C/svg%3E") no-repeat right .9rem center;
+  border: 1px solid var(--line, #dee2e6); border-radius: .6rem; overflow: hidden; white-space: nowrap; }
+.huanan-pick select:focus { outline: none; border-color: var(--accent, #b3000e); box-shadow: 0 0 0 3px var(--accent-soft, #ffeff0); }
+/* 版面：報價、草稿、進度上下排 */
+.huanan-panels { grid-template-columns: minmax(0, 1fr); }
+.huanan-quote-more { margin-top: .75rem; }
+.huanan-quote-more > summary { cursor: pointer; font-size: .9rem; color: var(--muted); }
+.huanan-quote-more[open] > summary { margin-bottom: .5rem; }

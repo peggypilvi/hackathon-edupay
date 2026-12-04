@@ -32,19 +32,23 @@ export function QuoteDetails({ quote }: { quote: WireQuote }) {
         <dt>這次需新準備</dt><dd>{money(quote.new_cash_twd, 'TWD')}</dd>
       </div>}
     </dl>
+    <dl className="huanan-quote-meta">
+      {quote.arrival_business_days != null &&
+        <div><dt>預估到帳時間</dt><dd>{quote.arrival_business_days} 個營業日</dd></div>}
+      {quote.latest_send_date &&
+        <div><dt>最晚匯出日</dt><dd><time dateTime={quote.latest_send_date}>{quote.latest_send_date}</time></dd></div>}
+    </dl>
+    {/* 費用細項收進下拉選單，表格只留總額與時間 */}
+    {(hasFees || fees?.existing_fx_used != null) && <details className="huanan-quote-more">
+      <summary>費用明細</summary>
     {hasFees && <dl className="huanan-quote-fees" aria-label="費用明細">
       {feeRows.map(([key, label]) => {
         const value = fees?.[key]
         return value == null ? null : <div key={key}><dt>{label}</dt><dd>{money(value, 'TWD')}</dd></div>
       })}
     </dl>}
-    <dl className="huanan-quote-meta">
-      {fees?.existing_fx_used != null &&
-        <div><dt>已分配的美元</dt><dd>{money(fees.existing_fx_used, 'USD')}</dd></div>}
-      {quote.arrival_business_days != null &&
-        <div><dt>預估到帳時間</dt><dd>{quote.arrival_business_days} 個營業日</dd></div>}
-      {quote.latest_send_date &&
-        <div><dt>最晚匯出日</dt><dd><time dateTime={quote.latest_send_date}>{quote.latest_send_date}</time></dd></div>}
-    </dl>
+    {fees?.existing_fx_used != null && <dl className="huanan-quote-meta">
+      <div><dt>已分配的美元</dt><dd>{money(fees.existing_fx_used, 'USD')}</dd></div></dl>}
+    </details>}
   </div>
 }

@@ -14,10 +14,13 @@ function NotificationCard({ item, onRead }: { item: AppNotification; onRead: (id
   return <li className={`c-note-card${unread ? ' c-unread' : ''}${item.severity === 'warning' ? ' c-warn' : ''}`}>
     <div className="c-head">
       <div><strong>{item.title}</strong>
-        <small>{eventNames[item.type] ?? item.type} · {localTime(item.created_at)} · 款項版本 {item.revision}</small></div>
+        <small>{eventNames[item.type] ?? item.type} · {localTime(item.created_at)}</small></div>
       {unread ? <button type="button" className="c-link" onClick={() => onRead(item.id)}>標為已讀</button>
         : <span className="c-muted c-small">已讀</span>}
     </div>
+    <p className="c-action">{item.action}</p>
+    <details className="c-more c-note-detail">
+      <summary>查看變動</summary>
     {item.changes.length > 0 ? <div className="c-table-wrap"><table className="c-table c-diff">
       <thead><tr><th>項目</th><th>舊值</th><th>新值</th></tr></thead>
       <tbody>{item.changes.map((c) => <tr key={c.label}><td>{c.label}</td><td>{c.old ?? '—'}</td>
@@ -26,8 +29,8 @@ function NotificationCard({ item, onRead }: { item: AppNotification; onRead: (id
       <p><span className="c-muted">之前：</span>{item.old_summary}</p>
       <p><span className="c-muted">現在：</span><strong>{item.new_summary}</strong></p>
     </div>}
-    <p className="c-action">建議行動：{item.action}</p>
     {item.explanation && <p className="c-muted">{item.explanation}</p>}
+    </details>
   </li>
 }
 
@@ -82,9 +85,7 @@ export function NotificationsPage() {
   return <div className="c-page">
     {banner && <p role="status" className="c-banner c-banner-ok">{banner}</p>}
     <section className="c-panel">
-      <div className="c-head"><h2>通知</h2>
-        <button type="button" className="c-secondary" disabled={busy} onClick={retry}>
-          {busy ? '檢查中…' : '檢查新事件'}</button></div>
+      <div className="c-head"><h2>通知</h2></div>
       {state.status === 'loading' && <p role="status">正在載入通知…</p>}
       {state.status === 'error' && <div role="alert" className="c-error"><p>{state.message}</p>
         <button type="button" className="c-secondary" onClick={() => load(false)}>重新載入</button></div>}
@@ -95,10 +96,10 @@ export function NotificationsPage() {
         <ul className="c-notes">{state.data.notifications.map((n) =>
           <NotificationCard key={n.id} item={n} onRead={read} />)}</ul>}
     </section>
-    {state.status === 'ready' && <section className="c-panel">
-      <div className="c-head"><h2>Agent 執行紀錄</h2><span className="c-tag">工具呼叫</span></div>
+    {state.status === 'ready' && <details className="c-panel c-runs-panel">
+      <summary><h2>Agent 執行紀錄</h2></summary>
       <p className="c-muted">每次重規劃呼叫的工具；金額都由各模組的計算函式產生，Agent 不能送出任何交易。</p>
       <RunList runs={state.data.runs} />
-    </section>}
+    </details>}
   </div>
 }

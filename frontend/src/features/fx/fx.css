@@ -110,3 +110,18 @@
 .c-more > summary { cursor: pointer; font-size: .88rem; font-weight: 600; color: var(--muted); }
 .c-more .c-stats { margin-top: .6rem; }
 .c-more .c-note { margin: .5rem 0 0; }
+
+/* 通知：卡片只留標題、時間與建議行動，變動細節收進「查看變動」 */
+.c-note-card { gap: .6rem; }
+.c-note-card .c-head small { display: block; color: var(--muted); font-size: .8rem; }
+.c-note-card .c-action { padding: .6rem .85rem; border-radius: .6rem; background: var(--accent-soft, #ffeff0); color: var(--ink, #141a26); font-weight: 600; }
+.c-warn .c-action { background: #fff1dc; }
+.c-note-detail { margin-top: 0; }
+.c-note-detail .c-table-wrap, .c-note-detail .c-diff-text { margin-top: .6rem; }
+/* Agent 執行紀錄預設收合 */
+.c-runs-panel > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .5rem; }
+.c-runs-panel > summary::-webkit-details-marker { display: none; }
+.c-runs-panel > summary::before { content: "▸"; color: var(--muted); transition: transform .2s; }
+.c-runs-panel[open] > summary::before { transform: rotate(90deg); }
+.c-runs-panel > summary h2 { margin: 0; }
+.c-runs-panel[open] > summary { margin-bottom: .75rem; }
