@@ -715,3 +715,7 @@ D 沿用 `GET /huanan/transactions`，僅提供已連結的模擬華南客戶在
   1. D 在協調好的 Bedrock 時段，於 API 環境加上 `C_AGENT_LLM=enabled` 後重建 API（全隊同一時間只跑一個 Bedrock 程序，1 RPS 以內）。
   2. C 觸發**新的**事件（重送同一事件會沿用舊結果），確認畫面顯示「AI 說明（Bedrock）」、API 回應的 `reasoner` 為 `bedrock`，「AI 通知」頁的 Agent 執行紀錄列出模型選的工具。
   3. 錄影請用乾淨帳號：今天測試帳號留有 USD 33.5 的模擬匯率事件，會讓走勢圖的「目前」虛線停在 33.5。
+
+## D｜隔離 Demo 文件重放
+
+隔離 Demo 依合成 PDF manifest 的 SHA-256、檔案大小及 MIME 比對 01–06、11–16 和 07 電匯樣本，將既有預期 JSON 交給 A 的匯入與人工確認流程。頁面標示固定結果。影響 D 的隔離啟動入口、共用頁面提示及 Demo 驗收；A 的 API 與實際 AWS 抽取流程照既有契約，無資料遷移。測試含多份上傳、未登錄檔案，以及單筆款項到 H2/H3/H4。

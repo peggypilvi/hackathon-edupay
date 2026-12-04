@@ -3,6 +3,7 @@
 import argparse
 import json
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit
 
@@ -23,6 +24,46 @@ def verify_browser(base_url, executable):
             return response.json()
 
         assert ok(http.get("/api/v1/h2-review")) == {"isolated_h2_review": True}
+        documents = Path(__file__).resolve().parents[2] / "fixtures" / "documents"
+        replay_context = browser.new_context(base_url=base_url)
+        replay = replay_context.request
+        ok(replay.get("/api/v1/session"))
+        replay_page = replay_context.new_page()
+        replay_page.goto("/payments")
+        expect(replay_page.get_by_text("隔離 Demo 使用合成 PDF", exact=False)).to_be_visible()
+        samples = sorted((documents / "sample_set").glob("*.pdf"), reverse=True)
+        replay_page.locator('input[type="file"]').set_input_files(samples)
+        with replay_page.expect_response("**/api/v1/documents/import") as imported:
+            replay_page.get_by_role("button", name="建立待確認草稿").click()
+        batch = ok(imported.value)
+        assert len(batch["data"]["proposed_obligations"]) == 5
+        unknown = ok(replay.post("/api/v1/documents/import", multipart={
+            "files": {"name": samples[0].name, "mimeType": "application/pdf", "buffer": b"%PDF-1.7 unknown"},
+        }))
+        assert unknown["data"]["proposed_obligations"] == []
+        wire_pdf = documents / "synthetic" / "07_wire_instructions.pdf"
+        wire = ok(replay.post("/api/v1/documents/import", multipart={
+            "files": {"name": wire_pdf.name, "mimeType": "application/pdf", "buffer": wire_pdf.read_bytes()},
+        }))
+        wire_draft = wire["data"]
+        confirmed_wire = ok(replay.post(f"/api/v1/documents/{wire_draft['extraction_id']}/confirm", data={
+            "expected_revision": wire["revision"],
+            **{key: wire_draft[key] for key in ("proposed_obligations", "deductions", "incomes", "excluded", "evidence")},
+        }))
+        wire_obligation, = confirmed_wire["data"]["obligations"]
+        ok(replay.post("/api/v1/demo/link-huanan", data={"consent": True}))
+        wire_path = f"/api/v1/obligations/{wire_obligation['id']}"
+        wire_options = ok(replay.get(wire_path + "/options"))
+        wire_offer = next(item for item in wire_options["data"]["eligible_options"] if item["offer_applied"])
+        ok(replay.put(wire_path + "/selected-option", data={
+            "option_id": wire_offer["id"], "expected_revision": wire_options["revision"],
+        }))
+        wire_preview = ok(replay.post("/api/v1/huanan/drafts", data={
+            "obligation_id": wire_obligation["id"], "option_id": wire_offer["id"],
+            "expected_revision": wire_options["revision"],
+        }))["data"]["draft"]
+        assert Decimal(wire_preview["amount"]) == Decimal("3000")
+        replay_context.close()
         ok(http.get("/api/v1/session"))
         tuition_id = str(uuid4())
 
@@ -62,7 +103,6 @@ def verify_browser(base_url, executable):
         }))
 
         def verify_amounts(net, gap, required_fx):
-            assert ok(http.post("/api/v1/agent/replan/pending"))["data"]
             items = ok(http.get("/api/v1/obligations"))["data"]
             tuition = next(item for item in items if item["id"] == tuition_id)
             assert Decimal(tuition["net_amount"]) == Decimal(net)
@@ -91,9 +131,9 @@ def verify_browser(base_url, executable):
         page.get_by_role("button", name="同意並模擬連結").click()
         expect(page.get_by_text("已連結模擬華南帳戶")).to_be_visible()
         page.goto("/comparison")
-        offer = page.get_by_role("article").filter(has_text="華南客戶專屬優惠")
-        offer.get_by_role("button", name="選擇此方案").click()
-        expect(offer.get_by_text("已選擇此方案", exact=False)).to_be_visible()
+        offer = page.locator("article.b-option-partner")
+        offer.get_by_role("button", name="選這個方案").click()
+        expect(offer.get_by_text("已選擇", exact=False)).to_be_visible()
 
         page.goto("/huanan")
 

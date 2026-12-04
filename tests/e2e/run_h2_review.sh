@@ -67,7 +67,8 @@ docker run -d --rm --name "$api" --network "$name" --network-alias api \
   ' >/dev/null
 docker run -d --rm --name "$web" --network "$name" -p 127.0.0.1::5173 \
   -v "$PWD/frontend/src:/app/src:ro" -v "$PWD/frontend/vite.config.ts:/app/vite.config.ts:ro" \
-  -e VITE_HUANAN_DRAFTS_ENABLED=true -e API_PROXY_TARGET=http://api:8000 "$web_image" >/dev/null
+  -e VITE_HUANAN_DRAFTS_ENABLED=true -e VITE_DEMO_DOCUMENT_REPLAY=true \
+  -e API_PROXY_TARGET=http://api:8000 "$web_image" >/dev/null
 target="http://$(docker port "$web" 5173/tcp)"
 for attempt in {1..30}; do
   if curl --fail --silent --max-time 2 "$target/api/v1/h2-review" | grep -q 'isolated_h2_review'; then
