@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { ensureSession } from '../shared/api'
-import hncbLogo from '../assets/hncb-logo.png'
+import bankLogo from '../assets/xx-bank-logo.png'
 
 export const views = [
   { path: 'dashboard', title: '總覽', summary: '' },
@@ -15,10 +15,10 @@ export const views = [
 
 type SessionState = 'loading' | 'ready' | 'error'
 
-/** 品牌：華南銀行標誌（組員提供的圖檔，黑客松提案原型使用）。 */
+/** 品牌：XX銀行標誌（組員提供的示意圖檔，黑客松提案原型使用）。 */
 export function Brand() {
-  return <NavLink to="/" className="brand" aria-label="華南銀行 PayPilot AI 首頁">
-    <img className="brand-hncb" src={hncbLogo} alt="華南銀行" width={300} height={76} />
+  return <NavLink to="/" className="brand" aria-label="XX銀行 PayPilot AI 首頁">
+    <img className="brand-hncb" src={bankLogo} alt="XX銀行" width={800} height={193} />
   </NavLink>
 }
 

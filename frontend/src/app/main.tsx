@@ -18,7 +18,6 @@ import comparisonIcon from '../assets/icons/comparison.webp'
 import fxIcon from '../assets/icons/fx.webp'
 import notificationsIcon from '../assets/icons/notifications.webp'
 import huananIcon from '../assets/icons/huanan.webp'
-import paypilotIcon from '../assets/paypilot-icon.webp'
 import './styles.css'
 
 type View = typeof views[number]
@@ -68,7 +67,7 @@ function Landing() {
     <HncbSiteNav />
     <section className="hero"><div className="hero-inner">
       <h1 className="hero-title"><span className="hero-wordmark">PayPilot AI</span>
-        <img className="hero-icon" src={paypilotIcon} alt="" width={160} height={160} /></h1>
+        <span className="hero-bubble">怎麼付最<em className="hero-bubble-hua">華</em>算？！</span></h1>
       <p>要付多少、何時付、怎麼付、用哪個帳戶付，一個工作區整理繳費文件、比較付款方式並規劃換匯。</p>
       <Link className="button" to="/dashboard">立即開始規劃</Link>
     </div></section>
