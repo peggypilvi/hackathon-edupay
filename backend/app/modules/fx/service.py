@@ -22,7 +22,7 @@ from app.modules.fx.strategy import (
 
 
 def ranges_for(rates: list[dict]) -> dict[str, dict]:
-    """各幣別的歷史區間（FRED 真實序列；沒有快照時用平移後的合成序列，見 rates.get_history）。"""
+    """各幣別的歷史區間（央行收盤匯率；沒有快照時用平移後的合成序列，見 rates.get_history）。"""
     return {r["currency"]: volatility_range(fx_rates.history_for(r, r["currency"])["points"], r["ask"])
             for r in rates}
 

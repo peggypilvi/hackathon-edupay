@@ -50,7 +50,7 @@ export type History = {
   points: { date: string; bid: string; ask: string; mid?: string }[]
   provider: string | null
   is_mock: boolean
-  source?: 'fred' | 'synthetic' | null
+  source?: 'cbc' | 'synthetic' | null
   series?: string
   source_url?: string
   data_until?: string

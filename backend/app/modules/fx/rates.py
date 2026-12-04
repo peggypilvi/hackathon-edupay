@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import urllib.request
 from datetime import datetime, timezone
@@ -27,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.core.config import FIXTURE_PATH
 from app.modules.fx.models import ExchangeRate
 
+logger = logging.getLogger("edupay.fx")
 HISTORY_DIR = Path(__file__).resolve().parent
 PUBLIC_URL = "https://open.er-api.com/v6/latest/{currency}"
 
@@ -141,50 +143,77 @@ def _history_file(currency: str) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _fred_file(currency: str) -> dict | None:
-    """FRED 真實歷史快照（fred.py 下載）。有就優先用，沒有才退回合成序列。
+_HISTORY_REFRESH_SECONDS = 6 * 3600
+_live_history: dict[str, tuple[float, dict]] = {}  # 執行中重抓到的央行資料（不寫回 repo 快照）
 
-    FX_HISTORY_SOURCE=synthetic 時不用 FRED（測試預設如此，讓既有數字固定）。
+
+def _real_history(currency: str) -> dict | None:
+    """真實歷史：央行銀行間收盤匯率（cbc.py）。執行中重抓過就用新的，否則用 repo 快照。
+
+    FX_HISTORY_SOURCE=synthetic 時不用（測試預設如此，讓既有數字固定），改用合成序列。
     """
-    if os.getenv("FX_HISTORY_SOURCE", "fred").strip().lower() == "synthetic":
+    if os.getenv("FX_HISTORY_SOURCE", "cbc").strip().lower() == "synthetic":
         return None
-    return _load_fred(currency)
+    if currency in _live_history:
+        return _live_history[currency][1]
+    return _load_snapshot(currency)
 
 
 @lru_cache(maxsize=8)
-def _load_fred(currency: str) -> dict | None:
-    from app.modules.fx.fred import snapshot_path
+def _load_snapshot(currency: str) -> dict | None:
+    from app.modules.fx.cbc import snapshot_path
     path = snapshot_path(currency)
     if not path.is_file():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def refresh_history(currency: str, *, fetch=None, now: float | None = None) -> bool:
+    """每 6 小時最多向央行重抓一次；失敗就沿用快照。只在唯讀的 GET /fx/history 呼叫（不在別人的交易中）。"""
+    import time
+    from app.modules.fx import cbc
+    if currency not in cbc.SUPPORTED or os.getenv("FX_HISTORY_REFRESH", "on").strip().lower() == "off" \
+            or os.getenv("FX_HISTORY_SOURCE", "cbc").strip().lower() == "synthetic":
+        return False
+    now = time.time() if now is None else now
+    last = _live_history.get(currency)
+    if last and now - last[0] < _HISTORY_REFRESH_SECONDS:
+        return False
+    try:
+        data = (fetch or cbc.fetch)(currency, timeout=5.0)
+    except Exception as error:  # noqa: BLE001 抓不到就用快照，畫面照常
+        logger.warning("cbc history refresh failed currency=%s error=%s", currency, type(error).__name__)
+        _live_history[currency] = (now, last[1] if last else _load_snapshot(currency) or {})
+        return False
+    _live_history[currency] = (now, data)
+    return True
+
+
 def history_half_spread(rate: dict | None, currency: str) -> Decimal:
-    """把 FRED 中價換成銀行賣出價估計用：目前基準（牌告平均或示範事件）買賣價差的一半。"""
+    """把央行收盤價換成銀行賣出價估計用：目前基準（牌告平均或示範事件）買賣價差的一半。"""
     return spread_for(rate, currency) / 2
 
 
 def get_history(currency: str, days: int = 90, *, anchor_ask: str | None = None,
                 half_spread: Decimal | None = None) -> dict:
-    """歷史每日匯率。有 FRED 快照就用真實資料，否則用合成序列。沒有資料時 points 為空並說明原因。
+    """歷史每日匯率。有央行收盤匯率就用真實資料，否則用合成序列。沒有資料時 points 為空並說明原因。
 
-    FRED（真實）：DEXTAUS 是紐約中午的市場中價，不平移；ask = 中價＋half_spread、bid = 中價－half_spread，
+    央行（真實）：銀行間收盤價接近市場中價，不平移；ask = 收盤＋half_spread、bid = 收盤－half_spread，
     half_spread 取目前基準買賣價差的一半（見 history_half_spread），換算成「銀行賣出價」的估計。
     合成（示範）：anchor_ask 給了就把整段平移到該價位，只保留波動形狀，仍標示為合成資料。
     """
-    fred = _fred_file(currency)
-    if fred is not None and fred.get("points"):
+    real = _real_history(currency)
+    if real and real.get("points"):
         half = half_spread if half_spread is not None else fixture_spread(currency) / 2
-        rows = fred["points"][-days:] if days > 0 else fred["points"]
+        rows = real["points"][-days:] if days > 0 else real["points"]
         points = [{"date": p["date"], "bid": _fmt(Decimal(p["mid"]) - half),
                    "ask": _fmt(Decimal(p["mid"]) + half), "mid": p["mid"]} for p in rows]
-        last = fred["points"][-1]["date"]
-        note = (f"FRED（St. Louis Fed）{fred['series']} 每日紐約中午中價，加上目前銀行買賣價差的一半"
-                f"（{_fmt(half)}）換算成賣出價估計；資料至 {last}（FRED 約落後一到兩週），之後不補值。")
-        return {"currency": currency, "points": points, "provider": fred["provider"], "is_mock": False,
-                "source": "fred", "series": fred["series"], "source_url": fred["source_url"],
-                "data_until": last, "downloaded_at": fred["downloaded_at"], "note": note,
+        last = real["points"][-1]["date"]
+        note = (f"{real['provider']}，每個營業日一筆，加上目前銀行買賣價差的一半（{_fmt(half)}）"
+                f"換算成銀行賣出價估計；資料至 {last}。")
+        return {"currency": currency, "points": points, "provider": real["provider"], "is_mock": False,
+                "source": "cbc", "series": real["series"], "source_url": real["source_url"],
+                "data_until": last, "downloaded_at": real["downloaded_at"], "note": note,
                 "anchored_to": None}
     data = _history_file(currency)
     if data is None:
@@ -203,7 +232,7 @@ def get_history(currency: str, days: int = 90, *, anchor_ask: str | None = None,
 
 
 def history_for(rate: dict | None, currency: str, days: int = 90) -> dict:
-    """依目前基準取歷史：FRED 用基準價差換算，合成序列用基準價位平移。router 與重規劃共用。"""
+    """依目前基準取歷史：央行收盤價用基準價差換算，合成序列用基準價位平移。router 與重規劃共用。"""
     return get_history(currency, days, anchor_ask=history_anchor(rate),
                        half_spread=history_half_spread(rate, currency))
 

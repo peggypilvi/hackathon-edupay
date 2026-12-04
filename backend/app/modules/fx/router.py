@@ -47,6 +47,7 @@ def get_history(currency: str = Query("USD", min_length=3, max_length=3),
                 session: Session = Depends(database_session)) -> Envelope[dict]:
     code = _currencies(currency)[0]
     current = next(iter(fx_rates.get_rates([code], session=session, user_id=user_id, refresh=True)), None)
+    fx_rates.refresh_history(code)  # 央行收盤匯率：每 6 小時最多重抓一次，失敗用快照
     history = fx_rates.history_for(current, code, days)
     history["current"] = current
     history["range"] = volatility_range(history["points"], current["ask"] if current else None)

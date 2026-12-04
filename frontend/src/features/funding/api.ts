@@ -242,6 +242,9 @@ export type LockedFx = {
   forgone_interest_fx: string
   penalty_twd: string | null
   forgone_interest_twd: string | null
+  break_cost_twd?: string | null
+  keep_cost_twd?: string | null
+  verdict?: string | null
 }
 
 export type Transaction = { date: string; description: string; amount: string; currency: string }

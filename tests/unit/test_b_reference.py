@@ -290,6 +290,24 @@ def test_locked_fx_deposit_early_break_estimate():
     assert locked["penalty_twd"] == "662" and locked["maturity_date"] == "2027-06-02"
 
 
+def test_locked_fx_deposit_break_or_keep():
+    """解約代價（利息打折＋到期前的外幣利息） vs 留著的代價（台幣少賺的利息＋到期後換回台幣的價差）。"""
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "5000", "due_date": "2027-02-15"}
+    rates = [{"currency": "USD", "bid": "32.80", "ask": "33.00", "provider": "P", "source": "x"}]
+    # 4% 一年定存、還剩半年：解約要放棄約 100 美元利息，比價差 0.2×5000=1000 台幣多 → 留著
+    long_fd = _acct("fd", "USD", "5000", type="savings", start_date="2026-06-02", maturity_date="2027-06-02",
+                    interest_rate="0.04")
+    keep = compare_options(tuition, [long_fd], rates, today="2026-12-02",
+                           existing_fx={"rate": "33", "basis": "replacement"}).locked_fx[0]
+    assert Decimal(keep["break_cost_twd"]) > Decimal(keep["keep_cost_twd"]) and keep["verdict"].startswith("留著")
+    # 0.5% 定存、只剩一個月：解約幾乎沒損失，留著要多付一次價差 → 解約
+    short_fd = _acct("fd", "USD", "5000", type="savings", start_date="2026-03-01", maturity_date="2027-03-01",
+                     interest_rate="0.005")
+    brk = compare_options(tuition, [short_fd], rates, today="2027-01-30",
+                          existing_fx={"rate": "33", "basis": "replacement"}).locked_fx[0]
+    assert Decimal(brk["break_cost_twd"]) < Decimal(brk["keep_cost_twd"]) and brk["verdict"].startswith("提前解約")
+
+
 BANK_WIRES = [{"currency": "USD", "bid": "32.90", "ask": "33.00", "provider": "華南", "bank_id": "hncb",
                "source": "bank_board", "is_mock": False},
               {"currency": "USD", "bid": "32.85", "ask": "33.05", "provider": "玉山", "bank_id": "esun",

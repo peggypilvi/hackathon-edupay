@@ -52,7 +52,7 @@ function Chart({ history }: { history: History }) {
   const lastTime = toTime(all[all.length - 1].date)
   const span = RANGES.find((r) => r.key === rangeKey)!.days
   const points = all.filter((p) => toTime(p.date) >= lastTime - span * dayMs)
-  const real = history.source === 'fred'
+  const real = history.source === 'cbc'
   const { range } = history
   const current = history.current ? Number(history.current.ask) : null
   const asks = points.map((p) => Number(p.ask))
@@ -89,7 +89,7 @@ function Chart({ history }: { history: History }) {
   const hx = hp ? x(toTime(hp.date)) : 0
   const tipW = 132, tipX = hp ? Math.min(Math.max(hx + 8, left), w - right - tipW) : 0
   const flip = hp && hx + 8 + tipW > w - right
-  const label = real ? '銀行賣出價估計（FRED 中價＋價差）' : '賣出價（合成示範資料）'
+  const label = real ? '銀行賣出價估計（央行收盤價＋價差）' : '賣出價（合成示範資料）'
 
   return <figure className="c-chart">
     <div className="c-range" role="group" aria-label="走勢圖期間">
@@ -122,7 +122,7 @@ function Chart({ history }: { history: History }) {
           <rect width={tipW} height={hp.mid ? 52 : 38} rx={5} className="c-tip" />
           <text x={9} y={16} className="c-tip-date">{hp.date}</text>
           <text x={9} y={32} className="c-tip-value">賣出 {Number(hp.ask).toFixed(3)}</text>
-          {hp.mid && <text x={9} y={46} className="c-tip-sub">FRED 中價 {Number(hp.mid).toFixed(3)}</text>}
+          {hp.mid && <text x={9} y={46} className="c-tip-sub">央行收盤 {Number(hp.mid).toFixed(3)}</text>}
         </g>
       </g>}
     </svg>

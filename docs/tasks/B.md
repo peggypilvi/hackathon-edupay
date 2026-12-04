@@ -133,3 +133,6 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - 修正：外幣定存在最晚匯出日前到期時，資金分配有算進去，但付款比較的「該行可用外幣」漏算，從該行電匯不會用到。現在兩邊規則一致（`test_fx_time_deposit_counts_at_its_bank_only_if_it_matures_in_time`）。
   - 「前往連結華南帳戶」按鈕改成白字（全域 `a { color: inherit }` 蓋過主題按鈕白字）；資金頁「可用資金」改成一列小卡。
   - 瀏覽器驗證 FRED 走勢圖：期間按鈕、縱橫軸、滑鼠垂直線與提示框正常。
+- **2026-12-04 歷史匯率改用央行、定存解約試算**
+  - FRED 落後一週半，改用央行銀行間收盤匯率（只落後一天，每 6 小時重抓，離線用快照）；DECISIONS「B 代改」一節同步改寫。
+  - 未到期外幣定存：比較「提前解約少拿的利息」與「留著、另買外幣的代價（台幣少賺的利息＋到期後換回台幣的價差）」，給出哪個划算（`locked_fx[].verdict`）。

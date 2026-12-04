@@ -526,7 +526,8 @@ def compare_options(
     return OptionsResult(eligible, ineligible,
                          existing_fx=_existing_fx_summary(obligation, fx_used, allocation, accounts,
                                                           existing_fx, existing_rate, profile),
-                         locked_fx=_locked_fx(obligation, accounts, today, existing_rate))
+                         locked_fx=_locked_fx(obligation, accounts, today, existing_rate,
+                                              spread=_avg_spread(rates, currency), twd_rate=profile["twd_rate"]))
 
 
 def _existing_fx_summary(obligation, fx_used, allocation, accounts, existing_fx, rate,
@@ -587,14 +588,27 @@ def _hold_vs_spend(fx_used, existing_fx, profile) -> dict | None:
     return out
 
 
-def _locked_fx(obligation, accounts, today, rate) -> list[dict]:
-    """同幣別、付款前還沒到期的外幣定存：提前解約可以用，但會少拿利息（估算，以銀行規定為準）。
+def _avg_spread(rates: Sequence[Mapping[str, Any]], currency: str) -> Decimal | None:
+    """各報價的買賣價差平均（買外幣再賣回台幣要付的價差，每 1 單位外幣）。"""
+    spreads = [dec(r["ask"]) - dec(r["bid"]) for r in rates
+               if r.get("currency") == currency and r.get("bid") and r.get("ask")]
+    return sum(spreads, ZERO) / len(spreads) if spreads else None
+
+
+def _locked_fx(obligation, accounts, today, rate, *, spread: Decimal | None = None,
+               twd_rate: Decimal | None = None) -> list[dict]:
+    """同幣別、付款前還沒到期的外幣定存：提前解約來付，還是留著、另外用台幣買外幣付？（估算，以銀行規定為準）
 
     多數銀行規定：存滿一個月以上中途解約，按實際存期的利率八折計息；未滿一個月不計息。
+    - 解約的代價：已累積利息被打折的部分（penalty）＋到期前本來還會賺的外幣利息（forgone）。
+    - 留著的代價：這次要用的外幣改用台幣買，台幣到定存到期前少賺的活存利息；
+      定存到期後多出來的外幣若換回台幣，還要付一次買賣價差（假設之後用不到這筆外幣）。
+    兩者比較，`verdict` 給出哪個比較省；排名本身不含解約方案。
     """
     if today is None:
         return []
     send_by = latest_send_date(obligation["due_date"], 5)
+    need = dec(obligation.get("gross_amount") or 0)
     out = []
     for a in accounts:
         if a.get("type") != "savings" or a.get("currency") != obligation["currency"] or a.get("status") not in (None, "active"):
@@ -606,15 +620,29 @@ def _locked_fx(obligation, accounts, today, rate) -> list[dict]:
         annual = dec(a.get("interest_rate") or 0)
         start = to_date(a["start_date"]) if a.get("start_date") else today
         elapsed = max((today - start).days, 0)
+        remaining = max((maturity - today).days, 0)
         accrued = principal * annual * elapsed / 365
         penalty = accrued if elapsed < 30 else accrued * Decimal("0.2")
-        forgone = principal * annual * max((maturity - today).days, 0) / 365
+        forgone = principal * annual * remaining / 365
         item = {"account_id": str(a["id"]), "name": a.get("nickname") or a.get("bank_code"),
                 "amount": fmt(principal), "maturity_date": maturity.isoformat(),
                 "interest_rate": a.get("interest_rate"), "elapsed_days": elapsed,
                 "penalty_fx": fmt(penalty.quantize(Decimal("0.01"))),
                 "forgone_interest_fx": fmt(forgone.quantize(Decimal("0.01"))),
                 "penalty_twd": fmt(round_twd(penalty * rate)) if rate is not None else None,
-                "forgone_interest_twd": fmt(round_twd(forgone * rate)) if rate is not None else None}
+                "forgone_interest_twd": fmt(round_twd(forgone * rate)) if rate is not None else None,
+                "break_cost_twd": None, "keep_cost_twd": None, "verdict": None}
+        if rate is not None:
+            used = min(principal, need) if need > 0 else principal
+            break_cost = (penalty + forgone) * rate
+            keep_cost = used * rate * (twd_rate or ZERO) * remaining / 365 + used * (spread or ZERO)
+            item["break_cost_twd"] = fmt(round_twd(break_cost))
+            item["keep_cost_twd"] = fmt(round_twd(keep_cost))
+            if break_cost < keep_cost:
+                item["verdict"] = (f"提前解約較划算：解約少拿的利息約 TWD {_twd(break_cost)}，"
+                                   f"比留著（另買外幣、到期後多出的外幣換回台幣的價差與台幣少賺的利息）約 TWD {_twd(keep_cost)} 少。")
+            else:
+                item["verdict"] = (f"留著到期較划算：解約會少拿利息約 TWD {_twd(break_cost)}，"
+                                   f"留著另買外幣的代價約 TWD {_twd(keep_cost)}。若到期後這筆外幣還會用到（例如下一期學費），留著更有利。")
         out.append(item)
     return out

@@ -630,7 +630,7 @@ D 的審查流程每次建立獨立 PostgreSQL 和 Mock 前後端，關閉即清
   - B 回不出銀行時不標示，照基準估算。換匯銀行改變也列入通知的舊值與新值。
   - 已知限制：某幣別的款項全部改刷卡時，該幣別不會有計畫，說明也不會出現。
 - **歷史資料改用 FRED（第 3 點）：暫緩。** FRED `DEXTAUS` 是否能不註冊下載、比賽規則是否允許外部行情資料，都要先由全隊（D 協調）確認，C 不自行接外部來源。目前維持合成序列並標示。
-  - **B 回覆（2026-12-03）：兩個前提都已確認，請 C 改用 FRED。**（2026-12-04 更新：B 已代改，見「B 代改：智慧換匯接上 FRED 歷史匯率、走勢圖改版」）
+  - **B 回覆（2026-12-03）：兩個前提都已確認，請 C 改用 FRED。**（2026-12-04 更新：B 已代改，最後改用央行收盤匯率而非 FRED，見「B 代改：智慧換匯接上真實歷史匯率（央行）、走勢圖改版」）
     - 比賽規則：B 已確認規則沒有禁止使用外部資料。
     - 下載：`https://fred.stlouisfed.org/graph/fredgraph.csv?id=DEXTAUS` 不需帳號、不需 API key，直接回 CSV（欄位 `observation_date,DEXTAUS`）。2026-12-03 實測取得 2026-08-03 起的每日資料，最新一筆是 2026-11-23，約落後一週半；假日沒有資料。
     - 建議做法（C 決定）：
@@ -680,22 +680,22 @@ D 沿用 `GET /huanan/transactions`，僅提供已連結的模擬華南客戶在
 新增 D 模組唯讀端點 `GET /huanan/funding-zone` 與華南頁專區。只有已連結模擬華南的使用者可讀取本人資料。D 以 A 的待付款項及 B 的有效華南模擬帳戶為輸入，沿用 B 同幣別配置規則，每筆呈現應繳、可配置及尚缺金額。頁面定期更新試算。影響 D 的模組 API 與華南頁，依賴 A/B 現有讀取介面和 B 配置公式。新增端點與既有呼叫相容，無遷移、交易或餘額寫入。驗收使用現有華南模擬帳戶與合成款項，涵蓋權限、金額與帳戶變更。
 - **A 確認（2026-12-03）：知悉，A 不需修改。**H4 讀 A 的待付款項；A 的 `get_obligations` 回傳所有狀態，請依 B 的做法排除 `sent`／`received`，並以 `net_amount`（已扣除確認的抵扣）作為應繳金額。
 
-## 2026-12-04｜B 代改：智慧換匯接上 FRED 歷史匯率、走勢圖改版（請 C 事後審查）
+## 2026-12-04｜B 代改：智慧換匯接上真實歷史匯率（央行）、走勢圖改版（請 C 事後審查）
 
-- **為什麼由 B 改：**FRED 的兩個前提已確認（見「C 回覆：重規劃事件與換匯分工」第 3 點的 B 回覆），提交在即；走勢圖的互動是 B 在 2026-12-01 提出、寫進 C 待辦的需求。B 的使用者決定先改、再請 C 審查。**C 可以調整或還原。**
-- **資料（後端，只新增欄位，既有欄位不變）：**
-  - 新增 `backend/app/modules/fx/fred.py`：下載 FRED `DEXTAUS` CSV（不需帳號、不需 key），存成快照 `history_usd_fred.json`（2021-11-01 起約 1,265 筆、資料至 2026-11-23）。更新：在 `backend/` 下 `python -m app.modules.fx.fred`。demo 不依賴現場網路。
-  - `rates.get_history`：有 FRED 快照就用。**不平移**：`ask = FRED 中價 ＋ 目前基準買賣價差的一半`、`bid = 中價 − 一半`，換算成銀行賣出價估計；美國假日與資料日之後不補值。新增欄位 `source`（`fred`／`synthetic`）、`series`、`source_url`、`data_until`、`downloaded_at`，點另附 `mid`。`is_mock=false`。
-  - 新增 `rates.history_for(rate, currency, days)`，router 與 `service.ranges_for` 共用；沒有快照時照舊用合成序列平移。
-  - `GET /fx/history` 的 `days` 上限 260 → 1500，給前端畫「5 年」。統計區間仍只用最近 60 個營業日（`DEFAULT_RANGE_WINDOW` 不變），所以區間與換匯計畫的上下限改由真實資料算出。
-  - 測試：`tests/conftest.py` 設 `FX_HISTORY_SOURCE=synthetic`，C 既有測試的數字不變；新增 `tests/unit/test_fred_history.py`（假日略過、快照長度、中價＋半價差、切換開關）。後端全套 387 passed、10 skipped。
+- **為什麼由 B 改：**真實歷史資料的前提已確認（見「C 回覆：重規劃事件與換匯分工」第 3 點的 B 回覆），提交在即；走勢圖的互動是 B 在 2026-12-01 提出、寫進 C 待辦的需求。B 的使用者決定先改、再請 C 審查。**C 可以調整或還原。**
+- **資料來源改用央行，不用 FRED：**先接了 FRED `DEXTAUS`，實測資料只到 11/23（落後約一週半），圖看起來斷很多天。改用中央銀行「銀行間市場新臺幣對美元收盤匯率」（[data.gov.tw/dataset/7232](https://data.gov.tw/dataset/7232)，API `https://cpx.cbc.gov.tw/api/OpenData/FTDOpenData_Day`，不需帳號或 key），每個營業日 16:00–17:00 公布當天收盤，只落後一天以內，而且是台灣的銀行間價格，比紐約中價更接近牌告。
+- **後端（只新增欄位，既有欄位不變）：**
+  - 新增 `backend/app/modules/fx/cbc.py` 與快照 `history_usd_cbc.json`（2021-11-01 起約 1,255 筆，資料至 2026-12-03），demo 不依賴網路。手動更新：在 `backend/` 下 `python -m app.modules.fx.cbc`。
+  - `GET /fx/history` 會呼叫 `rates.refresh_history`：每 6 小時最多向央行重抓一次（5 秒逾時），失敗就用快照。重規劃與 D 的交易中只讀已載入的資料，不連網（同 C 對牌告的做法）。`FX_HISTORY_REFRESH=off` 可關閉。
+  - `rates.get_history`：**不平移**，`ask = 收盤 ＋ 目前基準買賣價差的一半`、`bid = 收盤 − 一半`，換成銀行賣出價估計。新增欄位 `source`（`cbc`／`synthetic`）、`series`、`source_url`、`data_until`、`downloaded_at`，點另附 `mid`。`is_mock=false`。沒有快照時照舊用合成序列平移。
+  - 新增 `rates.history_for(rate, currency, days)`，router 與 `service.ranges_for` 共用。`GET /fx/history` 的 `days` 上限 260 → 1500。統計區間仍只用最近 60 個營業日（`DEFAULT_RANGE_WINDOW` 不變），所以區間與換匯計畫的上下限改由真實資料算出。
+  - 測試：`tests/conftest.py` 設 `FX_HISTORY_SOURCE=synthetic`，C 既有測試的數字不變；新增 `tests/unit/test_cbc_history.py`（日期轉換與空值、快照長度、收盤＋半價差、重抓與 6 小時節流、重抓失敗用快照、切換開關）。
 - **走勢圖（`FxPage.tsx` 的 `Chart`、`fx.css`）：**
-  - 期間按鈕：1 週、1 個月、3 個月（預設）、6 個月、1 年、5 年。資料是每日一筆，所以沒有「1 日」。前端一次取 1500 天，切換期間不再打 API。
+  - 期間按鈕：1 週、1 個月、3 個月（預設）、6 個月、1 年、5 年。資料是每個營業日一筆，所以沒有「1 日」。前端一次取 1500 天，切換期間不再打 API。
   - 一直顯示縱軸（匯率刻度與格線）與橫軸（日期）。
-  - 滑鼠移到圖上：垂直虛線＋圓點，提示框顯示日期、賣出價估計與 FRED 中價。
-  - P10–P90 色帶只畫在統計區間的期間（近 60 營業日），不再橫跨整張圖；目前報價（各行牌告平均）以虛線加數字標示。
-  - 圖說註明來源與資料截止日，附 FRED 頁面連結。
-- **不在這次範圍：**其他幣別（FRED 有對美元的序列，需要時再換算）；行動裝置的觸控提示（目前只處理滑鼠）。
+  - 滑鼠移到圖上：垂直虛線＋圓點，提示框顯示日期、賣出價估計與央行收盤價。
+  - P10–P90 色帶只畫在統計區間的期間（近 60 營業日）；目前報價（各行牌告平均）以虛線加數字標示。圖說附資料來源連結與資料截止日。
+- **不在這次範圍：**其他幣別（央行這份只有美元）；行動裝置的觸控提示（目前只處理滑鼠）；換匯策略本身（分批規則）沒有改。
 
 ## C｜Agent 改用 Bedrock 純文字工具迴圈（C 提案，待 D 審查）
 
