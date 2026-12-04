@@ -22,10 +22,9 @@ from app.modules.fx.strategy import (
 
 
 def ranges_for(rates: list[dict]) -> dict[str, dict]:
-    """各幣別的歷史區間；基準是銀行牌告時，合成序列先平移到牌告水準（見 rates.get_history）。"""
-    return {r["currency"]: volatility_range(
-        fx_rates.get_history(r["currency"], anchor_ask=fx_rates.history_anchor(r))["points"], r["ask"])
-        for r in rates}
+    """各幣別的歷史區間（FRED 真實序列；沒有快照時用平移後的合成序列，見 rates.get_history）。"""
+    return {r["currency"]: volatility_range(fx_rates.history_for(r, r["currency"])["points"], r["ask"])
+            for r in rates}
 
 
 def plan_context(session: Session, user_id: UUID) -> dict:

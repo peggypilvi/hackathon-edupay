@@ -42,12 +42,12 @@ def get_rates(currency: str | None = Query(None, max_length=40),
 
 @router.get("/fx/history")
 def get_history(currency: str = Query("USD", min_length=3, max_length=3),
-                days: int = Query(90, ge=5, le=260),
+                days: int = Query(90, ge=5, le=1500),
                 user_id: UUID = Depends(require_user_id),
                 session: Session = Depends(database_session)) -> Envelope[dict]:
     code = _currencies(currency)[0]
     current = next(iter(fx_rates.get_rates([code], session=session, user_id=user_id, refresh=True)), None)
-    history = fx_rates.get_history(code, days, anchor_ask=fx_rates.history_anchor(current))
+    history = fx_rates.history_for(current, code, days)
     history["current"] = current
     history["range"] = volatility_range(history["points"], current["ask"] if current else None)
     return Envelope(data=history, revision=_revision(session, user_id))

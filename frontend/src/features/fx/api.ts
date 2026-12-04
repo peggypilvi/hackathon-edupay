@@ -47,9 +47,13 @@ export type FxRange = {
 
 export type History = {
   currency: string
-  points: { date: string; bid: string; ask: string }[]
+  points: { date: string; bid: string; ask: string; mid?: string }[]
   provider: string | null
   is_mock: boolean
+  source?: 'fred' | 'synthetic' | null
+  series?: string
+  source_url?: string
+  data_until?: string
   note: string
   current: Rate | null
   range: FxRange
@@ -160,7 +164,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<Envelope
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
 
 export const getRates = () => api<Rate[]>('/fx/rates?currency=USD')
-export const getHistory = (days = 90) => api<History>(`/fx/history?currency=USD&days=${days}`)
+export const getHistory = (days = 1500) => api<History>(`/fx/history?currency=USD&days=${days}`)
 export const getPlans = (profile?: RiskProfile) =>
   api<FxPlan[]>(profile ? `/fx/plans?risk_profile=${profile}` : '/fx/plans')
 export const getNotifications = () => api<AppNotification[]>('/notifications')

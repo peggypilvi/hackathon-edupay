@@ -141,15 +141,54 @@ def _history_file(currency: str) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def get_history(currency: str, days: int = 90, *, anchor_ask: str | None = None) -> dict:
-    """歷史收盤（合成資料）。沒有資料時 points 為空並說明原因。
+def _fred_file(currency: str) -> dict | None:
+    """FRED 真實歷史快照（fred.py 下載）。有就優先用，沒有才退回合成序列。
 
-    anchor_ask：基準已改用銀行牌告時，把合成序列整段平移，讓最後一點等於該價位，
-    只保留波動形狀（否則示範序列約 32.0、真實牌告約 33，區間會失真）。仍標示為合成資料。
+    FX_HISTORY_SOURCE=synthetic 時不用 FRED（測試預設如此，讓既有數字固定）。
     """
+    if os.getenv("FX_HISTORY_SOURCE", "fred").strip().lower() == "synthetic":
+        return None
+    return _load_fred(currency)
+
+
+@lru_cache(maxsize=8)
+def _load_fred(currency: str) -> dict | None:
+    from app.modules.fx.fred import snapshot_path
+    path = snapshot_path(currency)
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def history_half_spread(rate: dict | None, currency: str) -> Decimal:
+    """把 FRED 中價換成銀行賣出價估計用：目前基準（牌告平均或示範事件）買賣價差的一半。"""
+    return spread_for(rate, currency) / 2
+
+
+def get_history(currency: str, days: int = 90, *, anchor_ask: str | None = None,
+                half_spread: Decimal | None = None) -> dict:
+    """歷史每日匯率。有 FRED 快照就用真實資料，否則用合成序列。沒有資料時 points 為空並說明原因。
+
+    FRED（真實）：DEXTAUS 是紐約中午的市場中價，不平移；ask = 中價＋half_spread、bid = 中價－half_spread，
+    half_spread 取目前基準買賣價差的一半（見 history_half_spread），換算成「銀行賣出價」的估計。
+    合成（示範）：anchor_ask 給了就把整段平移到該價位，只保留波動形狀，仍標示為合成資料。
+    """
+    fred = _fred_file(currency)
+    if fred is not None and fred.get("points"):
+        half = half_spread if half_spread is not None else fixture_spread(currency) / 2
+        rows = fred["points"][-days:] if days > 0 else fred["points"]
+        points = [{"date": p["date"], "bid": _fmt(Decimal(p["mid"]) - half),
+                   "ask": _fmt(Decimal(p["mid"]) + half), "mid": p["mid"]} for p in rows]
+        last = fred["points"][-1]["date"]
+        note = (f"FRED（St. Louis Fed）{fred['series']} 每日紐約中午中價，加上目前銀行買賣價差的一半"
+                f"（{_fmt(half)}）換算成賣出價估計；資料至 {last}（FRED 約落後一到兩週），之後不補值。")
+        return {"currency": currency, "points": points, "provider": fred["provider"], "is_mock": False,
+                "source": "fred", "series": fred["series"], "source_url": fred["source_url"],
+                "data_until": last, "downloaded_at": fred["downloaded_at"], "note": note,
+                "anchored_to": None}
     data = _history_file(currency)
     if data is None:
-        return {"currency": currency, "points": [], "provider": None, "is_mock": True,
+        return {"currency": currency, "points": [], "provider": None, "is_mock": True, "source": None,
                 "note": "沒有這個幣別的歷史匯率資料。"}
     points = data["points"][-days:] if days > 0 else data["points"]
     note = "合成示範序列，不是真實行情。"
@@ -160,7 +199,13 @@ def get_history(currency: str, days: int = 90, *, anchor_ask: str | None = None)
         note = (f"合成示範序列，已整段平移到目前銀行牌告平均（{_fmt(Decimal(str(anchor_ask)))}），"
                 "只示意波動幅度，不是真實歷史行情。")
     return {"currency": currency, "points": points, "provider": data["provider"],
-            "is_mock": data["is_mock"], "note": note, "anchored_to": anchor_ask}
+            "is_mock": data["is_mock"], "source": "synthetic", "note": note, "anchored_to": anchor_ask}
+
+
+def history_for(rate: dict | None, currency: str, days: int = 90) -> dict:
+    """依目前基準取歷史：FRED 用基準價差換算，合成序列用基準價位平移。router 與重規劃共用。"""
+    return get_history(currency, days, anchor_ask=history_anchor(rate),
+                       half_spread=history_half_spread(rate, currency))
 
 
 def reference_quote(currency: str, *, timeout: float = 3.0) -> dict | None:

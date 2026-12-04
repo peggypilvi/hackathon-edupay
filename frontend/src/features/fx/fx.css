@@ -15,10 +15,24 @@
 .c-tile small { margin: 0; font-size: .8rem; }
 .c-tile-ref { background: #fff; border: 1px dashed var(--line); border-left: 4px dashed var(--muted); }
 .c-chart { margin: 1rem 0 0; }
-.c-chart svg { display: block; width: 100%; height: 15rem; }
-.c-line { fill: none; stroke: var(--ink, #141a26); stroke-width: 1.8; }
+.c-chart svg { display: block; width: 100%; height: auto; cursor: crosshair; }
+.c-line { fill: none; stroke: var(--ink, #141a26); stroke-width: 1.6; stroke-linejoin: round; }
 .c-band { fill: #a52340; opacity: .09; }
-.c-current { stroke: #a52340; stroke-width: 1.4; stroke-dasharray: 5 4; }
+.c-current { stroke: #a52340; stroke-width: 1.2; stroke-dasharray: 5 4; }
+.c-current-text { fill: #a52340; font-weight: 600; }
+.c-grid { stroke: rgba(20, 26, 38, .08); }
+.c-axis { stroke: rgba(20, 26, 38, .45); }
+.c-axis-text { fill: var(--muted, #5b6474); font-size: 11px; font-variant-numeric: tabular-nums; }
+.c-hover-line { stroke: rgba(20, 26, 38, .5); stroke-dasharray: 3 3; }
+.c-hover-dot { fill: #fff; stroke: var(--ink, #141a26); stroke-width: 2; }
+.c-tip { fill: #fff; stroke: rgba(20, 26, 38, .18); }
+.c-tip-date { fill: var(--muted, #5b6474); font-size: 11px; }
+.c-tip-value { fill: var(--ink, #141a26); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.c-tip-sub { fill: var(--muted, #5b6474); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.c-range { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .5rem; }
+.c-range button { border: 1px solid rgba(20, 26, 38, .18); background: #fff; color: var(--ink, #141a26);
+  border-radius: 999px; padding: .2rem .75rem; font-size: .82rem; cursor: pointer; }
+.c-range button.c-range-on { background: #a52340; border-color: #a52340; color: #fff; }
 .c-chart figcaption { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; color: var(--muted); font-size: .82rem; margin-top: .4rem; }
 .c-key { display: inline-block; width: .9rem; height: .55rem; margin-right: .35rem; vertical-align: middle; border-radius: .15rem; }
 .c-key-line { background: var(--ink, #141a26); height: .18rem; }

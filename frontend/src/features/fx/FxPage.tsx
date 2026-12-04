@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   createFxEvent, errorText, getHistory, getPlans, localTime, money, newEventId, processPending, replan,
@@ -16,34 +16,120 @@ function Retry({ message, onRetry }: { message: string; onRetry: () => void }) {
 
 // ---------------------------------------------------------------- 匯率與歷史區間
 
+const RANGES = [
+  { key: '1w', label: '1 週', days: 7 },
+  { key: '1m', label: '1 個月', days: 31 },
+  { key: '3m', label: '3 個月', days: 92 },
+  { key: '6m', label: '6 個月', days: 183 },
+  { key: '1y', label: '1 年', days: 366 },
+  { key: '5y', label: '5 年', days: 1827 },
+] as const
+type RangeKey = typeof RANGES[number]['key']
+
+const dayMs = 86_400_000
+const toTime = (d: string) => new Date(`${d}T00:00:00`).getTime()
+const shortDate = (t: number, long: boolean) => {
+  const d = new Date(t)
+  return long ? `${d.getFullYear()}/${d.getMonth() + 1}` : `${d.getMonth() + 1}/${d.getDate()}`
+}
+
+/** 「好看」的刻度：0.05、0.1、0.2、0.5、1… */
+function niceTicks(min: number, max: number, count = 5) {
+  const raw = (max - min) / count
+  const mag = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw
+  const ticks: number[] = []
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) ticks.push(Number(v.toFixed(6)))
+  return { ticks, step }
+}
+
 /** 只用於畫圖座標；權威數字一律顯示 API 回傳的字串。 */
 function Chart({ history }: { history: History }) {
-  const points = history.points
-  if (points.length < 2) return <p className="c-muted">沒有足夠的歷史資料可畫圖。</p>
+  const [rangeKey, setRangeKey] = useState<RangeKey>('3m')
+  const [hover, setHover] = useState<number | null>(null)
+  const all = history.points
+  if (all.length < 2) return <p className="c-muted">沒有足夠的歷史資料可畫圖。</p>
+  const lastTime = toTime(all[all.length - 1].date)
+  const span = RANGES.find((r) => r.key === rangeKey)!.days
+  const points = all.filter((p) => toTime(p.date) >= lastTime - span * dayMs)
+  const real = history.source === 'fred'
   const { range } = history
-  const asks = points.map((p) => Number(p.ask))
   const current = history.current ? Number(history.current.ask) : null
+  const asks = points.map((p) => Number(p.ask))
   const values = [...asks, ...(current !== null ? [current] : [])]
-  const min = Math.min(...values) - 0.05
-  const max = Math.max(...values) + 0.05
-  const w = 640, h = 220, pad = 8
-  const x = (i: number) => pad + (i / (points.length - 1)) * (w - pad * 2)
-  const y = (v: number) => pad + (1 - (v - min) / (max - min)) * (h - pad * 2)
-  const line = asks.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
-  const band = range.available && range.p10 && range.p90
-    ? { top: y(Number(range.p90)), bottom: y(Number(range.p10)) } : null
+  const lo = Math.min(...values), hi = Math.max(...values)
+  const padV = Math.max((hi - lo) * 0.08, 0.02)
+  const { ticks: yTicks, step: yStep } = niceTicks(lo - padV, hi + padV)
+  const yDigits = Math.min(3, Math.max(1, -Math.floor(Math.log10(yStep) + 1e-9)))
+  const min = Math.min(lo - padV, yTicks[0]), max = Math.max(hi + padV, yTicks[yTicks.length - 1])
+
+  const w = 720, h = 280, left = 52, right = 16, top = 14, bottom = 30
+  const t0 = toTime(points[0].date), t1 = Math.max(toTime(points[points.length - 1].date), t0 + dayMs)
+  const x = (t: number) => left + ((t - t0) / (t1 - t0)) * (w - left - right)
+  const y = (v: number) => top + (1 - (v - min) / (max - min)) * (h - top - bottom)
+  const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(toTime(p.date)).toFixed(1)},${y(Number(p.ask)).toFixed(1)}`).join(' ')
+
+  const long = span > 200
+  const xTickCount = 6
+  const xTicks = Array.from({ length: xTickCount }, (_, i) => t0 + ((t1 - t0) * i) / (xTickCount - 1))
+  const bandFrom = range.available && range.from ? Math.max(toTime(range.from), t0) : null
+  const band = range.available && range.p10 && range.p90 && bandFrom !== null && bandFrom <= t1
+    ? { x: x(bandFrom), top: y(Number(range.p90)), bottom: y(Number(range.p10)) } : null
+
+  function onMove(event: ReactMouseEvent<SVGSVGElement>) {
+    const box = event.currentTarget.getBoundingClientRect()
+    const vx = ((event.clientX - box.left) / box.width) * w
+    if (vx < left || vx > w - right) { setHover(null); return }
+    const t = t0 + ((vx - left) / (w - left - right)) * (t1 - t0)
+    let best = 0
+    points.forEach((p, i) => { if (Math.abs(toTime(p.date) - t) < Math.abs(toTime(points[best].date) - t)) best = i })
+    setHover(best)
+  }
+  const hp = hover !== null ? points[hover] : null
+  const hx = hp ? x(toTime(hp.date)) : 0
+  const tipW = 132, tipX = hp ? Math.min(Math.max(hx + 8, left), w - right - tipW) : 0
+  const flip = hp && hx + 8 + tipW > w - right
+  const label = real ? '銀行賣出價估計（FRED 中價＋價差）' : '賣出價（合成示範資料）'
+
   return <figure className="c-chart">
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img"
-      aria-label={`${history.currency}/TWD 賣出價近 ${points.length} 個營業日走勢`}>
-      {band && <rect x={pad} y={band.top} width={w - pad * 2} height={Math.max(1, band.bottom - band.top)}
-        className="c-band" />}
-      <path d={line} className="c-line" vectorEffect="non-scaling-stroke" />
-      {current !== null && <line x1={pad} x2={w - pad} y1={y(current)} y2={y(current)} className="c-current" vectorEffect="non-scaling-stroke" />}
+    <div className="c-range" role="group" aria-label="走勢圖期間">
+      {RANGES.map((r) => <button key={r.key} type="button" aria-pressed={r.key === rangeKey}
+        className={r.key === rangeKey ? 'c-range-on' : ''} onClick={() => { setRangeKey(r.key); setHover(null) }}>
+        {r.label}</button>)}
+    </div>
+    <svg viewBox={`0 0 ${w} ${h}`} role="img" onMouseMove={onMove} onMouseLeave={() => setHover(null)}
+      aria-label={`${history.currency}/TWD 每日走勢，${points[0].date} 到 ${points[points.length - 1].date}`}>
+      {yTicks.map((v) => <g key={v}>
+        <line x1={left} x2={w - right} y1={y(v)} y2={y(v)} className="c-grid" />
+        <text x={left - 6} y={y(v) + 4} className="c-axis-text" textAnchor="end">{v.toFixed(yDigits)}</text>
+      </g>)}
+      {xTicks.map((t, i) => <text key={t} x={x(t)} y={h - 10} className="c-axis-text"
+        textAnchor={i === 0 ? 'start' : i === xTickCount - 1 ? 'end' : 'middle'}>{shortDate(t, long)}</text>)}
+      <line x1={left} x2={left} y1={top} y2={h - bottom} className="c-axis" />
+      <line x1={left} x2={w - right} y1={h - bottom} y2={h - bottom} className="c-axis" />
+      {band && <rect x={band.x} y={band.top} width={Math.max(1, w - right - band.x)}
+        height={Math.max(1, band.bottom - band.top)} className="c-band" />}
+      <path d={line} className="c-line" />
+      {current !== null && current >= min && current <= max && <>
+        <line x1={left} x2={w - right} y1={y(current)} y2={y(current)} className="c-current" />
+        <text x={w - right} y={y(current) - 5} className="c-axis-text c-current-text" textAnchor="end">
+          目前 {history.current?.ask}</text>
+      </>}
+      {hp && <g className="c-hover">
+        <line x1={hx} x2={hx} y1={top} y2={h - bottom} className="c-hover-line" />
+        <circle cx={hx} cy={y(Number(hp.ask))} r={4} className="c-hover-dot" />
+        <g transform={`translate(${flip ? hx - 8 - tipW : tipX},${top + 4})`}>
+          <rect width={tipW} height={hp.mid ? 52 : 38} rx={5} className="c-tip" />
+          <text x={9} y={16} className="c-tip-date">{hp.date}</text>
+          <text x={9} y={32} className="c-tip-value">賣出 {Number(hp.ask).toFixed(3)}</text>
+          {hp.mid && <text x={9} y={46} className="c-tip-sub">FRED 中價 {Number(hp.mid).toFixed(3)}</text>}
+        </g>
+      </g>}
     </svg>
     <figcaption>
-      <span><i className="c-key c-key-line" />賣出價（合成示範資料）</span>
-      {band && <span><i className="c-key c-key-band" />P10–P90 區間</span>}
-      {current !== null && <span><i className="c-key c-key-current" />目前報價 {history.current?.ask}</span>}
+      <span><i className="c-key c-key-line" />{label}</span>
+      {band && <span><i className="c-key c-key-band" />近 {range.window_days} 營業日 P10–P90</span>}
+      {current !== null && <span><i className="c-key c-key-current" />目前報價（各行牌告平均）</span>}
       <span>{points[0].date} – {points[points.length - 1].date}</span>
     </figcaption>
   </figure>
@@ -79,7 +165,7 @@ function RatePanel({ history }: { history: History }) {
         <dd>區間的 {range.current_percentile_position}%</dd></div>}
     </dl> : <p className="c-muted">{range.reason}</p>}
     {range.disclaimer && <p className="c-note">{range.disclaimer}</p>}
-    {history.note && <p className="c-note">走勢圖：{history.note}</p>}
+    {history.note && <p className="c-note">走勢圖：{history.note}{history.source_url && <> <a href={history.source_url} target="_blank" rel="noreferrer">資料來源</a></>}</p>}
   </section>
 }
 

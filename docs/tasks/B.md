@@ -126,3 +126,6 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
   - 合併 `Tina`（刪除款項、編輯與刪除抵扣與收入、a_demo 16 號）與 `rita`（Agent 改用 Bedrock 純文字工具迴圈）；解決 DECISIONS、PROGRESS 衝突（兩邊都保留）。
   - `clear_selection` 新增 `notify=False`（不 commit、不通知），給 A 刪除款項時在同一交易內完成、只重規劃一次。
   - DECISIONS 回覆：刪除款項同意、抵扣與收入編輯同意、C 的 Agent 可送出 B 的工具結果、總覽頁可用資金讀 `GET /funding/summary`。
+- **2026-12-04 代改 C：FRED 歷史匯率、走勢圖**
+  - FRED `DEXTAUS` 快照取代合成歷史（不平移，中價＋目前價差一半）；走勢圖加期間按鈕、縱橫軸、滑鼠垂直線與提示框。DECISIONS 新增「B 代改」一節請 C 審查。
+  - 驗證：後端 387 passed、10 skipped；前端 `tsc` 通過。
