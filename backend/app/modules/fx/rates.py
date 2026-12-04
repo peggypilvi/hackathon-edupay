@@ -206,10 +206,11 @@ def get_history(currency: str, days: int = 90, *, anchor_ask: str | None = None,
     if real and real.get("points"):
         half = half_spread if half_spread is not None else fixture_spread(currency) / 2
         rows = real["points"][-days:] if days > 0 else real["points"]
-        points = [{"date": p["date"], "bid": _fmt(Decimal(p["mid"]) - half),
-                   "ask": _fmt(Decimal(p["mid"]) + half), "mid": p["mid"]} for p in rows]
+        q = Decimal("0.0001")  # 與牌告平均同樣到小數第 4 位
+        points = [{"date": p["date"], "bid": _fmt((Decimal(p["mid"]) - half).quantize(q)),
+                   "ask": _fmt((Decimal(p["mid"]) + half).quantize(q)), "mid": p["mid"]} for p in rows]
         last = real["points"][-1]["date"]
-        note = (f"{real['provider']}，每個營業日一筆，加上目前銀行買賣價差的一半（{_fmt(half)}）"
+        note = (f"{real['provider']}，每個營業日一筆，加上目前銀行買賣價差的一半（約 {_fmt(half.quantize(q))}）"
                 f"換算成銀行賣出價估計；資料至 {last}。")
         return {"currency": currency, "points": points, "provider": real["provider"], "is_mock": False,
                 "source": "cbc", "series": real["series"], "source_url": real["source_url"],

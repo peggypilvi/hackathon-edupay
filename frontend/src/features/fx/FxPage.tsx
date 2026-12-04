@@ -162,7 +162,7 @@ function RatePanel({ history }: { history: History }) {
       <div><dt>P10 – P90</dt><dd>{range.p10} – {range.p90}</dd></div>
       <div><dt>最低 – 最高</dt><dd>{range.min} – {range.max}</dd></div>
       {range.current_percentile_position && <div><dt>目前位置</dt>
-        <dd>區間的 {range.current_percentile_position}%</dd></div>}
+        <dd>區間的 {Math.round(Number(range.current_percentile_position))}%</dd></div>}
     </dl> : <p className="c-muted">{range.reason}</p>}
     {range.disclaimer && <p className="c-note">{range.disclaimer}</p>}
     {history.note && <p className="c-note">走勢圖：{history.note}{history.source_url && <> <a href={history.source_url} target="_blank" rel="noreferrer">資料來源</a></>}</p>}

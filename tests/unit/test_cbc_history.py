@@ -26,7 +26,7 @@ def test_history_uses_close_plus_half_bank_spread(monkeypatch):
     history = rates.history_for(BOARD, "USD", days=60)
     last = history["points"][-1]
     assert history["is_mock"] is False and history["source"] == "cbc" and len(history["points"]) == 60
-    assert Decimal(last["ask"]) == Decimal(last["mid"]) + Decimal("0.1")   # 不平移
+    assert Decimal(last["ask"]) == (Decimal(last["mid"]) + Decimal("0.1")).quantize(Decimal("0.0001"))   # 不平移
     assert history["data_until"] == last["date"] and "中央銀行" in history["note"]
     assert volatility_range(history["points"], BOARD["ask"])["available"] is True
 
