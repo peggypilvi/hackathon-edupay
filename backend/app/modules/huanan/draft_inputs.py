@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.funding.service import funding_snapshot, get_selection, lock_funding_snapshot, options
 from app.modules.fx.service import latest_plan_rows
-from app.modules.payments.service import get_obligations
+from app.modules.payments.service import get_obligations, lock_obligation
 from app.shared.models import User
 
 from .confirmation import ConfirmationInputs
@@ -18,17 +18,21 @@ from .quotes import OFFER_END, mock_offers, quote_summary
 
 
 def load_draft_inputs(
-    session: Session, user: User, obligation_id: UUID, option_id: str, *, now: datetime, lock_funding: bool = False,
+    session: Session, user: User, obligation_id: UUID, option_id: str, *, now: datetime, for_confirmation: bool = False,
 ) -> ConfirmationInputs:
-    """Assemble inputs; confirmation may hold the funding lock until its caller commits."""
+    """Assemble inputs, locking funding before the obligation during confirmation."""
     if not user.is_mock or user.customer_status != "huanan_linked":
         raise DraftRejected("HUANAN_NOT_LINKED")
 
-    locked_funds = lock_funding_snapshot(session, user.id) if lock_funding else None
-    obligation = next(
-        (item for item in get_obligations(user.id, session) if item["id"] == str(obligation_id)),
-        None,
-    )
+    funds = None
+    if for_confirmation:
+        funds = lock_funding_snapshot(session, user.id)
+        obligation = lock_obligation(session, user.id, obligation_id)
+    else:
+        obligation = next(
+            (item for item in get_obligations(user.id, session) if item["id"] == str(obligation_id)),
+            None,
+        )
     if obligation is None:
         raise DraftRejected("OBLIGATION_NOT_FOUND")
     if obligation["status"] in {"sent", "received"} or obligation["currency"] != "USD":
@@ -45,7 +49,8 @@ def load_draft_inputs(
     if quote is None or not quote["eligible"] or quote["id"] != option_id:
         raise DraftRejected("OPTION_UNAVAILABLE")
 
-    funds = locked_funds if locked_funds is not None else funding_snapshot(session, user.id)
+    if funds is None:
+        funds = funding_snapshot(session, user.id)
     if (selection["plan_revision"] != comparison["revision"]
             or selection["funding_revision"] != comparison["funding_revision"]
             or funds["funding_revision"] != comparison["funding_revision"]

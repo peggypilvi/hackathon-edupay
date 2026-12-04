@@ -9,7 +9,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
@@ -103,18 +103,20 @@ def test_write_failure_rolls_back_confirmation_and_allows_retry(workspace, monke
     assert confirm_mock_draft(store, user, request, load_inputs=load, clock=lambda: clock).is_mock
 
 
-def test_application_service_locks_funding_and_rejects_later_funding_revision(workspace, monkeypatch):
+@pytest.mark.parametrize("deduction_first", [False, True], ids=["h2-first", "deduction-first"])
+def test_application_service_serializes_h2_and_deduction_updates(workspace, monkeypatch, deduction_first):
     from datetime import date
 
     from sqlalchemy.exc import DBAPIError
 
     from app.core.database import Base
-    from app.modules.documents.models import Document, PaymentObligation
+    from app.modules.documents.models import Deduction, Document, PaymentObligation
     from app.modules.funding.models import FundingRevision
     from app.modules.funding.schemas import AccountCreate
     from app.modules.funding.service import create_account, options, select_option
     from app.modules.fx.service import compute_plans, save_plans
     from app.modules.huanan import draft_service, quotes
+    from app.modules.payments.service import update_deduction
     from app.shared.models import User
 
     store, sessions, user, _, _, _ = workspace
@@ -131,7 +133,7 @@ def test_application_service_locks_funding_and_rejects_later_funding_revision(wo
         return now
 
     Base.metadata.create_all(sessions.kw["bind"])
-    obligation_id, document_id = uuid4(), uuid4()
+    obligation_id, document_id, deduction_id = uuid4(), uuid4(), uuid4()
     with sessions() as db:
         db.add(User(id=user, customer_status="huanan_linked", is_mock=True))
         db.flush()
@@ -147,6 +149,11 @@ def test_application_service_locks_funding_and_rejects_later_funding_revision(wo
                 "recipient_name": "Synthetic School", "recipient_bank_code": "DEMO",
                 "account_number": "0000000000",
             },
+        ))
+        db.commit()
+        db.add(Deduction(
+            id=deduction_id, user_id=user, obligation_id=obligation_id, amount=Decimal("100"),
+            currency="USD", effective_status="pending_review", source_key="demo-award",
         ))
         db.commit()
         create_account(db, user, AccountCreate(bank_code="MOCK", currency="TWD", balance="100000"))
@@ -166,19 +173,41 @@ def test_application_service_locks_funding_and_rejects_later_funding_revision(wo
     draft_id, draft = create()
     stale_id, _ = create()
     request = ConfirmationRequest(draft_id, "real-db-mock-key", revision, True, True)
+
+    def confirm_deduction(db):
+        return update_deduction(
+            db, user_id=user, deduction_id=deduction_id, expected_revision=draft.snapshot.obligation_revision,
+            changes={"effective_status": "confirmed"},
+        )
+
+    if deduction_first:
+        with sessions() as db:
+            edited = confirm_deduction(db)
+            assert edited["obligation"]["net_amount"] == "900"
+        with pytest.raises(DraftRejected, match="^STALE_SELECTION$"):
+            draft_service.confirm_huanan_draft(store, user, request, clock=clock)
+        with sessions() as db:
+            assert db.scalar(select(func.count()).select_from(confirmation_rows)) == 0
+        return
+
     load = draft_service.load_draft_inputs
     observed_locks = []
 
     def load_with_probe(*args, **kwargs):
         inputs = load(*args, **kwargs)
-        if kwargs.get("lock_funding"):
+        if kwargs.get("for_confirmation"):
             with sessions() as concurrent:
                 with pytest.raises(DBAPIError) as error:
                     concurrent.execute(select(FundingRevision).where(
                         FundingRevision.user_id == user,
                     ).with_for_update(nowait=True))
                 assert error.value.orig.sqlstate == "55P03"
-                observed_locks.append(True)
+            with sessions() as concurrent:
+                concurrent.execute(text("SET LOCAL lock_timeout = '300ms'"))
+                with pytest.raises(DBAPIError) as error:
+                    confirm_deduction(concurrent)
+                assert error.value.orig.sqlstate == "55P03"
+            observed_locks.append(True)
         return inputs
 
     monkeypatch.setattr(draft_service, "load_draft_inputs", load_with_probe)
@@ -192,6 +221,9 @@ def test_application_service_locks_funding_and_rejects_later_funding_revision(wo
     stale = replace(request, draft_id=stale_id, idempotency_key="stale-key")
     with pytest.raises(DraftRejected, match="^DRAFT_CHANGED$"):
         draft_service.confirm_huanan_draft(store, user, stale, clock=clock)
+    with sessions() as db:
+        edited = confirm_deduction(db)
+        assert edited["obligation"]["net_amount"] == "900"
 
 
 def test_http_flow_import_select_plan_review_confirm_and_retry(workspace, monkeypatch):
