@@ -39,7 +39,7 @@ type CardProps = {
 function OptionCard({ option, currency, selected, busy, onSelect }: CardProps) {
   const best = option.rank === 1
   const partner = option.offer_applied
-  return <article className={`b-option ${best ? 'b-option-best' : ''} ${partner ? 'b-option-partner' : ''} ${selected ? 'b-option-selected' : ''}`}>
+  return <article className={`b-option b-option-rank-${option.rank} ${best ? 'b-option-best' : ''} ${partner ? 'b-option-partner' : ''} ${selected ? 'b-option-selected' : ''}`}>
     <div className="b-option-head">
       <div className="b-option-title">
         <span className="b-rank" aria-label={`第 ${option.rank} 名`}>{option.rank}</span>
@@ -48,12 +48,11 @@ function OptionCard({ option, currency, selected, busy, onSelect }: CardProps) {
             {best && <span className="b-tag b-tag-selected">最划算</span>}
             {partner && <span className="b-tag b-tag-partner">華南客戶優惠</span>}
             {option.needs_new_account && <span className="b-tag b-tag-warn">需先開戶</span>}
-            {option.is_mock && <span className="b-tag b-tag-muted">模擬費率</span>}
           </div></div>
       </div>
       <div className="b-row-side">
         <span className="b-cost">TWD {money(option.cost_twd)}</span>
-        <span>{best ? '總成本最低' : `多 TWD ${money(option.delta_vs_best_twd)}`}</span>
+        <span className="b-cost-note">{best ? '總成本最低' : `多 TWD ${money(option.delta_vs_best_twd)}`}</span>
       </div>
     </div>
     <dl className="b-keyfacts">
@@ -61,8 +60,9 @@ function OptionCard({ option, currency, selected, busy, onSelect }: CardProps) {
       <div><dt>到帳時間</dt><dd>約 {option.arrival_business_days ?? '—'} 個營業日</dd></div>
       <div><dt>最晚付款日</dt><dd>{option.latest_send_date ?? '—'}</dd></div>
     </dl>
-    {option.notes && option.notes.length > 0 && <ul className="b-notes">
-      {option.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+    {option.notes && option.notes.length > 0 && <details className="b-notes-menu">
+      <summary className="b-muted">注意事項（{option.notes.length}）</summary>
+      <ul className="b-notes">{option.notes.map((n) => <li key={n}>{n}</li>)}</ul></details>}
     <div className="b-option-foot">
       <details><summary className="b-muted">費用明細</summary>
         <ul className="b-breakdown">{Object.entries(option.fee_breakdown).map(([key, value]) => <li key={key}>
@@ -86,10 +86,8 @@ function optionTitle(option: PaymentOption): string {
 function ExistingFxPanel({ fx, locked, currency }: { fx?: ExistingFx | null; locked?: LockedFx[]; currency: string }) {
   if (!fx && !(locked && locked.length)) return null
   const gain = fx?.gain_vs_cost_twd ? Number(fx.gain_vs_cost_twd) : null
-  const head = [fx?.sources.map((s) => `${s.name ?? '外幣帳戶'} ${money(s.amount, currency)}`).join('、'),
-    ...(locked ?? []).map((d) => `${d.name ?? '外幣定存'} ${money(d.amount, currency)}（未到期）`)].filter(Boolean).join('、')
-  return <details className="b-panel b-fx-panel" aria-label="你已有的外幣">
-    <summary><strong>你已有的外幣</strong> <span className="b-muted">{head}</span></summary>
+  return <details className="b-ref-item" aria-label="你已有的外幣">
+    <summary><strong>你已有的外幣</strong></summary>
     <ul className="b-fx-list">
       {fx && <li>
         <strong>{fx.sources.map((s) => `${s.name ?? '外幣帳戶'} ${money(s.amount, currency)}`).join('、')}</strong>
@@ -178,14 +176,16 @@ function Options({ obligation }: { obligation: Obligation }) {
       : <div className="b-options">{eligible.map((o) => <OptionCard key={o.id} option={o} currency={obligation.currency}
         selected={o.id === selectedId} busy={busy} onSelect={select} />)}</div>}
     {upsell && <PartnerUpsell offer={upsell} />}
-    <ExistingFxPanel fx={state.data.existing_fx} locked={state.data.locked_fx} currency={obligation.currency} />
-    {ineligible.length > 0 && <>
-      <h3>目前不能用的方式</h3>
-      <ul className="b-ineligible">{ineligible.map((o) => <li key={o.id}>
-        <strong>{methodNames[o.method] ?? o.method}{o.method === 'wire' && o.provider !== '電匯' && o.provider !== '—' ? `・${providerName(o.provider)}` : ''}</strong>
-        <span>{o.reason}</span></li>)}</ul>
-    </>}
-    <p className="b-muted b-footnote">依台幣總成本排名，華南不置頂。{basisDate && `都以 ${basisDate}（電匯最晚匯出日）同一天付款計；何時換匯看智慧換匯。`}</p>
+    {(state.data.existing_fx || state.data.locked_fx?.length || ineligible.length > 0) && <section className="b-panel b-ref-panel" aria-label="參考資訊">
+      <h3>參考資訊</h3>
+      <ExistingFxPanel fx={state.data.existing_fx} locked={state.data.locked_fx} currency={obligation.currency} />
+      {ineligible.length > 0 && <details className="b-ref-item">
+        <summary><strong>目前不能用的方式</strong></summary>
+        <ul className="b-ineligible">{ineligible.map((o) => <li key={o.id}>
+          <strong>{methodNames[o.method] ?? o.method}{o.method === 'wire' && o.provider !== '電匯' && o.provider !== '—' ? `・${providerName(o.provider)}` : ''}</strong>
+          <span>{o.reason}</span></li>)}</ul>
+      </details>}
+    </section>}
   </>
 }
 
@@ -288,7 +288,7 @@ export function ComparisonPage() {
   return <div className="b-page">
     <section className="b-panel">
       <div className="b-fields">
-        <label className="b-form">要比較的款項<select value={obligation.id} onChange={(e) => setSelected(e.target.value)}>
+        <label className="b-form"><span className="b-pick-label"><span aria-hidden="true">✿</span> 要比較的款項</span><select value={obligation.id} onChange={(e) => setSelected(e.target.value)}>
           {state.data.map((o) => <option key={o.id} value={o.id}>{o.name} · {money(o.net_amount, o.currency)} · 截止 {o.due_date}</option>)}
         </select></label>
       </div>

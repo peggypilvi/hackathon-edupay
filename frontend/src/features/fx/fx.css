@@ -104,3 +104,9 @@
 .c-forecast h3 { font-size: 1rem; margin: 0; display: flex; gap: .5rem; align-items: center; }
 .c-fc-range { display: block; font-weight: 400; color: var(--muted); font-size: .82rem; }
 .c-fc-sources { margin: .5rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: .85rem; line-height: 1.6; }
+
+/* 下拉選單：近 N 日統計、資料來源 */
+.c-more { margin-top: .8rem; padding: .6rem .9rem; border: 1px solid var(--line, #dee2e6); border-radius: .6rem; background: #fafbfc; }
+.c-more > summary { cursor: pointer; font-size: .88rem; font-weight: 600; color: var(--muted); }
+.c-more .c-stats { margin-top: .6rem; }
+.c-more .c-note { margin: .5rem 0 0; }

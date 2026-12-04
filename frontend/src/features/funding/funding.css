@@ -114,3 +114,53 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .b-fx-panel[open] > summary { margin-bottom: .6rem; }
 .b-columns-main { grid-template-columns: minmax(0, 2.2fr) minmax(15rem, 1fr); align-items: start; }
 @media (max-width: 900px) { .b-columns-main { grid-template-columns: 1fr; } }
+
+/* 「撤銷授權」等短按鈕不換行 */
+.b-nowrap { white-space: nowrap; flex: none; }
+
+/* 總可用資金：左邊「可用存款」、右邊「不計入可用資金」，配色沿用網站的紅白灰 */
+.b-funds { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1rem 1.5rem; align-items: start; }
+@media (max-width: 900px) { .b-funds { grid-template-columns: 1fr; } }
+.b-funds-group { display: grid; gap: .55rem; min-width: 0; }
+.b-funds-label { margin: 0; font-size: .85rem; font-weight: 700; color: var(--muted); letter-spacing: .04em; }
+.b-funds-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .6rem; }
+.b-fund { display: grid; gap: .15rem; padding: .8rem 1rem; border-radius: .75rem;
+  background: var(--accent-soft, #ffeff0); border: 1px solid #f3d3d6; border-left: 4px solid var(--accent, #b3000e); }
+.b-fund-cur { font-size: .78rem; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
+.b-fund strong { font-size: 1.45rem; font-variant-numeric: tabular-nums; color: var(--ink); }
+.b-tone-1 { background: #f6f7f9; border-color: var(--line); border-left-color: #5c6b80; }
+.b-tone-2 { background: #fbf6ee; border-color: #ecdfc8; border-left-color: #a0763a; }
+.b-tone-3 { background: #f1f6f5; border-color: #d3e3df; border-left-color: #4d7f77; }
+.b-other { display: grid; gap: .2rem; padding: .7rem .9rem; border-radius: .75rem; background: #fff; border: 1px dashed #cfd5dd; }
+.b-other-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .78rem; color: var(--muted); white-space: nowrap; }
+.b-other-head em { flex: none; padding: .05rem .5rem; border-radius: 999px; background: #f1f2f4; color: #6b7280; font-size: .7rem; font-style: normal; font-weight: 700; }
+.b-other strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; color: #3b4250; }
+
+/* 付款方案：「要比較的款項」做成可愛的粉紅標籤＋圓角選單，注意事項收進可展開的選單 */
+.b-pick-label { justify-self: start; display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .95rem;
+  border-radius: 999px; background: var(--accent-soft, #ffeff0); border: 2px solid #f6c3c9; color: var(--accent, #b3000e);
+  font-size: 1rem; font-weight: 800; letter-spacing: .08em; box-shadow: 0 3px 0 #f9dade; }
+.b-pick-label > span { font-size: 1.1rem; }
+.b-fields .b-form select { border-radius: 999px; border: 2px solid #f6c3c9; padding: .55rem 1rem; background: #fff; }
+.b-fields .b-form select:focus { outline: none; border-color: var(--accent, #b3000e); box-shadow: 0 0 0 3px var(--accent-soft, #ffeff0); }
+.b-notes-menu { margin: .1rem 0 .4rem; }
+.b-notes-menu .b-notes { margin-top: .35rem; }
+/* 注意事項與費用明細的標題同樣大小 */
+.b-option summary { cursor: pointer; font-size: .88rem; color: var(--muted); }
+/* 總成本與「總成本最低」放大 */
+.b-option .b-cost { font-size: 1.7rem; }
+.b-option .b-cost-note { font-size: 1rem; font-weight: 700; }
+.b-option-best .b-cost-note { color: #1d7a46; }
+/* 參考資訊：你已有的外幣、目前不能用的方式，各自一個下拉選單 */
+.b-ref-panel { margin-top: 1rem; display: grid; gap: .6rem; }
+.b-ref-panel h3 { margin: 0; }
+.b-ref-item { border: 1px solid var(--line, #dee2e6); border-radius: .7rem; padding: .7rem 1rem; background: #fafbfc; }
+.b-ref-item > summary { cursor: pointer; }
+.b-ref-item[open] > summary { margin-bottom: .6rem; }
+/* 每個方案都有底色：第一名綠、第二名藍，其餘淡灰 */
+.b-option { background: #f8f9fb; }
+.b-option.b-option-best { background: #f1f9f4; }
+.b-option.b-option-rank-2 { background: #f1f6fd; border-color: #3567b0; box-shadow: 0 0 0 1px #3567b0 inset; }
+.b-option-rank-2 .b-rank { background: #3567b0; color: #fff; }
+.b-option-rank-2 .b-cost-note { color: #3567b0; }
+.b-option.b-option-selected { box-shadow: 0 0 0 2px #263650 inset; border-color: #263650; }
