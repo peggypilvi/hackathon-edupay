@@ -25,7 +25,7 @@ class FeeSchedule:
     card_overseas_fee_rate: Decimal = Decimal("0.015")
     card_business_days: int = 1
     # 第三方教育支付平台（模擬報價）：以中價加碼、無手續費
-    third_party_provider: str = "Mock 第三方支付"
+    third_party_provider: str = "第三方支付平台（模擬報價）"
     third_party_markup_rate: Decimal = Decimal("0.004")
     third_party_fee_twd: Decimal = Decimal("0")
     third_party_business_days: int = 2

@@ -43,7 +43,7 @@ function OptionCard({ option, currency, selected, busy, onSelect }: CardProps) {
     <div className="b-option-head">
       <div className="b-option-title">
         <span className="b-rank" aria-label={`第 ${option.rank} 名`}>{option.rank}</span>
-        <div><strong>{methodNames[option.method] ?? option.method}・{providerName(option.provider)}</strong>
+        <div><strong>{optionTitle(option)}</strong>
           <div className="b-option-tags">
             {best && <span className="b-tag b-tag-selected">最划算</span>}
             {partner && <span className="b-tag b-tag-partner">華南客戶優惠</span>}
@@ -74,6 +74,13 @@ function OptionCard({ option, currency, selected, busy, onSelect }: CardProps) {
         : <button type="button" className="b-secondary" disabled={busy} onClick={() => onSelect(option)}>選這個方案</button>}
     </div>
   </article>
+}
+
+/** 「國際電匯・元大」；名稱已含方式時（第三方支付平台）不重複。 */
+function optionTitle(option: PaymentOption): string {
+  const method = methodNames[option.method] ?? option.method
+  const provider = providerName(option.provider)
+  return provider.startsWith(method) ? provider : `${method}・${provider}`
 }
 
 function ExistingFxPanel({ fx, locked, currency }: { fx?: ExistingFx | null; locked?: LockedFx[]; currency: string }) {
