@@ -12,7 +12,7 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
 ## 開發 Checklist
 
 - [x] F3 完成帳戶 CRUD 及單一模擬連結／撤銷，驗證信用卡額度與存款分開。
-- [ ] F4 完成資金分配服務，向 C 提供各款項的幣別、已分配資金及缺口，沿用同一 revision；付款方案附最晚匯出日。（服務與 API 完成；B 有自己的 `funding_revision`，計算端點同時回 A 的 revision）
+- [x] F4 完成資金分配服務，向 C 提供各款項的幣別、已分配資金及缺口，沿用同一 revision；付款方案附最晚匯出日。（服務與 API 完成；B 有自己的 `funding_revision`，計算端點同時回 A 的 revision）
 - [x] F4 完成 12 個月現金流，驗證分批換匯與未確認收入對缺口的影響。
 - [x] F5 完成付款方案比較，驗證費用、回饋、到帳日、ACH 不可用及華南非最低成本的情境（費率為模擬值）。
 - [x] 串接 A 款項／收入、C 匯率與換匯步驟、D 優惠，驗證帳戶變更觸發 C。
