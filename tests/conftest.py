@@ -7,3 +7,4 @@ import os
 
 os.environ["BANK_RATES_MODE"] = "off"
 os.environ["FX_HISTORY_SOURCE"] = "synthetic"
+os.environ["FX_FORECAST_REFRESH"] = "off"

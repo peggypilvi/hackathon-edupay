@@ -95,3 +95,12 @@
   .c-form input { width: 100%; }
   .c-form label { width: 100%; }
 }
+.c-fc-band { fill: #1f6feb; opacity: .12; }
+.c-fc-line { fill: none; stroke: #1f6feb; stroke-width: 1.6; stroke-dasharray: 4 3; }
+.c-fc-divider { stroke: rgba(20, 26, 38, .25); stroke-width: 1; stroke-dasharray: 2 3; }
+.c-hover-fc { fill: #1f6feb; }
+.c-key-fc { background: rgba(31, 111, 235, .22); border-top: 2px dashed #1f6feb; }
+.c-forecast { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.c-forecast h3 { font-size: 1rem; margin: 0; display: flex; gap: .5rem; align-items: center; }
+.c-fc-range { display: block; font-weight: 400; color: var(--muted); font-size: .82rem; }
+.c-fc-sources { margin: .5rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: .85rem; line-height: 1.6; }

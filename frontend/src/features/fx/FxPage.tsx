@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  createFxEvent, errorText, getHistory, getPlans, localTime, money, newEventId, processPending, replan,
-  riskProfiles, type FxPlan, type History, type Rate, type ReplanResult, type RiskProfile,
+  createFxEvent, errorText, getForecast, getHistory, getPlans, localTime, money, newEventId, processPending, replan,
+  riskProfiles, type Forecast, type ForecastPoint, type FxPlan, type History, type Rate, type ReplanResult, type RiskProfile,
 } from './api'
 import './fx.css'
 
@@ -43,8 +43,10 @@ function niceTicks(min: number, max: number, count = 5) {
   return { ticks, step }
 }
 
+type Pt = { t: number; date: string; ask: number; mid?: string; fc?: ForecastPoint }
+
 /** 只用於畫圖座標；權威數字一律顯示 API 回傳的字串。 */
-function Chart({ history }: { history: History }) {
+function Chart({ history, forecast }: { history: History; forecast: Forecast | null }) {
   const [rangeKey, setRangeKey] = useState<RangeKey>('3m')
   const [hover, setHover] = useState<number | null>(null)
   const all = history.points
@@ -55,8 +57,16 @@ function Chart({ history }: { history: History }) {
   const real = history.source === 'cbc'
   const { range } = history
   const current = history.current ? Number(history.current.ask) : null
-  const asks = points.map((p) => Number(p.ask))
-  const values = [...asks, ...(current !== null ? [current] : [])]
+  // 預測：往後畫與所選期間一樣長（最多 1 年）
+  const fcSpan = Math.min(span, 366)
+  const fc = forecast?.available ? forecast.points.filter((p) => toTime(p.date) > lastTime
+    && toTime(p.date) <= lastTime + fcSpan * dayMs) : []
+  const series: Pt[] = [
+    ...points.map((p) => ({ t: toTime(p.date), date: p.date, ask: Number(p.ask), mid: p.mid })),
+    ...fc.map((p) => ({ t: toTime(p.date), date: p.date, ask: Number(p.ask), fc: p })),
+  ]
+  const values = [...points.map((p) => Number(p.ask)), ...fc.flatMap((p) => [Number(p.ask_low), Number(p.ask_high)]),
+    ...(current !== null ? [current] : [])]
   const lo = Math.min(...values), hi = Math.max(...values)
   const padV = Math.max((hi - lo) * 0.08, 0.02)
   const { ticks: yTicks, step: yStep } = niceTicks(lo - padV, hi + padV)
@@ -64,16 +74,22 @@ function Chart({ history }: { history: History }) {
   const min = Math.min(lo - padV, yTicks[0]), max = Math.max(hi + padV, yTicks[yTicks.length - 1])
 
   const w = 720, h = 280, left = 52, right = 16, top = 14, bottom = 30
-  const t0 = toTime(points[0].date), t1 = Math.max(toTime(points[points.length - 1].date), t0 + dayMs)
+  const t0 = toTime(points[0].date)
+  const t1 = Math.max(series[series.length - 1].t, t0 + dayMs)
   const x = (t: number) => left + ((t - t0) / (t1 - t0)) * (w - left - right)
   const y = (v: number) => top + (1 - (v - min) / (max - min)) * (h - top - bottom)
   const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(toTime(p.date)).toFixed(1)},${y(Number(p.ask)).toFixed(1)}`).join(' ')
+  const lastPt = points[points.length - 1]
+  const start = `${x(lastTime).toFixed(1)},${y(Number(lastPt.ask)).toFixed(1)}`
+  const fcLine = fc.length ? `M${start} ` + fc.map((p) => `L${x(toTime(p.date)).toFixed(1)},${y(Number(p.ask)).toFixed(1)}`).join(' ') : ''
+  const fcBand = fc.length ? `M${start} ` + fc.map((p) => `L${x(toTime(p.date)).toFixed(1)},${y(Number(p.ask_high)).toFixed(1)}`).join(' ')
+    + ' ' + [...fc].reverse().map((p) => `L${x(toTime(p.date)).toFixed(1)},${y(Number(p.ask_low)).toFixed(1)}`).join(' ') + ' Z' : ''
 
-  const long = span > 200
+  const long = (t1 - t0) / dayMs > 200
   const xTickCount = 6
   const xTicks = Array.from({ length: xTickCount }, (_, i) => t0 + ((t1 - t0) * i) / (xTickCount - 1))
   const bandFrom = range.available && range.from ? Math.max(toTime(range.from), t0) : null
-  const band = range.available && range.p10 && range.p90 && bandFrom !== null && bandFrom <= t1
+  const band = range.available && range.p10 && range.p90 && bandFrom !== null && bandFrom <= lastTime
     ? { x: x(bandFrom), top: y(Number(range.p90)), bottom: y(Number(range.p10)) } : null
 
   function onMove(event: ReactMouseEvent<SVGSVGElement>) {
@@ -82,12 +98,12 @@ function Chart({ history }: { history: History }) {
     if (vx < left || vx > w - right) { setHover(null); return }
     const t = t0 + ((vx - left) / (w - left - right)) * (t1 - t0)
     let best = 0
-    points.forEach((p, i) => { if (Math.abs(toTime(p.date) - t) < Math.abs(toTime(points[best].date) - t)) best = i })
+    series.forEach((p, i) => { if (Math.abs(p.t - t) < Math.abs(series[best].t - t)) best = i })
     setHover(best)
   }
-  const hp = hover !== null ? points[hover] : null
-  const hx = hp ? x(toTime(hp.date)) : 0
-  const tipW = 132, tipX = hp ? Math.min(Math.max(hx + 8, left), w - right - tipW) : 0
+  const hp = hover !== null ? series[hover] : null
+  const hx = hp ? x(hp.t) : 0
+  const tipW = 150, tipX = hp ? Math.min(Math.max(hx + 8, left), w - right - tipW) : 0
   const flip = hp && hx + 8 + tipW > w - right
   const label = real ? '銀行賣出價估計（央行收盤價＋價差）' : '賣出價（合成示範資料）'
 
@@ -98,7 +114,7 @@ function Chart({ history }: { history: History }) {
         {r.label}</button>)}
     </div>
     <svg viewBox={`0 0 ${w} ${h}`} role="img" onMouseMove={onMove} onMouseLeave={() => setHover(null)}
-      aria-label={`${history.currency}/TWD 每日走勢，${points[0].date} 到 ${points[points.length - 1].date}`}>
+      aria-label={`${history.currency}/TWD 每日走勢，${points[0].date} 到 ${series[series.length - 1].date}`}>
       {yTicks.map((v) => <g key={v}>
         <line x1={left} x2={w - right} y1={y(v)} y2={y(v)} className="c-grid" />
         <text x={left - 6} y={y(v) + 4} className="c-axis-text" textAnchor="end">{v.toFixed(yDigits)}</text>
@@ -107,8 +123,14 @@ function Chart({ history }: { history: History }) {
         textAnchor={i === 0 ? 'start' : i === xTickCount - 1 ? 'end' : 'middle'}>{shortDate(t, long)}</text>)}
       <line x1={left} x2={left} y1={top} y2={h - bottom} className="c-axis" />
       <line x1={left} x2={w - right} y1={h - bottom} y2={h - bottom} className="c-axis" />
-      {band && <rect x={band.x} y={band.top} width={Math.max(1, w - right - band.x)}
+      {band && <rect x={band.x} y={band.top} width={Math.max(1, x(lastTime) - band.x)}
         height={Math.max(1, band.bottom - band.top)} className="c-band" />}
+      {fc.length > 0 && <>
+        <path d={fcBand} className="c-fc-band" />
+        <line x1={x(lastTime)} x2={x(lastTime)} y1={top} y2={h - bottom} className="c-fc-divider" />
+        <text x={x(lastTime) + 4} y={top + 10} className="c-axis-text">預測 →</text>
+        <path d={fcLine} className="c-fc-line" />
+      </>}
       <path d={line} className="c-line" />
       {current !== null && current >= min && current <= max && <>
         <line x1={left} x2={w - right} y1={y(current)} y2={y(current)} className="c-current" />
@@ -117,22 +139,49 @@ function Chart({ history }: { history: History }) {
       </>}
       {hp && <g className="c-hover">
         <line x1={hx} x2={hx} y1={top} y2={h - bottom} className="c-hover-line" />
-        <circle cx={hx} cy={y(Number(hp.ask))} r={4} className="c-hover-dot" />
+        <circle cx={hx} cy={y(hp.ask)} r={4} className={hp.fc ? 'c-hover-dot c-hover-fc' : 'c-hover-dot'} />
         <g transform={`translate(${flip ? hx - 8 - tipW : tipX},${top + 4})`}>
-          <rect width={tipW} height={hp.mid ? 52 : 38} rx={5} className="c-tip" />
-          <text x={9} y={16} className="c-tip-date">{hp.date}</text>
-          <text x={9} y={32} className="c-tip-value">賣出 {Number(hp.ask).toFixed(3)}</text>
-          {hp.mid && <text x={9} y={46} className="c-tip-sub">央行收盤 {Number(hp.mid).toFixed(3)}</text>}
+          <rect width={tipW} height={hp.fc || hp.mid ? 52 : 38} rx={5} className="c-tip" />
+          <text x={9} y={16} className="c-tip-date">{hp.date}{hp.fc ? '（預測）' : ''}</text>
+          <text x={9} y={32} className="c-tip-value">{hp.fc ? '中心' : '賣出'} {hp.ask.toFixed(3)}</text>
+          {hp.fc && <text x={9} y={46} className="c-tip-sub">50% 區間 {Number(hp.fc.ask_low).toFixed(3)}–{Number(hp.fc.ask_high).toFixed(3)}</text>}
+          {!hp.fc && hp.mid && <text x={9} y={46} className="c-tip-sub">央行收盤 {Number(hp.mid).toFixed(3)}</text>}
         </g>
       </g>}
     </svg>
     <figcaption>
       <span><i className="c-key c-key-line" />{label}</span>
       {band && <span><i className="c-key c-key-band" />近 {range.window_days} 營業日 P10–P90</span>}
+      {fc.length > 0 && <span><i className="c-key c-key-fc" />預測中心與 50% 區間</span>}
       {current !== null && <span><i className="c-key c-key-current" />目前報價（各行牌告平均）</span>}
-      <span>{points[0].date} – {points[points.length - 1].date}</span>
+      <span>{points[0].date} – {series[series.length - 1].date}</span>
     </figcaption>
   </figure>
+}
+
+const shortSource = (name: string) => name.startsWith('玉山') ? '玉山' : name.startsWith('ING') ? 'ING' : name.startsWith('MUFG') ? 'MUFG' : name.startsWith('中央銀行') ? '央行波動' : name
+
+const HORIZONS = [
+  { label: '1 個月後', index: 21 }, { label: '3 個月後', index: 63 },
+  { label: '6 個月後', index: 126 }, { label: '1 年後', index: 252 },
+]
+
+function ForecastPanel({ forecast }: { forecast: Forecast }) {
+  if (!forecast.available) return <p className="c-note">預測區間：{forecast.reason}</p>
+  const pts = forecast.points
+  const esunToday = forecast.base?.source === 'esun' ? pts[0] : null
+  const offset = esunToday ? 0 : -1
+  const rows = HORIZONS.map((hz) => ({ ...hz, p: pts[hz.index + offset] })).filter((r) => r.p)
+  return <div className="c-forecast">
+    <h3>匯率預測區間 <span className="c-tag">50% 區間・非保證</span></h3>
+    <dl className="c-stats">
+      {esunToday && <div><dt>今天（玉山預測）</dt><dd>{esunToday.ask_low} – {esunToday.ask_high}</dd></div>}
+      {rows.map((r) => <div key={r.label}><dt>{r.label}（{r.p.date}）</dt>
+        <dd>{r.p.ask}<small className="c-fc-range"> {r.p.ask_low} – {r.p.ask_high}</small></dd></div>)}
+    </dl>
+    <p className="c-note">來源：{forecast.sources?.map((src, i) => <span key={src.name}>{i ? '・' : ''}
+      <a href={src.url} target="_blank" rel="noreferrer" title={src.detail}>{shortSource(src.name)}</a>（{src.published.slice(5)}）</span>)}</p>
+  </div>
 }
 
 function rateSource(rate: Rate): string {
@@ -141,7 +190,7 @@ function rateSource(rate: Rate): string {
   return '示範匯率（離線，非真實報價）'
 }
 
-function RatePanel({ history }: { history: History }) {
+function RatePanel({ history, forecast }: { history: History; forecast: Forecast | null }) {
   const { current, range } = history
   const real = current?.source === 'bank_board_average'
   return <section className="c-panel">
@@ -155,7 +204,7 @@ function RatePanel({ history }: { history: History }) {
       {current.reference && <div className="c-tile c-tile-ref"><span>公開中間價（僅供參考，不用於計算）</span>
         <strong>{current.reference.mid}</strong><small>{current.reference.provider}</small></div>}
     </div> : <p className="c-muted">目前沒有 USD 匯率。</p>}
-    <Chart history={history} />
+    <Chart history={history} forecast={forecast} />
     {range.available ? <dl className="c-stats">
       <div><dt>近 {range.window_days} 日平均</dt><dd>{range.mean}</dd></div>
       <div><dt>標準差</dt><dd>{range.stdev}</dd></div>
@@ -164,8 +213,10 @@ function RatePanel({ history }: { history: History }) {
       {range.current_percentile_position && <div><dt>目前位置</dt>
         <dd>區間的 {Math.round(Number(range.current_percentile_position))}%</dd></div>}
     </dl> : <p className="c-muted">{range.reason}</p>}
-    {range.disclaimer && <p className="c-note">{range.disclaimer}</p>}
-    {history.note && <p className="c-note">走勢圖：{history.note}{history.source_url && <> <a href={history.source_url} target="_blank" rel="noreferrer">資料來源</a></>}</p>}
+    {forecast && <ForecastPanel forecast={forecast} />}
+    {history.source === 'cbc'
+      ? <p className="c-note">走勢圖：央行收盤＋半價差，至 {history.data_until}{history.source_url && <> · <a href={history.source_url} target="_blank" rel="noreferrer">來源</a></>}</p>
+      : history.note && <p className="c-note">走勢圖：{history.note}</p>}
   </section>
 }
 
@@ -184,9 +235,6 @@ function PlanView({ plan }: { plan: FxPlan }) {
     {plan.warnings.map((w) => w.code === 'NO_FX_NEEDED'
       ? <p key={w.code + w.message} className="c-banner c-banner-ok">{w.message}</p>
       : <p key={w.code + w.message} role="alert" className="c-banner c-banner-warn">{w.message}</p>)}
-    {plan.steps.some((s) => s.bank_name) && <p className="c-note">
-      外幣不跨行轉帳：每一批都在同一家銀行買、存進該行外幣帳戶，最後從同一家匯出。
-      換匯銀行由付款比較決定（你選的電匯方案，或目前最便宜、你有帳戶的銀行）；估計台幣已加上該行相對牌告平均的差價。</p>}
     <div className="c-table-wrap"><table className="c-table">
       <thead><tr><th>換匯日</th><th>用途</th><th>在哪家換</th><th>金額</th><th>估計台幣</th><th>最晚安全日</th><th>提示</th></tr></thead>
       <tbody>{plan.steps.map((s) => <tr key={`${s.obligation_id}-${s.date}`} className={s.urgent ? 'c-urgent' : undefined}>
@@ -278,7 +326,7 @@ function FxEventPanel({ current, onReplanned }: { current: string | undefined; o
 
   return <section className="c-panel">
     <div className="c-head"><h2>模擬匯率變動</h2><span className="c-tag">Demo</span></div>
-    <p className="c-muted">輸入新的 USD 賣出價，Agent 會重新讀取款項與資金、重算換匯步驟與台幣估算，並產生通知。只影響你的示範工作階段。</p>
+    <p className="c-muted">輸入新賣出價，Agent 會重新規劃（僅示範）。</p>
     <form className="c-form" onSubmit={submit}>
       <label>新的賣出價<input inputMode="decimal" value={ask} placeholder={current ?? '31.7'}
         onChange={(e) => setAsk(e.target.value)} /></label>
@@ -308,8 +356,11 @@ export function FxPage() {
   const [version, setVersion] = useState(0)
   const [pending, setPending] = useState<string | null>(null)
 
+  const [forecast, setForecast] = useState<Forecast | null>(null)
+
   const loadHistory = useCallback(() => {
     setHistory({ status: 'loading' })
+    getForecast().then((r) => setForecast(r.data)).catch(() => setForecast(null))
     getHistory().then((r) => setHistory({ status: 'ready', data: r.data }))
       .catch((e) => setHistory({ status: 'error', message: errorText(e) }))
   }, [])
@@ -329,7 +380,7 @@ export function FxPage() {
     {pending && <p role="status" className="c-banner c-banner-ok">{pending} <Link to="/notifications">查看通知</Link></p>}
     {history.status === 'loading' && <p role="status">正在載入匯率…</p>}
     {history.status === 'error' && <Retry message={history.message} onRetry={loadHistory} />}
-    {history.status === 'ready' && <RatePanel history={history.data} />}
+    {history.status === 'ready' && <RatePanel history={history.data} forecast={forecast} />}
     <PlanPanel key={version} onSaved={loadHistory} />
     <FxEventPanel current={history.status === 'ready' ? history.data.current?.ask : undefined} onReplanned={refresh} />
   </div>

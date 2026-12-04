@@ -209,7 +209,7 @@ function AllocationPanel({ accounts }: { accounts: Account[] }) {
 
   return <section className="b-panel" aria-labelledby="b-allocation">
     <h2 id="b-allocation">既有外幣分配與待換金額</h2>
-    <p className="b-muted">依截止日由早到晚，把同幣別存款分給各筆款項；同一筆錢不會重複使用。剩下的「待換」就是還需要換匯或另外籌措的金額。</p>
+    <p className="b-muted">依截止日先後分配，同一筆錢不重複使用。</p>
     {usable.length > 0 && <fieldset className="b-choose"><legend>要動用的外幣帳戶</legend>
       {usable.map((a) => <label className="b-check" key={a.id}>
         <input type="checkbox" checked={selected === null || selected.includes(a.id)} onChange={() => toggle(a.id)} />

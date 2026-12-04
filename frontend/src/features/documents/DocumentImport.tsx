@@ -425,7 +425,7 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
   return (
     <section className="a-panel" aria-labelledby="document-import-title">
       <h2 id="document-import-title">匯入繳費文件</h2>
-      <p className="a-muted">上傳 PDF／JPEG／PNG，AI 會整理成待確認草稿；確認前不會建立款項，檔案內容不會保存。</p>
+      <p className="a-muted">上傳 PDF／JPEG／PNG，AI 整理成草稿，確認後才建立款項。</p>
       <form className="a-form" onSubmit={importDocuments}>
         <div
           className={`a-upload${dragging ? ' is-dragging' : ''}${files.length ? ' has-files' : ''}`}
