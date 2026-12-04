@@ -49,7 +49,7 @@ def confirm_huanan_draft(
         scope = cast(PostgresUserDrafts, drafts)
         return load_draft_inputs(
             scope.session, _linked_user(scope), UUID(snapshot.obligation_id), snapshot.option_id,
-            now=clock(), lock_funding=True,
+            now=clock(), for_confirmation=True,
         )
 
     return confirm_mock_draft(store, user_id, request, load_inputs=load, clock=clock)
