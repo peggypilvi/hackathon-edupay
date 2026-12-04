@@ -707,3 +707,7 @@ D 沿用 `GET /huanan/transactions`，僅提供已連結的模擬華南客戶在
 - **相容性**：API、資料表、契約都不變。`reasoner` 欄位值維持 `bedrock`／`bedrock→deterministic`。前端標籤從「Bedrock 示範提醒」改為「AI 說明（Bedrock）」。
 - **驗證**：`tests/integration/test_fx_agent_api.py` 以腳本 Gateway 測試正常迴圈（含程式碼框 JSON、未知／交易工具被拒、只送 text 區塊、`synthetic=True`、必要工具補跑），以及三種退回情況：亂編數字、非 JSON、用完輪數。後端全套 314 passed、6 skipped。**尚未實際呼叫 AWS。**
 - **B 確認（2026-12-04）：同意 B 的工具結果可以送出。**`read_funding_allocation` 只有款項 id、帳戶 id、幣別、金額與缺口；`check_cashflow` 只有各月台幣合計與缺口，都不含帳號、銀行名稱或帳戶暱稱。同意 C 的條件：AWS 模式只在 D 協調的 Demo 時段、以合成資料操作時開啟。
+- **B 提醒 C、D（2026-12-04 11:40）：目前 Demo 環境沒有開 AI 說明，錄影前請開啟並驗證。**B 查了正在跑的 AWS 模式 API：`BEDROCK_MODE=aws`，但沒有設 `C_AGENT_LLM`；`agent_runs` 共 26 筆，`reasoner` 全是 `deterministic`，一次都沒有走過 Bedrock。影片 115–145 秒若要呈現「AI 通知舊值→新值」，請：
+  1. D 在協調好的 Bedrock 時段，於 API 環境加上 `C_AGENT_LLM=enabled` 後重建 API（全隊同一時間只跑一個 Bedrock 程序，1 RPS 以內）。
+  2. C 觸發**新的**事件（重送同一事件會沿用舊結果），確認畫面顯示「AI 說明（Bedrock）」、API 回應的 `reasoner` 為 `bedrock`，「AI 通知」頁的 Agent 執行紀錄列出模型選的工具。
+  3. 錄影請用乾淨帳號：今天測試帳號留有 USD 33.5 的模擬匯率事件，會讓走勢圖的「目前」虛線停在 33.5。
