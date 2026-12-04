@@ -82,6 +82,8 @@ bash tests/e2e/run_h2_review.sh --serve
 
 開啟命令輸出的網址。這個工作區以訪客起步，與平時 `make up` 的資料庫分開。按 **Ctrl-C** 結束，重新執行即取得乾淨工作區。候選 H2 遷移只在這套環境啟用。平時 Compose 資料庫保留原有資料。
 
+在同一網址的「繳費管理」上傳專案原始合成 PDF，可重放 01–06、11–16 或 07 的固定抽取結果。要驗證從文件到華南匯款，可先上傳 `fixtures/documents/synthetic/07_wire_instructions.pdf`，確認 USD 3,000 草稿，連結模擬華南帳戶並在付款方案選擇華南，再回華南頁建立模擬匯款草稿。確認後在繳費管理標記已收款，即可查看 H3 和 H4 的更新。這套流程使用 Mock，畫面會標示固定抽取結果。
+
 若本機已安裝 Python Playwright 與 Chromium，可自動重放 A–D 流程：
 
 ```sh

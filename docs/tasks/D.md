@@ -10,6 +10,7 @@ D 維護華南模擬服務、共用 App、Docker Compose、Alembic、CI 與 Bedr
 - [x] H1 模擬連結、訪客可查看的模擬報價、優惠資格與期限、費用明細、與最低可行方案的差額。金額使用 B 的成本引擎。
 - [x] H2 草稿、確認服務、PostgreSQL 儲存、HTTP 與前端。已在隔離環境啟用候選遷移並驗證。檢查收款來源、付款方案、資金與計畫版本、報價期限、兩次核對及同款項防重複。確認僅寫入模擬結果。
 - [x] 可重跑的 A–D Chrome 驗收與可重置的隔離 Demo。新增 CI 的隔離 PostgreSQL 與華南前端測試步驟。[Demo 操作](../DEMO.md)
+- [x] 隔離 Demo 可從原始合成 PDF 重放固定抽取結果並進入 A–D 流程，頁面揭露資料模式。Chrome 驗證 01–06 批次回傳五筆款項、未登錄文件不套用樣本、07 建立 USD 3,000 草稿，以及補助重算到 H2/H3/H4。[Demo 操作](../DEMO.md)
 - [x] 共用 Bedrock Gateway、Mock 及 AWS adapter、單程序限流與最小單次文字推論測試。[AWS 維運](D_HUANAN_INTEGRATION.md)
 
 ## 共用環境啟用前

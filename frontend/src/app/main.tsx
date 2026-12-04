@@ -25,6 +25,9 @@ type View = typeof views[number]
 
 function WorkspacePage({ view }: { view: View }) {
   if (view.path === 'payments') return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>
+    {import.meta.env.VITE_DEMO_DOCUMENT_REPLAY === 'true' && <p className="intro">
+      隔離 Demo 使用合成 PDF 的固定抽取結果。請上傳專案原始樣本 01–06、07 或 11–16，其他文件可手動輸入。
+    </p>}
     <PaymentsWorkspace />
   </>
   if (view.path === 'funding') return <><h1>{view.title}</h1><p className="intro">{view.summary}</p>

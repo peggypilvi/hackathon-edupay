@@ -24,3 +24,5 @@ AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已�
 AWS 共用基礎設施由 D 維護。Gateway Mock、佇列、重試及快取已有離線驗證。AWS adapter 已以非金融合成文字在 Sandbox 實測 1 次成功（us-west-2，Claude Haiku 4.5；見 AWS_SETUP），Region／主要模型與合成金融資料規則待確認；A/C 使用 [Agent 設計](AGENT_DESIGN.md) 接入。
 
 D 可用 [Demo 操作](DEMO.md) 重建乾淨環境並自動驗收。隔離 PostgreSQL 305 項通過，Chrome 已驗證補助重算、匯款草稿及異常情境。CI 步驟已更新，遠端執行與共用 H2 啟用仍待團隊。
+
+隔離 Demo 已接合成 PDF 固定結果重放。Chrome 驗證 01–06 批次匯入、07 建立 USD 3,000 草稿，以及補助重算與華南付款。詳見 [Demo 操作](DEMO.md)。
