@@ -173,14 +173,12 @@ function ForecastPanel({ forecast }: { forecast: Forecast }) {
   const offset = esunToday ? 0 : -1
   const rows = HORIZONS.map((hz) => ({ ...hz, p: pts[hz.index + offset] })).filter((r) => r.p)
   return <div className="c-forecast">
-    <h3>匯率預測區間 <span className="c-tag">50% 區間・非保證</span></h3>
+    <h3>匯率預測區間</h3>
     <dl className="c-stats">
       {esunToday && <div><dt>今天（玉山預測）</dt><dd>{esunToday.ask_low} – {esunToday.ask_high}</dd></div>}
       {rows.map((r) => <div key={r.label}><dt>{r.label}（{r.p.date}）</dt>
         <dd>{r.p.ask}<small className="c-fc-range"> {r.p.ask_low} – {r.p.ask_high}</small></dd></div>)}
     </dl>
-    <p className="c-note">來源：{forecast.sources?.map((src, i) => <span key={src.name}>{i ? '・' : ''}
-      <a href={src.url} target="_blank" rel="noreferrer" title={src.detail}>{shortSource(src.name)}</a>（{src.published.slice(5)}）</span>)}</p>
   </div>
 }
 
@@ -205,18 +203,27 @@ function RatePanel({ history, forecast }: { history: History; forecast: Forecast
         <strong>{current.reference.mid}</strong><small>{current.reference.provider}</small></div>}
     </div> : <p className="c-muted">目前沒有 USD 匯率。</p>}
     <Chart history={history} forecast={forecast} />
-    {range.available ? <dl className="c-stats">
+    {range.available ? <details className="c-more">
+      <summary>近 {range.window_days} 日統計</summary>
+      <dl className="c-stats">
       <div><dt>近 {range.window_days} 日平均</dt><dd>{range.mean}</dd></div>
       <div><dt>標準差</dt><dd>{range.stdev}</dd></div>
       <div><dt>P10 – P90</dt><dd>{range.p10} – {range.p90}</dd></div>
       <div><dt>最低 – 最高</dt><dd>{range.min} – {range.max}</dd></div>
       {range.current_percentile_position && <div><dt>目前位置</dt>
         <dd>區間的 {Math.round(Number(range.current_percentile_position))}%</dd></div>}
-    </dl> : <p className="c-muted">{range.reason}</p>}
+      </dl>
+    </details> : <p className="c-muted">{range.reason}</p>}
     {forecast && <ForecastPanel forecast={forecast} />}
-    {history.source === 'cbc'
-      ? <p className="c-note">走勢圖：央行收盤＋半價差，至 {history.data_until}{history.source_url && <> · <a href={history.source_url} target="_blank" rel="noreferrer">來源</a></>}</p>
-      : history.note && <p className="c-note">走勢圖：{history.note}</p>}
+    {/* 資料來源收進下拉選單：預測區間的來源與走勢圖的來源 */}
+    <details className="c-more">
+      <summary>資料來源</summary>
+      {forecast?.available && forecast.sources && forecast.sources.length > 0 && <p className="c-note">預測：{forecast.sources.map((src, i) => <span key={src.name}>{i ? '・' : ''}
+        <a href={src.url} target="_blank" rel="noreferrer" title={src.detail}>{shortSource(src.name)}</a>（{src.published.slice(5)}）</span>)}</p>}
+      {history.source === 'cbc'
+        ? <p className="c-note">走勢圖：央行收盤＋半價差，至 {history.data_until}{history.source_url && <> · <a href={history.source_url} target="_blank" rel="noreferrer">來源</a></>}</p>
+        : history.note && <p className="c-note">走勢圖：{history.note}</p>}
+    </details>
   </section>
 }
 

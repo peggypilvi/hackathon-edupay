@@ -110,7 +110,7 @@
 .a-confirm { align-items: flex-start !important; white-space: normal !important; }
 .a-confirm input { margin-top: .2rem; }
 /* Remove a proposed obligation on the confirm page */
-.a-item-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
+.a-item-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4rem .75rem; }
 .a-item-actions .a-muted { font-size: .82rem; }
 .a-review .a-remove { padding: .3rem .85rem; font-size: .85rem; color: #9a1f32; background: #fff; border: 1px solid #e9b8bf; border-radius: 999px; cursor: pointer; }
 .a-review .a-remove:hover { background: #fde8ea; }
@@ -139,3 +139,16 @@
 @media (max-width: 600px) {
   .a-panel { padding: 1rem; }
 }
+
+/* 每筆款項／抵扣／收入是一張有底色的卡片，標題做成標籤，讓一長串欄位比較好分辨 */
+.a-review fieldset:not(fieldset fieldset) {
+  padding: 1rem 1.1rem 1.1rem; background: #fff6f7; border-color: #f1d4d8; border-radius: .75rem;
+}
+.a-review fieldset:not(fieldset fieldset) > legend {
+  padding: .2rem .8rem; border-radius: 999px; background: var(--accent, #b3000e); color: #fff; font-size: .9rem;
+}
+.a-review fieldset fieldset { background: #fff; }
+.a-review fieldset input { background: #fff; }
+/* 長標籤不換行：佔兩欄 */
+.a-review .a-label-wide { grid-column: span 2; white-space: nowrap; }
+@media (max-width: 640px) { .a-review .a-label-wide { grid-column: 1 / -1; white-space: normal; } }

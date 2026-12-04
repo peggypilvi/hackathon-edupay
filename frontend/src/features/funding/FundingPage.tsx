@@ -43,16 +43,32 @@ function Retry({ message, onRetry }: { message: string; onRetry: () => void }) {
 
 function SummaryTiles({ summary }: { summary: FundingSummary }) {
   const balances = Object.entries(summary.balances_by_currency)
-  return <div className="b-tiles">
-    {balances.length === 0 && <p className="b-muted">還沒有可用存款。新增手動帳戶或連結模擬銀行。</p>}
-    {balances.map(([currency, amount]) => <div className="b-tile" key={currency}>
-      <span>{currency} 可用存款</span><strong>{money(amount)}</strong></div>)}
-    {summary.credit_limits.map((card) => <div className="b-tile b-tile-credit" key={card.account_id}>
-      <span>信用卡可用額度（不算資產）</span><strong>{money(card.available_amount, card.currency)}</strong></div>)}
-    {(summary.locked_deposits ?? []).map((d) => <div className="b-tile b-tile-credit" key={d.account_id}>
-      <span>定存 {d.maturity_date} 到期（尚不可用）</span><strong>{money(d.amount, d.currency)}</strong></div>)}
-    {Object.entries(summary.reserved_by_currency ?? {}).map(([currency, amount]) => <div className="b-tile b-tile-credit" key={`r-${currency}`}>
-      <span>{currency} 保留不動用</span><strong>{money(amount)}</strong></div>)}
+  const locked = summary.locked_deposits ?? []
+  const reserved = Object.entries(summary.reserved_by_currency ?? {})
+  const hasOthers = summary.credit_limits.length + locked.length + reserved.length > 0
+  return <div className="b-funds">
+    <div className="b-funds-group">
+      <h3 className="b-funds-label">可用存款</h3>
+      <div className="b-funds-tiles">
+        {balances.length === 0 && <p className="b-muted">還沒有可用存款。新增手動帳戶或連結模擬銀行。</p>}
+        {balances.map(([currency, amount], index) => <div className={`b-fund b-tone-${index % 4}`} key={currency}>
+          <span className="b-fund-cur">{currency}</span><strong>{money(amount)}</strong></div>)}
+      </div>
+    </div>
+    {hasOthers && <div className="b-funds-group">
+      <h3 className="b-funds-label">不計入可用資金</h3>
+      <div className="b-funds-tiles">
+        {summary.credit_limits.map((card) => <div className="b-other" key={card.account_id}>
+          <span className="b-other-head">信用卡可用額度<em>不算資產</em></span>
+          <strong>{money(card.available_amount, card.currency)}</strong></div>)}
+        {locked.map((d) => <div className="b-other" key={d.account_id}>
+          <span className="b-other-head">定存 {d.maturity_date} 到期<em>尚不可用</em></span>
+          <strong>{money(d.amount, d.currency)}</strong></div>)}
+        {reserved.map(([currency, amount]) => <div className="b-other" key={`r-${currency}`}>
+          <span className="b-other-head">{currency} 保留不動用<em>保留</em></span>
+          <strong>{money(amount, currency)}</strong></div>)}
+      </div>
+    </div>}
   </div>
 }
 
@@ -101,14 +117,10 @@ function AccountRow({ account, cards, onDelete, onEdit, busy }: {
   account: Account; cards: CardRef[]; onDelete: (a: Account) => void; onEdit: (a: Account) => void; busy: boolean
 }) {
   const inactive = account.status !== 'active'
-  const details = accountDetails(account, cards)
   const ageDays = account.as_of ? (Date.now() - new Date(account.as_of).getTime()) / 86_400_000 : 0
   return <li className={inactive ? 'b-inactive' : undefined}>
     <div className="b-row-main">
       <strong>{account.nickname || account.bank_code}</strong>
-      <span>{account.nickname ? `${account.bank_code} · ` : ''}{accountTypeNames[account.type]} · {account.source === 'manual' ? '手動輸入' : '模擬連結'}
-        {account.as_of && ` · 更新於 ${localDate(account.as_of)}`}</span>
-      {details.length > 0 && <span>{details.join(' · ')}</span>}
       {inactive && <span className="b-tag b-tag-warn">授權{account.status === 'revoked' ? '已撤銷' : '已過期'}，不計入資金</span>}
       {account.source === 'manual' && ageDays > STALE_DAYS && <span className="b-tag b-tag-warn">餘額超過 {STALE_DAYS} 天未更新，請確認</span>}
       {account.source === 'mock' && account.bank_code === 'HNCB' && <Transactions account={account} />}
@@ -146,7 +158,7 @@ function MockConnect({ summary, onChanged }: { summary: FundingSummary; onChange
           <span>{c.status === 'active' ? `授權有效至 ${localDate(c.expires_at)}` : c.status === 'revoked' ? '已撤銷' : '已過期'}
             {c.last_synced_at && ` · 同步於 ${localDate(c.last_synced_at)}`}</span></div>
         {c.status === 'active'
-          ? <button type="button" className="b-secondary" disabled={busy}
+          ? <button type="button" className="b-secondary b-nowrap" disabled={busy}
               onClick={() => run(() => api(`/connections/${c.id}`, { method: 'DELETE' }))}>撤銷授權</button>
           : <span className="b-tag b-tag-warn">不計入資金</span>}
       </li>)}
@@ -337,7 +349,7 @@ export function FundingPage() {
   return <div className="b-page">
     {planUpdate && <PlanUpdateBanner update={planUpdate} onClose={() => setPlanUpdate(null)} />}
     <section className="b-panel" aria-labelledby="b-funds">
-      <h2 id="b-funds">可用資金</h2>
+      <h2 id="b-funds">總可用資金</h2>
       <SummaryTiles summary={summary} />
     </section>
 

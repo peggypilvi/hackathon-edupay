@@ -69,6 +69,7 @@ type Review = {
 type ExistingObligation = { id: string; name: string; currency: string; due_date: string; net_amount: string }
 
 // The only recipient keys the remittance draft (H2) reads.
+const NOTHING_EXTRACTED = 'No structured items were extracted; enter data manually.'
 const RECIPIENT_FIELDS: { key: string; label: string }[] = [
   { key: 'recipient_name', label: '收款人名稱' },
   { key: 'recipient_bank_code', label: '收款銀行代碼（SWIFT／銀行代碼）' },
@@ -458,7 +459,7 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
         </div>
         {/* Filling any manual field replaces AI extraction, so the manual form stays tucked away. */}
         <details className="a-manual">
-          <summary>沒有文件？手動輸入款項</summary>
+          <summary>手動輸入款項</summary>
           <p className="a-muted">填寫任一款項、抵扣或收入欄位時，會以手動內容為準，不再由 AI 辨識上傳的文件。</p>
         <div className="a-fields">
           <label>款項名稱<input value={name} onChange={(event) => setName(event.target.value)} /></label>
@@ -475,7 +476,7 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
           <label>預計收入日<input type="date" value={incomeDate} onChange={(event) => setIncomeDate(event.target.value)} /></label>
         </div>
         </details>
-        <button className="a-primary" disabled={busy}>{busy ? '處理中…' : '建立待確認草稿'}</button>
+        <button className="a-primary" disabled={busy}>{busy ? '處理中…' : '建立草稿'}</button>
       </form>
 
       {error && <p role="alert" className="a-error">{error}</p>}
@@ -494,7 +495,6 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
               <button type="button" className="a-remove" onClick={() => removeObligation(index)}>
                 移除此款項
               </button>
-              <span className="a-muted">AI 抽錯或重複時使用（例如已包含在其他帳單內的費用）。</span>
             </div>
             {alsoIn.length > 0 && <p className="a-muted">這筆款項也出現在：{alsoIn.join('、')}（已合併為一筆）。</p>}
             <label>名稱<input value={item.name} onChange={(event) => updateObligation(index, { name: event.target.value })} /></label>
@@ -512,10 +512,8 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
                 })} />{label}</label>)}
               {!item.allowed_methods.length && <p className="a-error">請至少勾選一種付款方式。</p>}
             </fieldset>
-            {RECIPIENT_FIELDS.map(({ key, label }) => <label key={key}>{label}
+            {RECIPIENT_FIELDS.map(({ key, label }) => <label key={key} className={key === 'recipient_bank_code' ? 'a-label-wide' : undefined}>{label}
               <input value={item.recipient_details?.[key] ?? ''} onChange={(event) => updateRecipient(index, key, event.target.value)} /></label>)}
-            {!RECIPIENT_FIELDS.every(({ key }) => item.recipient_details?.[key]) && <p className="a-muted">
-              文件沒有寫明的收款資料請自行輸入；華南模擬匯款草稿需要收款人、銀行代碼、帳號與參考編號。</p>}
             <Sources evidence={item.evidence} names={names} />
           </fieldset>
         }
@@ -528,7 +526,6 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
             <legend>抵扣 {index + 1}{target ? `：從「${target}」扣除` : ''}</legend>
             <label>金額<input inputMode="decimal" value={item.amount} onChange={(event) => updateDeduction(index, { amount: event.target.value })} /></label>
             <label>幣別<input value={item.currency} maxLength={3} onChange={(event) => updateDeduction(index, { currency: event.target.value.toUpperCase() })} /></label>
-            {item.condition && <p className="a-muted">條件：{item.condition}</p>}
             <label className="a-check a-confirm"><input type="checkbox" checked={item.effective_status === 'confirmed'}
               onChange={(event) => updateDeduction(index, { effective_status: event.target.checked ? 'confirmed' : 'pending_review' })} />
               抵扣已確定生效（勾選後會從應繳金額扣除；條件未達成請勿勾選）</label>
@@ -544,79 +541,21 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
             <label>金額<input inputMode="decimal" value={item.amount} onChange={(event) => updateIncome(index, { amount: event.target.value })} /></label>
             <label>幣別<input value={item.currency} maxLength={3} onChange={(event) => updateIncome(index, { currency: event.target.value.toUpperCase() })} /></label>
             <label>預計日期<input type="date" value={item.expected_date ?? ''} onChange={(event) => updateIncome(index, { expected_date: event.target.value || null })} /></label>
-            {item.condition && <p className="a-muted">條件：{item.condition}</p>}
-            <label className="a-check"><input type="checkbox" checked={item.status === 'confirmed'}
-              onChange={(event) => updateIncome(index, { status: event.target.checked ? 'confirmed' : 'pending_review' })} />
-              確認此收入</label>
             <Sources evidence={item.evidence} names={names} />
           </fieldset>
-        }
-
-        const renderExcluded = (index: number) => {
-          const item = review.data.excluded[index]
-          const fields = item.candidate_data
-          const kind = EXCLUDED_KIND[item.item_type ?? ''] ?? '項目'
-          const amount = fields.gross_amount ?? fields.amount
-          const title = fields.name ?? (item.item_type === 'deduction' ? '抵扣' : kind)
-          const needsTarget = item.item_type === 'deduction' && !fields.obligation_id
-          const complete =
-            (item.item_type === 'obligation' && Boolean(fields.name && fields.currency && fields.gross_amount && fields.due_date))
-            || (item.item_type === 'deduction' && Boolean(fields.amount && fields.currency))
-            || (item.item_type === 'income' && Boolean(fields.name && fields.amount && fields.currency))
-          const canRestore = complete && (!needsTarget || Boolean(linkTargets[index]))
-          const targets = [
-            ...review.data.proposed_obligations.filter((o) => o.id && o.currency === fields.currency)
-              .map((o) => ({ id: o.id as string, label: `${o.name}（本次草稿，截止 ${o.due_date}）` })),
-            ...existing.filter((o) => o.currency === fields.currency)
-              .map((o) => ({ id: o.id, label: `${o.name}（已確認，截止 ${o.due_date}，應繳 ${o.currency} ${formatMoney(o.net_amount)}）` })),
-          ]
-          return <div className="a-excluded" key={`${item.source_document_id ?? 'manual'}-${index}`}>
-            <div className="a-excluded-head">
-              <span className="a-tag">{kind}</span>
-              <strong>{title}</strong>
-              {amount && <span className="a-excluded-amount">{fields.currency ?? ''} {formatMoney(amount)}</span>}
-            </div>
-            <p className="a-excluded-reason">不列入的原因：{item.reason}</p>
-            {fields.condition && <p className="a-muted">條件：{fields.condition}</p>}
-            <Sources evidence={item.evidence} names={names} />
-            {item.item_type && <details className="a-restore">
-              <summary>判斷錯了？把這筆加回草稿</summary>
-              {!complete
-                ? <p className="a-muted">AI 沒有抽出足夠的資料（例如金額或截止日），無法直接加回；請改用「手動輸入款項」建立。</p>
-                : <>
-                  <p className="a-muted">
-                    {item.item_type === 'deduction'
-                      ? '加回後會成為一筆待確認的抵扣；確認匯入時仍要勾選「抵扣已確定生效」，才會從應繳金額扣除。'
-                      : `加回後會成為一筆${kind}，確認匯入時才會建立。`}
-                  </p>
-                  {needsTarget && <label>要從哪一筆款項扣除？
-                    <select value={linkTargets[index] ?? ''} onChange={(event) => setLinkTargets({ ...linkTargets, [index]: event.target.value })}>
-                      <option value="">請選擇款項</option>
-                      {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                    </select></label>}
-                  {needsTarget && !targets.length && <p className="a-muted">沒有同幣別的款項可以扣除。</p>}
-                  <button type="button" className="a-secondary" disabled={!canRestore} onClick={() => restoreExcluded(index)}>
-                    加回草稿
-                  </button>
-                </>}
-            </details>}
-          </div>
         }
 
         const renderGroupItems = (group: Group) => <>
           {group.obligations.map(renderObligation)}
           {group.deductions.map(renderDeduction)}
           {group.incomes.map(renderIncome)}
-          {group.excluded.length > 0 && <section className="a-excluded-list">
-            <h4>不列入的項目（{group.excluded.length}）</h4>
-            <p className="a-muted">這些內容不會建立款項、抵扣或收入，只供你核對。若判斷錯了，可以展開把它加回草稿。</p>
-            {group.excluded.map(renderExcluded)}
-          </section>}
         </>
 
         return <div className="a-review">
         <h3>確認抽取內容</h3>
-        {review.data.validation_errors.map((item) => <p role="alert" className="a-error" key={item}>{item}</p>)}
+        {/* 「沒抽到任何項目」已由下一行的中文提示說明，不再重複顯示後端的英文訊息 */}
+        {review.data.validation_errors.filter((item) => item !== NOTHING_EXTRACTED)
+          .map((item) => <p role="alert" className="a-error" key={item}>{item}</p>)}
         {!review.data.proposed_obligations.length && <p>沒有可確認的款項，請補上手動資料後重新匯入。</p>}
         {separated
           ? groups.map((group) => {
@@ -630,7 +569,6 @@ export function DocumentImport({ onConfirmed }: { onConfirmed?: () => void }) {
                 <strong>{group.title}</strong>
                 <span className="a-muted">
                   {count ? `${count} 筆待確認` : '沒有抽出款項、抵扣或收入'}
-                  {group.excluded.length ? `，${group.excluded.length} 筆不列入` : ''}
                 </span>
               </header>
               {renderGroupItems(group)}
