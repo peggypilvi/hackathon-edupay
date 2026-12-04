@@ -28,6 +28,7 @@ from app.modules.documents.service import (
     store_extraction,
 )
 from app.modules.payments.planning import replan_after_document_confirmed
+from app.modules.payments.service import current_user_revision
 from app.shared.contracts import Envelope
 
 router = APIRouter(prefix="/api/v1", tags=["documents"])
@@ -125,6 +126,22 @@ def _draft_with_sources(draft: ImportDraft, document_ids: list[UUID]) -> ImportD
             "excluded": excluded,
             "evidence": evidence_with_source(draft.evidence),
         }
+    )
+
+
+@router.get("/documents")
+def list_documents(
+    user_id: UUID = Depends(require_user_id),
+    session: Session = Depends(database_session),
+) -> Envelope[list[dict]]:
+    """File names of the user's uploads, so pages can label document sources. File contents are
+    never stored, so there is nothing else to return."""
+    rows = session.scalars(
+        select(Document).where(Document.user_id == user_id).order_by(Document.created_at, Document.id)
+    ).all()
+    return Envelope(
+        data=[{"id": str(row.id), "filename": row.filename} for row in rows],
+        revision=current_user_revision(session, user_id),
     )
 
 
