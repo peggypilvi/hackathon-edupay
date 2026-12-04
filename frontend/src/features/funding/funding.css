@@ -110,3 +110,5 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .b-ineligible { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .35rem; }
 .b-ineligible li { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; font-size: .92rem; }
 .b-ineligible span { color: #8a4b00; }
+.b-fx-panel > summary { cursor: pointer; list-style: revert; }
+.b-fx-panel[open] > summary { margin-bottom: .6rem; }

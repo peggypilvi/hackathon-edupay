@@ -4,13 +4,13 @@ import { ensureSession } from '../shared/api'
 import hncbLogo from '../assets/hncb-logo.png'
 
 export const views = [
-  { path: 'dashboard', title: '總覽', summary: '查看付款時程、已準備的資金和參考匯率。' },
-  { path: 'payments', title: '繳費管理', summary: '查看示範款項與繳費期限。' },
-  { path: 'funding', title: '資金與現金流', summary: '連結帳戶、看既有外幣能付掉多少，以及未來 12 個月台幣夠不夠。' },
-  { path: 'comparison', title: '付款方案', summary: '比較電匯、信用卡等方式的完整台幣成本、到帳日與最晚付款日。' },
-  { path: 'fx', title: '智慧換匯', summary: '看匯率歷史區間，依風險偏好產生在最晚安全日前完成的分批換匯時程。' },
-  { path: 'notifications', title: 'AI 通知', summary: '文件、匯率或資金變動後，Agent 重新規劃的舊值、新值與建議行動。' },
-  { path: 'huanan', title: '華南金融服務', summary: '模擬報價、帳戶連結及交易確認的整合入口。' },
+  { path: 'dashboard', title: '總覽', summary: '' },
+  { path: 'payments', title: '繳費管理', summary: '款項與繳費期限。' },
+  { path: 'funding', title: '資金與現金流', summary: '帳戶、既有外幣與 12 個月台幣現金流。' },
+  { path: 'comparison', title: '付款方案', summary: '各種付款方式的台幣總成本。' },
+  { path: 'fx', title: '智慧換匯', summary: '匯率走勢與分批換匯時程。' },
+  { path: 'notifications', title: 'AI 通知', summary: '變動後的重新規劃與建議。' },
+  { path: 'huanan', title: '華南金融服務', summary: '模擬報價、帳戶連結與匯款。' },
 ] as const
 
 type SessionState = 'loading' | 'ready' | 'error'

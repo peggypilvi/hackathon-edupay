@@ -159,6 +159,8 @@ function Chart({ history, forecast }: { history: History; forecast: Forecast | n
   </figure>
 }
 
+const shortSource = (name: string) => name.startsWith('玉山') ? '玉山' : name.startsWith('ING') ? 'ING' : name.startsWith('MUFG') ? 'MUFG' : name.startsWith('中央銀行') ? '央行波動' : name
+
 const HORIZONS = [
   { label: '1 個月後', index: 21 }, { label: '3 個月後', index: 63 },
   { label: '6 個月後', index: 126 }, { label: '1 年後', index: 252 },
@@ -177,10 +179,8 @@ function ForecastPanel({ forecast }: { forecast: Forecast }) {
       {rows.map((r) => <div key={r.label}><dt>{r.label}（{r.p.date}）</dt>
         <dd>{r.p.ask}<small className="c-fc-range"> {r.p.ask_low} – {r.p.ask_high}</small></dd></div>)}
     </dl>
-    <p className="c-note">數字為銀行賣出價估計（銀行間價＋目前買賣價差一半）。{forecast.method}</p>
-    <ul className="c-fc-sources">{forecast.sources?.map((s) => <li key={s.name}>
-      <a href={s.url} target="_blank" rel="noreferrer">{s.name}</a>（{s.published}）：{s.detail}</li>)}</ul>
-    {forecast.disclaimer && <p className="c-note">{forecast.disclaimer}</p>}
+    <p className="c-note">來源：{forecast.sources?.map((src, i) => <span key={src.name}>{i ? '・' : ''}
+      <a href={src.url} target="_blank" rel="noreferrer" title={src.detail}>{shortSource(src.name)}</a>（{src.published.slice(5)}）</span>)}</p>
   </div>
 }
 
@@ -213,9 +213,10 @@ function RatePanel({ history, forecast }: { history: History; forecast: Forecast
       {range.current_percentile_position && <div><dt>目前位置</dt>
         <dd>區間的 {Math.round(Number(range.current_percentile_position))}%</dd></div>}
     </dl> : <p className="c-muted">{range.reason}</p>}
-    {range.disclaimer && <p className="c-note">{range.disclaimer}</p>}
     {forecast && <ForecastPanel forecast={forecast} />}
-    {history.note && <p className="c-note">走勢圖：{history.note}{history.source_url && <> <a href={history.source_url} target="_blank" rel="noreferrer">資料來源</a></>}</p>}
+    {history.source === 'cbc'
+      ? <p className="c-note">走勢圖：央行收盤＋半價差，至 {history.data_until}{history.source_url && <> · <a href={history.source_url} target="_blank" rel="noreferrer">來源</a></>}</p>
+      : history.note && <p className="c-note">走勢圖：{history.note}</p>}
   </section>
 }
 
@@ -234,9 +235,6 @@ function PlanView({ plan }: { plan: FxPlan }) {
     {plan.warnings.map((w) => w.code === 'NO_FX_NEEDED'
       ? <p key={w.code + w.message} className="c-banner c-banner-ok">{w.message}</p>
       : <p key={w.code + w.message} role="alert" className="c-banner c-banner-warn">{w.message}</p>)}
-    {plan.steps.some((s) => s.bank_name) && <p className="c-note">
-      外幣不跨行轉帳：每一批都在同一家銀行買、存進該行外幣帳戶，最後從同一家匯出。
-      換匯銀行由付款比較決定（你選的電匯方案，或目前最便宜、你有帳戶的銀行）；估計台幣已加上該行相對牌告平均的差價。</p>}
     <div className="c-table-wrap"><table className="c-table">
       <thead><tr><th>換匯日</th><th>用途</th><th>在哪家換</th><th>金額</th><th>估計台幣</th><th>最晚安全日</th><th>提示</th></tr></thead>
       <tbody>{plan.steps.map((s) => <tr key={`${s.obligation_id}-${s.date}`} className={s.urgent ? 'c-urgent' : undefined}>
@@ -328,7 +326,7 @@ function FxEventPanel({ current, onReplanned }: { current: string | undefined; o
 
   return <section className="c-panel">
     <div className="c-head"><h2>模擬匯率變動</h2><span className="c-tag">Demo</span></div>
-    <p className="c-muted">輸入新的 USD 賣出價，Agent 會重新讀取款項與資金、重算換匯步驟與台幣估算，並產生通知。只影響你的示範工作階段。</p>
+    <p className="c-muted">輸入新賣出價，Agent 會重新規劃（僅示範）。</p>
     <form className="c-form" onSubmit={submit}>
       <label>新的賣出價<input inputMode="decimal" value={ask} placeholder={current ?? '31.7'}
         onChange={(e) => setAsk(e.target.value)} /></label>
