@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ApiError, money } from '../funding/api'
+import { api, ApiError, money } from '../funding/api'
 import { confirmDraft, createSelectedDraft, DraftConfirmationError, type DraftPreview } from './draftApi'
 import { TransactionProgress } from './TransactionProgress'
 import './draft-demo.css'
@@ -49,6 +49,8 @@ export function DraftFlow({ obligationId, linked }: { obligationId: string; link
     setStatus('busy')
     try {
       await confirmDraft(preview)
+      // 華南匯出即視為已付款：B 依選定方案扣帳戶餘額、款項改為已匯出（已標記過則忽略）
+      await api(`/obligations/${encodeURIComponent(obligationId)}/paid`, { method: 'POST' }).catch(() => undefined)
       setStatus('confirmed')
     } catch (error) {
       const code = error instanceof DraftConfirmationError ? error.code : ''

@@ -737,3 +737,91 @@ def clear_selection(session: Session, user_id: UUID, obligation_id: str, *,
         return None
     session.commit()
     return notify_selection_changed(session, user_id)
+
+
+# ---------------------------------------------------------------- 使用者確認已付款
+
+def mark_paid(session: Session, user_id: UUID, obligation_id: str) -> dict:
+    """使用者確認這筆已付款：依選定的付款方式扣帳戶餘額，款項改為已匯出（sent）。
+
+    - 既有外幣：扣分配給這筆款項的同幣別帳戶（最多到方案用掉的 existing_fx_used）。
+    - 這次要拿出的台幣（new_cash_twd）：信用卡扣該卡可用額度；其他方式扣付款銀行的台幣帳戶，
+      不夠再扣其他台幣帳戶。
+    扣款、改狀態、資金版本 +1 在同一個交易，commit 後通知 C 重新規劃。
+    """
+    from app.modules.documents.models import PaymentObligation
+    from app.modules.funding.allocation import usable_asset_accounts
+    from app.modules.funding.money import dec
+    from app.modules.optimizer.costs import card_label
+
+    row = session.scalar(select(PaymentObligation).where(
+        PaymentObligation.id == UUID(obligation_id), PaymentObligation.user_id == user_id).with_for_update())
+    if row is None:
+        raise _not_found("Obligation")
+    if row.status in DONE_STATUSES:
+        raise HTTPException(409, {"code": "ALREADY_PAID", "message": "這筆已標記為已付款。"})
+    selection = get_selection(session, user_id, obligation_id)
+    if selection is None:
+        raise HTTPException(409, {"code": "SELECTION_REQUIRED", "message": "請先在付款方案選定付款方式。"})
+
+    option = selection.get("option") or {}
+    inputs, result = allocation_for(session, user_id)
+    accounts_by_id = {str(a.id): a for a in session.scalars(
+        select(FinancialAccount).where(FinancialAccount.user_id == user_id)).all()}
+    deductions: list[dict] = []
+
+    def take(account: FinancialAccount, amount: Decimal) -> None:
+        account.balance = dec(account.balance) - amount
+        if account.available_amount is not None:
+            account.available_amount = dec(account.available_amount) - amount
+        account.as_of = datetime.now(timezone.utc)
+        deductions.append({"account_id": str(account.id), "name": account.nickname or account.bank_code,
+                           "currency": account.currency, "amount": fmt(amount)})
+
+    # 1. 既有外幣
+    fx_left = dec((option.get("fee_breakdown") or {}).get("existing_fx_used") or 0)
+    for alloc in result.allocations:
+        if fx_left <= 0:
+            break
+        if alloc.obligation_id != obligation_id or alloc.account_id not in accounts_by_id:
+            continue
+        amount = min(alloc.amount, fx_left)
+        take(accounts_by_id[alloc.account_id], amount)
+        fx_left -= amount
+
+    # 2. 這次要拿出的台幣
+    twd_left = dec(selection.get("new_cash_twd") or 0)
+    if twd_left > 0 and selection.get("method") == "card":
+        card = next((a for a in accounts_by_id.values() if a.type == "credit_card"
+                     and card_label({"nickname": a.nickname, "bank_code": a.bank_code}) == selection.get("provider")),
+                    None)
+        if card is not None:
+            card.available_amount = dec(card.available_amount if card.available_amount is not None
+                                        else card.balance) - twd_left
+            card.as_of = datetime.now(timezone.utc)
+            deductions.append({"account_id": str(card.id), "name": card.nickname or card.bank_code,
+                               "currency": card.currency, "amount": fmt(twd_left), "credit": True})
+            twd_left = Decimal("0")
+    elif twd_left > 0:
+        usable = [a for a in usable_asset_accounts(inputs["accounts"], inputs["connections"])
+                  if a["currency"] == "TWD" and a["id"] in accounts_by_id]
+        bank = option.get("bank_id")
+        usable.sort(key=lambda a: (a.get("bank_id") != bank, -dec(a.get("available_amount") or a["balance"])))
+        for item in usable:
+            if twd_left <= 0:
+                break
+            account = accounts_by_id[item["id"]]
+            spendable = dec(account.available_amount if account.available_amount is not None else account.balance) \
+                - dec(account.reserved_amount or 0)
+            amount = min(max(spendable, Decimal("0")), twd_left)
+            if amount > 0:
+                take(account, amount)
+                twd_left -= amount
+
+    row.status = "sent"
+    row.revision += 1
+    _bump(session, user_id)
+    session.commit()
+    return {"obligation_id": obligation_id, "status": "sent", "deductions": deductions,
+            "unfunded_twd": fmt(twd_left) if twd_left > 0 else None,
+            "plan_update": notify_funding_changed(session, user_id)}

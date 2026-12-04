@@ -164,3 +164,11 @@ def post_reference_refresh(user_id: UUID = Depends(require_user_id),
     """手動更新牌告（仍受 TTL 限制，避免頻繁抓取銀行網站）。"""
     from app.modules.optimizer import bank_rates
     return Envelope(data=bank_rates.refresh(session), revision=_rev(session, user_id))
+
+
+@router.post("/obligations/{obligation_id}/paid")
+def post_paid(obligation_id: UUID, user_id: UUID = Depends(require_user_id),
+              session: Session = Depends(database_session)) -> Envelope[dict]:
+    """使用者確認已付款：依選定的付款方式扣帳戶餘額，款項改為已匯出，並重新規劃其他款項。"""
+    data = service.mark_paid(session, user_id, str(obligation_id))
+    return Envelope(data=data, revision=_rev(session, user_id))

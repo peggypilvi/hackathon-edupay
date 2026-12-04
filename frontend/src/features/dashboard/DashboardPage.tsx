@@ -49,7 +49,25 @@ function Step({ n, title, to, state, main, sub }: {
   </Link>
 }
 
-function Flow({ o, options, steps, today, sent }: { o: Obligation; options: OptionsData | null | undefined; steps: PlanStep[]; today: string; sent?: string }) {
+/** 非華南電匯（其他銀行電匯、刷卡、第三方支付）：使用者付完後按「我已付款」，B 依選定方案扣餘額。 */
+function PayStep({ o, method, onPaid }: { o: Obligation; method: string; onPaid: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function pay() {
+    if (!window.confirm(`確認已用「${method}」付清 ${o.name}？會依這個方式扣除帳戶餘額。`)) return
+    setBusy(true); setError('')
+    try { await api(`/obligations/${o.id}/paid`, { method: 'POST' }); onPaid() }
+    catch (caught) { setError(caught instanceof Error ? caught.message : '標記失敗，請重試。'); setBusy(false) }
+  }
+  return <div className="d-step d-todo">
+    <span className="d-step-head"><i>5</i>付款</span>
+    <strong>{o.latest_send_date} 前付款</strong>
+    <button type="button" className="d-pay" disabled={busy} onClick={() => void pay()}>{busy ? '處理中…' : '我已付款'}</button>
+    {error && <small role="alert">{error}</small>}
+  </div>
+}
+
+function Flow({ o, options, steps, today, sent, onPaid }: { o: Obligation; options: OptionsData | null | undefined; steps: PlanStep[]; today: string; sent?: string; onPaid: () => void }) {
   const paid = PAID.includes(o.status) || !!sent
   const sel = options?.selection ?? null
   const best: PaymentOption | undefined = options?.eligible_options?.[0]
@@ -58,12 +76,11 @@ function Flow({ o, options, steps, today, sent }: { o: Obligation; options: Opti
   const method = sel ? `${sel.provider}・${methodNames[sel.method] ?? sel.method}` : best ? `${best.provider}・${methodNames[best.method] ?? best.method}` : '沒有可行方案'
   const next = steps.find((s) => s.date >= today) ?? steps[steps.length - 1]
   const needsFx = sel ? sel.method === 'wire' : best?.method === 'wire'
-  const hncb = (sel?.provider ?? best?.provider ?? '').includes('華南')
   return <li className="d-flow">
     <div className="d-flow-title">
       <strong>{o.name}</strong>
       <span>{money(o.net_amount, o.currency)}・截止 {o.due_date}</span>
-      <span className={paid ? 'd-badge d-badge-ok' : 'd-badge'}>{statusText[o.status] ?? o.status}</span>
+      <span className={paid ? 'd-badge d-badge-ok' : 'd-badge'}>{paid ? (o.status === 'received' ? '已收款' : '已付款') : statusText[o.status] ?? o.status}</span>
     </div>
     <div className="d-steps">
       <Step n={1} title="繳費文件" to="/payments" state="done" main={money(o.net_amount, o.currency)}
@@ -76,9 +93,11 @@ function Flow({ o, options, steps, today, sent }: { o: Obligation; options: Opti
       <Step n={4} title="換匯" to="/fx" state={paid ? 'done' : !needsFx ? 'done' : steps.length ? 'todo' : 'warn'}
         main={!needsFx ? '不需換匯' : next ? `下次 ${next.date}` : '尚未規劃'}
         sub={needsFx && next ? `${money(next.amount, o.currency)}・${next.bank_name ?? ''}・共 ${steps.length} 批` : undefined} />
-      <Step n={5} title="付款" to={`/huanan?obligation=${o.id}`} state={paid ? 'done' : 'todo'}
-        main={sent ?? (paid ? statusText[o.status] : hncb ? '華南匯款草稿' : '待付款')}
-        sub={paid ? undefined : hncb ? '連結後一鍵預填（模擬）' : `${o.latest_send_date} 前`} />
+      {paid || !sel || sel.offer_applied
+        ? <Step n={5} title="付款" to={paid || sel ? `/huanan?obligation=${o.id}` : '/comparison'} state={paid ? 'done' : 'todo'}
+            main={paid ? (sent ?? '已付款') : sel ? '華南匯款草稿' : '先選付款方式'}
+            sub={paid ? (o.status === 'received' ? '已收款' : '已扣帳戶餘額') : sel ? '確認後自動扣款' : `${o.latest_send_date} 前`} />
+        : <PayStep o={o} method={method} onPaid={onPaid} />}
     </div>
   </li>
 }
@@ -125,6 +144,7 @@ export function DashboardPage() {
       {obligations.length === 0 ? <p>還沒有款項。<Link to="/payments">上傳繳費文件</Link></p> :
         <ul className="d-flows">
           {[...open, ...done].map((o) => <Flow key={o.id} o={o} options={options[o.id]} today={today} sent={sent[o.id]}
+            onPaid={() => setAttempt(attempt + 1)}
             steps={steps.filter((s) => s.obligation_id === o.id)} />)}
         </ul>}
     </section>
