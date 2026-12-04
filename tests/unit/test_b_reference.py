@@ -328,6 +328,22 @@ def test_only_owned_banks_plus_huanan_and_fx_stays_at_its_bank():
     assert any("保留不動" in n for n in by["華南"].notes)
 
 
+def test_fx_time_deposit_counts_at_its_bank_only_if_it_matures_in_time():
+    """外幣定存：最晚匯出日前到期 → 從該行匯出時可用；之後才到期 → 不算進方案，只列在 locked_fx。"""
+    tuition = {"id": "t", "currency": "USD", "gross_amount": "10000", "due_date": "2027-07-15",
+               "allowed_methods": ["wire"]}
+    es = _acct("e", "TWD", "500000", bank_id="esun")
+    early = _acct("fd1", "USD", "4000", type="savings", bank_id="esun", maturity_date="2027-03-01")
+    late = _acct("fd2", "USD", "2000", type="savings", bank_id="esun", maturity_date="2027-12-01",
+                 interest_rate="0.04", start_date="2026-12-01")
+    result = compare_options(tuition, [es, early, late], BANK_WIRES, today="2026-12-02",
+                             existing_fx={"rate": "33", "basis": "replacement"})
+    by = {o.provider: o for o in result.eligible_options}
+    assert by["玉山"].fee_breakdown["existing_fx_used"] == Decimal("4000")   # 只有 3 月到期那筆
+    assert by["華南"].fee_breakdown["existing_fx_used"] == Decimal("0")
+    assert [x["maturity_date"] for x in result.locked_fx] == ["2027-12-01"]
+
+
 def test_card_float_interest_until_due_date():
     tuition = {"id": "t", "currency": "USD", "gross_amount": "1000", "due_date": "2027-07-15",
                "allowed_methods": ["card"]}

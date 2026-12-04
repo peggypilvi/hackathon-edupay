@@ -4,10 +4,11 @@
 .b-panel h3 { margin: 1.25rem 0 .5rem; font-size: 1rem; }
 .b-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1rem; }
 .b-muted { color: var(--muted); line-height: 1.55; }
-.b-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; }
-.b-tile { display: grid; gap: .3rem; padding: .9rem 1rem; border-radius: .6rem; background: #f4f6f9; }
-.b-tile span { color: var(--muted); font-size: .88rem; }
-.b-tile strong { font-size: 1.35rem; }
+/* 可用資金：一列小卡，依內容寬度排開；太窄時才換行 */
+.b-tiles { display: flex; flex-wrap: wrap; gap: .5rem; }
+.b-tile { display: grid; gap: .1rem; flex: 0 1 auto; min-width: 8.5rem; padding: .45rem .85rem; border-radius: .5rem; background: #f4f6f9; }
+.b-tile span { color: var(--muted); font-size: .78rem; white-space: nowrap; }
+.b-tile strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .b-tile-credit { background: #fff; border: 1px dashed #cbd4e0; }
 .b-list { list-style: none; margin: .5rem 0 0; padding: 0; }
 .b-list li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .85rem 0; border-bottom: 1px solid var(--line); }
@@ -67,7 +68,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .b-upsell { margin-top: 1rem; padding: 1rem; display: grid; gap: .6rem; border: 1px dashed #c9707f; border-radius: .7rem; background: #fffafb; }
 .b-upsell .b-tag-partner { margin: 0 0 .35rem; }
 .b-upsell strong { display: block; font-size: 1.05rem; }
-.b-upsell .button { width: fit-content; }
+.b-upsell .button { width: fit-content; color: #fff; }  /* 全域 a { color: inherit } 會蓋過主題按鈕的白字 */
 .b-option-selected { border-color: #263650; box-shadow: 0 0 0 2px #263650 inset; }
 .b-option .b-secondary { width: fit-content; }
 .b-tag-selected { color: #1d5a37 !important; background: #ecf7f0; font-weight: 700; }

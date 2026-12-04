@@ -129,3 +129,7 @@ funding/optimizer 模組、bank_connections/financial_accounts/funding_allocatio
 - **2026-12-04 代改 C：FRED 歷史匯率、走勢圖**
   - FRED `DEXTAUS` 快照取代合成歷史（不平移，中價＋目前價差一半）；走勢圖加期間按鈕、縱橫軸、滑鼠垂直線與提示框。DECISIONS 新增「B 代改」一節請 C 審查。
   - 驗證：後端 387 passed、10 skipped；前端 `tsc` 通過。
+- **2026-12-04 外幣定存修正、畫面調整**
+  - 修正：外幣定存在最晚匯出日前到期時，資金分配有算進去，但付款比較的「該行可用外幣」漏算，從該行電匯不會用到。現在兩邊規則一致（`test_fx_time_deposit_counts_at_its_bank_only_if_it_matures_in_time`）。
+  - 「前往連結華南帳戶」按鈕改成白字（全域 `a { color: inherit }` 蓋過主題按鈕白字）；資金頁「可用資金」改成一列小卡。
+  - 瀏覽器驗證 FRED 走勢圖：期間按鈕、縱橫軸、滑鼠垂直線與提示框正常。

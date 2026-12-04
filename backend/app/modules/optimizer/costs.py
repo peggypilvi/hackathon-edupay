@@ -29,7 +29,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Mapping, Sequence
 
-from app.modules.funding.allocation import AllocationResult, allocate_funds
+from app.modules.funding.allocation import AllocationResult, allocate_funds, matures_after
 from app.modules.funding.money import (
     dec, fmt, latest_send_date, net_amount, round_twd, to_date,
 )
@@ -173,8 +173,13 @@ def _amount(value: Decimal) -> str:
 
 
 
-def _funding_profile(accounts: Sequence[Mapping[str, Any]], currency: str) -> dict:
-    """錢放在哪家銀行、活存利率（加權平均；沒填利率的帳戶不列入平均）。"""
+def _funding_profile(accounts: Sequence[Mapping[str, Any]], currency: str,
+                     usable_by: date | None = None) -> dict:
+    """錢放在哪家銀行、活存利率（加權平均；沒填利率的帳戶不列入平均）。
+
+    外幣定存（savings）在 usable_by（最晚匯出日）前到期才算該行可用的外幣，與資金分配的規則一致；
+    之後才到期的列在 locked_fx，不算進方案。
+    """
     twd_by_bank: dict[str, Decimal] = {}
     fx_by_bank: dict[str, Decimal] = {}
     banks: set[str] = set()
@@ -189,7 +194,10 @@ def _funding_profile(accounts: Sequence[Mapping[str, Any]], currency: str) -> di
         if a.get("type") == "deposit" and a.get("currency") == "TWD":
             if bank:
                 twd_by_bank[bank] = twd_by_bank.get(bank, ZERO) + max(free, ZERO)
-        elif a.get("type") in ("deposit", "fx_deposit") and a.get("currency") == currency and currency != "TWD":
+        elif (a.get("currency") == currency and currency != "TWD"
+              and (a.get("type") in ("deposit", "fx_deposit")
+                   or (a.get("type") == "savings" and usable_by is not None
+                       and not matures_after(a, usable_by)))):
             if bank:
                 fx_by_bank[bank] = fx_by_bank.get(bank, ZERO) + max(free, ZERO)
         else:
@@ -431,7 +439,9 @@ def compare_options(
         allocation = allocate_funds([obligation], accounts, deductions=deductions,
                                     connections=connections, revision=revision)
     fx_used = min(amount, allocation.allocated_for(str(obligation["id"])))
-    profile = _funding_profile(accounts, currency)
+    usable_by = latest_send_date(obligation["due_date"],
+                                 int(rules.get("wire_business_days", fees.wire_business_days)))
+    profile = _funding_profile(accounts, currency, usable_by)
     bank_of = {str(a["id"]): a.get("bank_id") for a in accounts}
     taken_by_others: dict[str | None, Decimal] = {}
     for item in allocation.allocations:
