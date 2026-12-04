@@ -79,26 +79,25 @@ function OptionCard({ option, currency, selected, busy, onSelect }: CardProps) {
 function ExistingFxPanel({ fx, locked, currency }: { fx?: ExistingFx | null; locked?: LockedFx[]; currency: string }) {
   if (!fx && !(locked && locked.length)) return null
   const gain = fx?.gain_vs_cost_twd ? Number(fx.gain_vs_cost_twd) : null
-  return <aside className="b-panel b-fx-panel" aria-label="你已有的外幣">
-    <h3>你已有的外幣</h3>
+  const head = [fx?.sources.map((s) => `${s.name ?? '外幣帳戶'} ${money(s.amount, currency)}`).join('、'),
+    ...(locked ?? []).map((d) => `${d.name ?? '外幣定存'} ${money(d.amount, currency)}（未到期）`)].filter(Boolean).join('、')
+  return <details className="b-panel b-fx-panel" aria-label="你已有的外幣">
+    <summary><strong>你已有的外幣</strong> <span className="b-muted">{head}</span></summary>
     <ul className="b-fx-list">
       {fx && <li>
         <strong>{fx.sources.map((s) => `${s.name ?? '外幣帳戶'} ${money(s.amount, currency)}`).join('、')}</strong>
-        <span>從同一家銀行匯出時會先用掉，不夠的才換匯；從別家匯出則全額用台幣換，這筆外幣留著。</span></li>}
+        <span>從這家匯出才會先用掉</span></li>}
       {fx?.avg_cost_rate && gain !== null && <li>
-        <strong>當初平均 {fx.avg_cost_rate} 買入，現在約值 {fx.value_rate}</strong>
-        <span>帳面{gain >= 0 ? '多賺' : '少了'}約 TWD {money(String(Math.abs(gain)))}；已經買了，不影響哪個方案划算。</span></li>}
+        <strong>買入 {fx.avg_cost_rate} → 現值 {fx.value_rate}</strong>
+        <span>帳面 {gain >= 0 ? '+' : '−'}TWD {money(String(Math.abs(gain)))}（不影響排名）</span></li>}
       {fx?.hold_vs_spend && <li>
         <strong>{currency} 活存利率 {(Number(fx.hold_vs_spend.fx_interest_rate) * 100).toFixed(2)}%、台幣 {(Number(fx.hold_vs_spend.twd_interest_rate) * 100).toFixed(2)}%</strong>
         <span>{fx.hold_vs_spend.verdict}</span></li>}
       {locked?.map((d) => <li key={d.account_id}>
-        <strong>{d.name ?? '外幣定存'} {money(d.amount, currency)}：{d.maturity_date} 才到期，方案裡先不動用</strong>
-        <span>{d.verdict ?? `若提前解約來付，約少拿 TWD ${money(d.penalty_twd)} 利息。`}（多數銀行中途解約利息打八折，以銀行規定為準。）</span></li>)}
+        <strong>{d.name ?? '外幣定存'} {money(d.amount, currency)}・{d.maturity_date} 到期</strong>
+        <span>{d.verdict ?? `提前解約約少拿 TWD ${money(d.penalty_twd)} 利息`}</span></li>)}
     </ul>
-    {fx && <details><summary className="b-muted">已有的外幣怎麼算錢？</summary>
-      <p className="b-muted">每個方案都把已有外幣算成每 1 {currency} = TWD {fx.value_rate ?? '—'}（{fx.basis_source}），
-        所以排名只反映付款方式本身的差別。</p></details>}
-  </aside>
+  </details>
 }
 
 function PartnerUpsell({ offer }: { offer: NonNullable<OptionsData['partner_offer']> }) {
@@ -178,7 +177,7 @@ function Options({ obligation }: { obligation: Obligation }) {
         <strong>{methodNames[o.method] ?? o.method}{o.method === 'wire' && o.provider !== '電匯' && o.provider !== '—' ? `・${providerName(o.provider)}` : ''}</strong>
         <span>{o.reason}</span></li>)}</ul>
     </>}
-    <p className="b-muted b-footnote">總成本＝換匯的台幣＋手續費－回饋（已有外幣以現值計），由低到高排名。華南方案和其他方案一起比，不會置頂。</p>
+    <p className="b-muted b-footnote">依台幣總成本排名，華南不置頂。</p>
   </>
 }
 

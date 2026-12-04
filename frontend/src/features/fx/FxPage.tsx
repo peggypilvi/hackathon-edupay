@@ -164,8 +164,9 @@ function RatePanel({ history }: { history: History }) {
       {range.current_percentile_position && <div><dt>目前位置</dt>
         <dd>區間的 {Math.round(Number(range.current_percentile_position))}%</dd></div>}
     </dl> : <p className="c-muted">{range.reason}</p>}
-    {range.disclaimer && <p className="c-note">{range.disclaimer}</p>}
-    {history.note && <p className="c-note">走勢圖：{history.note}{history.source_url && <> <a href={history.source_url} target="_blank" rel="noreferrer">資料來源</a></>}</p>}
+    {history.source === 'cbc'
+      ? <p className="c-note">走勢圖：央行收盤＋半價差，至 {history.data_until}{history.source_url && <> · <a href={history.source_url} target="_blank" rel="noreferrer">來源</a></>}</p>
+      : history.note && <p className="c-note">走勢圖：{history.note}</p>}
   </section>
 }
 
@@ -184,9 +185,6 @@ function PlanView({ plan }: { plan: FxPlan }) {
     {plan.warnings.map((w) => w.code === 'NO_FX_NEEDED'
       ? <p key={w.code + w.message} className="c-banner c-banner-ok">{w.message}</p>
       : <p key={w.code + w.message} role="alert" className="c-banner c-banner-warn">{w.message}</p>)}
-    {plan.steps.some((s) => s.bank_name) && <p className="c-note">
-      外幣不跨行轉帳：每一批都在同一家銀行買、存進該行外幣帳戶，最後從同一家匯出。
-      換匯銀行由付款比較決定（你選的電匯方案，或目前最便宜、你有帳戶的銀行）；估計台幣已加上該行相對牌告平均的差價。</p>}
     <div className="c-table-wrap"><table className="c-table">
       <thead><tr><th>換匯日</th><th>用途</th><th>在哪家換</th><th>金額</th><th>估計台幣</th><th>最晚安全日</th><th>提示</th></tr></thead>
       <tbody>{plan.steps.map((s) => <tr key={`${s.obligation_id}-${s.date}`} className={s.urgent ? 'c-urgent' : undefined}>
@@ -278,7 +276,7 @@ function FxEventPanel({ current, onReplanned }: { current: string | undefined; o
 
   return <section className="c-panel">
     <div className="c-head"><h2>模擬匯率變動</h2><span className="c-tag">Demo</span></div>
-    <p className="c-muted">輸入新的 USD 賣出價，Agent 會重新讀取款項與資金、重算換匯步驟與台幣估算，並產生通知。只影響你的示範工作階段。</p>
+    <p className="c-muted">輸入新賣出價，Agent 會重新規劃（僅示範）。</p>
     <form className="c-form" onSubmit={submit}>
       <label>新的賣出價<input inputMode="decimal" value={ask} placeholder={current ?? '31.7'}
         onChange={(e) => setAsk(e.target.value)} /></label>
