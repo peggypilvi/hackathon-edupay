@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.config import FIXTURE_PATH
+from app.modules.huanan.draft_router import router as huanan_draft_router
 from app.modules.huanan.quotes import router as huanan_quotes_router
 from app.modules.huanan.session import attach_session_user, router as huanan_session_router
 from app.modules.documents.router import router as documents_router
@@ -78,3 +79,4 @@ app.include_router(payments_router, dependencies=session_user)
 app.include_router(funding_router, dependencies=session_user)
 app.include_router(fx_router, dependencies=session_user)
 app.include_router(agent_router, dependencies=session_user)
+app.include_router(huanan_draft_router, prefix="/api/v1")  # D 的 H2 匯款草稿與 H3 交易進度

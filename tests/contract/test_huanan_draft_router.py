@@ -127,5 +127,6 @@ def test_confirmation_errors_keep_the_domain_code(client, monkeypatch, code, sta
     assert response.json()["error"]["code"] == code
 
 
-def test_production_router_remains_unmounted():
-    assert BASE not in app.openapi()["paths"]
+def test_production_router_is_mounted():
+    # 2026-12-04 B 代改：主程式掛上 H2 草稿路由（見 DECISIONS「B 代改：串接華南匯款草稿」）
+    assert BASE in app.openapi()["paths"]

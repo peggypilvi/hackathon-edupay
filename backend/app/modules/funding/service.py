@@ -32,15 +32,21 @@ MOCK_SCOPE = ["accounts:read", "balances:read"]
 MOCK_BANKS: dict[str, list[dict]] = {
     "HNCB": huanan_mock.ACCOUNTS,
     "MOCK_BANK_A": [
-        {"external_id": "A-TWD-01", "type": "deposit", "currency": "TWD", "balance": "320000"},
-        {"external_id": "A-USD-01", "type": "fx_deposit", "currency": "USD", "balance": "3000"},
+        {"external_id": "A-TWD-01", "type": "deposit", "currency": "TWD", "balance": "320000",
+         "nickname": "元大 台幣活存（模擬）"},
+        {"external_id": "A-USD-01", "type": "fx_deposit", "currency": "USD", "balance": "3000",
+         "nickname": "元大 美元活存（模擬）"},
     ],
     "MOCK_BANK_B": [
-        {"external_id": "B-TWD-01", "type": "deposit", "currency": "TWD", "balance": "180000"},
+        {"external_id": "B-TWD-01", "type": "deposit", "currency": "TWD", "balance": "180000",
+         "nickname": "玉山 台幣活存（模擬）"},
         {"external_id": "B-CARD-01", "type": "credit_card", "currency": "TWD", "balance": "0",
-         "available_amount": "150000", "card_fee_rate": "0.015", "card_reward_rate": "0.01"},
+         "available_amount": "150000", "card_fee_rate": "0.015", "card_reward_rate": "0.01",
+         "nickname": "玉山 信用卡（模擬）"},
     ],
 }
+# 跨行模擬帳戶對應到有官網牌告的真實銀行，付款比較才會列出該行電匯、既有外幣也用得上
+MOCK_BANK_IDS = {"HNCB": "hncb", "MOCK_BANK_A": "yuanta", "MOCK_BANK_B": "esun"}
 
 
 def funding_revision(session: Session, user_id: UUID) -> int:
@@ -283,7 +289,7 @@ def connect_mock_bank(session: Session, user_id: UUID, bank_code: str, consent: 
         row.card_fee_rate = Decimal(spec["card_fee_rate"]) if "card_fee_rate" in spec else None
         row.card_reward_rate = Decimal(spec["card_reward_rate"]) if "card_reward_rate" in spec else None
         row.nickname = spec.get("nickname")
-        row.bank_id = "hncb" if bank_code == "HNCB" else None
+        row.bank_id = MOCK_BANK_IDS.get(bank_code)
         row.statement_day = spec.get("statement_day")
         row.payment_due_day = spec.get("payment_due_day")
         row.start_date = date.fromisoformat(spec["start_date"]) if "start_date" in spec else None

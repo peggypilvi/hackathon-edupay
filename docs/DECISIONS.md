@@ -738,3 +738,14 @@ D 沿用 `GET /huanan/transactions`，僅提供已連結的模擬華南客戶在
   - 「繳費進度」：每筆款項一列五格，**繳費文件（A）→ 資金（B）→ 付款方式（B）→ 換匯（C）→ 付款（D）**，顯示已完成／待辦。資金與付款方式讀 `/obligations/{id}/options`（已選方案優先，否則顯示排名第一的建議）；換匯讀該筆款項的下一批；付款依 A 的狀態（已匯出／已收款），方案是華南時導向華南匯款草稿。
   - 有未讀通知時列出最新 3 則。
 - **精簡說明文字（只改前端字串，不改 API）：**各頁標題下的介紹縮成一句；付款方案頁「你已有的外幣」改成預設收合、內容縮短，底部說明改為「依台幣總成本排名，華南不置頂」；智慧換匯頁拿掉「外幣不跨行轉帳…」段落與歷史區間免責句，走勢圖來源縮成一行，模擬匯率說明縮短；資金頁分配說明、帳戶表單提示、A 的上傳說明各縮成一句。
+
+## 2026-12-04｜B 代改：主程式串接華南匯款草稿（H2／H3），跨行模擬帳戶對應真實銀行（請 D 事後審查）
+
+- **為什麼由 B 改：**D 的真實草稿流程（H2 建立／確認、H3 交易進度）原本只在 `run_h2_review.sh` 的隔離環境啟用，平常的畫面跑的是固定 USD 1,000 的離線演練，無法跟款項、付款比較、換匯計畫串起來。提交在即，B 的使用者決定先接上。**D 可以調整或還原。**
+- **改了什麼：**
+  - `backend/alembic.ini` 的 `version_locations` 加上 `app/modules/huanan/migration_proposals`，主資料庫會跑 D 的 `0009_huanan_mock_drafts`（檔案沒有搬動，D 的 migration 測試照舊）。
+  - `backend/app/main.py` 掛上 `draft_router`（`/api/v1/huanan/drafts`、`/drafts/{id}/confirm`、`/transactions`），與審查環境相同，但使用真實時鐘（報價有效至 2027-02-01）。`tests/contract/test_huanan_draft_router.py` 的「主程式不掛路由」改成「已掛上」。
+  - 華南頁一律用 `DraftFlow`（不再看 `VITE_HUANAN_DRAFTS_ENABLED`），可用 `/huanan?obligation=<id>` 指定款項；`DraftDemo` 檔案保留未刪。
+  - 總覽第 5 步連到 `/huanan?obligation=<id>`，並讀 `/huanan/transactions` 顯示「已模擬匯出／待核對／已收款」。
+- **建立草稿的前提（D 既有規則，沒改）：**已連結模擬華南；在付款方案選定**華南（模擬優惠）**；款項有文件來源與收款人、銀行代碼、帳號、參考編號（手動款項會被 `RECIPIENT_UNVERIFIED` 擋下）；需要換匯時換匯計畫是最新版本；華南台幣足夠付 `new_cash_twd`。
+- **跨行模擬帳戶（B 自己的模組）：**`MOCK_BANK_A`／`MOCK_BANK_B` 原本沒有 `bank_id`，付款比較用不上。改為對應元大（台幣＋美元活存）與玉山（台幣活存＋信用卡），帳戶有暱稱與 `bank_id`，比價會列出該行電匯、元大的美元也能先用。代碼不變，既有測試照舊。資金頁「跨行連結（模擬）」欄位縮窄。

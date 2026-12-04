@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { money } from '../funding/api'
-import { DraftDemo } from './DraftDemo'
 import { DraftFlow } from './DraftFlow'
 import { FundingZone } from './FundingZone'
 import { QuoteDetails, type WireQuote } from './QuoteDetails'
@@ -23,6 +22,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function HuananPage() {
+  const [params] = useSearchParams()
+  const wanted = params.get('obligation')
   const [session, setSession] = useState<DemoSession>()
   const [payments, setPayments] = useState<Obligation[]>()
   const [selected, setSelected] = useState('')
@@ -42,7 +43,7 @@ export function HuananPage() {
       const open = obligations.filter(({ status }) => status !== 'sent' && status !== 'received')
       setSession(identity)
       setPayments(open)
-      setSelected(open[0]?.id ?? '')
+      setSelected(open.find((item) => item.id === wanted)?.id ?? open[0]?.id ?? '')
     }).catch(() => { if (!controller.signal.aborted) setLoadError(true) })
     return () => controller.abort()
   }, [attempt])
@@ -110,9 +111,7 @@ export function HuananPage() {
           </div>}
       </>}
     </section>
-    {import.meta.env.VITE_HUANAN_DRAFTS_ENABLED === 'true'
-      ? <DraftFlow key={selected} obligationId={selected} linked={session.customer_status === 'huanan_linked'} />
-      : <DraftDemo />}
+    <DraftFlow key={selected} obligationId={selected} linked={session.customer_status === 'huanan_linked'} />
     {session.customer_status === 'huanan_linked' && <FundingZone />}
   </div>
 }
