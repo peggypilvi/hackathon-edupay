@@ -1300,3 +1300,17 @@ def test_incomes_of_other_users_are_not_found(api):
     assert client.delete(f"{route}?expected_revision=1").status_code == 404
     app.dependency_overrides[require_user_id] = lambda: user_id
     assert len(client.get("/api/v1/incomes").json()["data"]) == 1
+
+
+def test_import_lists_the_uploaded_files_in_order(api):
+    """The review page groups items by file and labels sources with the file name."""
+    client, _, _ = api
+    response = client.post("/api/v1/documents/import", files=[
+        ("files", ("bill-a.pdf", b"%PDF-1.7 synthetic a", "application/pdf")),
+        ("files", ("C:\\Users\\x\\bill-b.pdf", b"%PDF-1.7 synthetic b", "application/pdf")),
+        ("files", ("bill-a-copy.pdf", b"%PDF-1.7 synthetic a", "application/pdf")),  # same bytes as a
+    ])
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert [d["filename"] for d in data["documents"]] == ["bill-a.pdf", "bill-b.pdf"]
+    assert [d["id"] for d in data["documents"]] == data["document_ids"]

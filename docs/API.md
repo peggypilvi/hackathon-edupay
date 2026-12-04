@@ -21,7 +21,7 @@ obligations/deductions/incomes。文件與付款回應保留來源頁碼、原�
 
 | Owner | Method / path | Request | Response data |
 |---|---|---|---|
-| A | POST /documents/import | multipart files[]? and/or manual? | extraction_id, extraction_status, proposed_obligations[], deductions[], incomes[], excluded[], evidence[] |
+| A | POST /documents/import | multipart files[]? and/or manual? | extraction_id, extraction_status, document_ids[], documents[]（id, filename：本次上傳的檔名，依上傳順序、重複檔案只列一次；確認頁依檔案分組用）, proposed_obligations[], deductions[], incomes[], excluded[], evidence[] |
 | A | POST /documents/{id}/confirm | edited extraction, expected_revision | obligations[], deductions[], incomes[], event_id, plan_update |
 | A | GET /obligations | — | obligations[] 含 net_amount/latest_send_date |
 | A | GET /incomes | — | incomes[]；envelope 的 revision 是使用者 revision，編輯或刪除收入時當 expected_revision |

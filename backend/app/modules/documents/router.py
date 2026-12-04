@@ -195,19 +195,22 @@ async def import_documents(
         upload_contents.append((upload, content, mime_type))
     document_ids = []
     upload_document_ids = []
+    # Shown on the review page to group items by file. The name of this upload, not the stored one,
+    # so a re-uploaded file is labelled the way the user just picked it.
+    document_names: dict[UUID, str] = {}
     for upload, content, mime_type in upload_contents:
         content_hash = hashlib.sha256(content).hexdigest()
+        filename = ((upload.filename or "uploaded-document").replace("\\", "/").split("/")[-1])[:255]
         document = session.scalar(
             select(Document).where(
                 Document.user_id == user_id, Document.content_hash == content_hash
             )
         )
         if document is None:
-            filename = (upload.filename or "uploaded-document").replace("\\", "/").split("/")[-1]
             document = Document(
                 id=uuid4(),
                 user_id=user_id,
-                filename=filename[:255],
+                filename=filename,
                 mime_type=mime_type,
                 storage_ref=f"sha256:{content_hash}",
                 content_hash=content_hash,
@@ -218,6 +221,7 @@ async def import_documents(
         upload_document_ids.append(document.id)
         if document.id not in document_ids:
             document_ids.append(document.id)
+            document_names[document.id] = filename
 
     validation_errors: list[str] = []
     manual_draft: ImportDraft | None = None
@@ -339,7 +343,9 @@ async def import_documents(
         draft=draft,
         validation_errors=validation_errors,
     )
-    return Envelope(data=extraction_response(extraction), revision=extraction.revision)
+    documents = [{"id": str(value), "filename": document_names[value]} for value in document_ids]
+    return Envelope(data={**extraction_response(extraction), "documents": documents},
+                    revision=extraction.revision)
 
 
 @router.post("/documents/{extraction_id}/confirm")
