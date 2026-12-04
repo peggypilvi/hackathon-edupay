@@ -479,6 +479,7 @@ B 只改了測試，D 的程式沒動：
 - **前端：**繳費總覽的待繳款項多一個「刪除」按鈕（已匯出／已收款不顯示），按下先跳確認對話框（`DeleteObligationDialog.tsx`，原生 `<dialog>`），列出會一起刪除的抵扣與已選方案、會保留的收入與其他款項，並說明可重新上傳同一份文件復原。文件只存檔名與雜湊值、畫面看不到，所以不列在「會保留」；完成後顯示重規劃結果。
 - **驗證：**`tests/integration/test_document_payment.py` 新增 5 個（刪除款項與抵扣但保留收入與文件、重新確認可復原、409／404／422 與跨使用者、清除 B 選定方案並重規劃其餘款項、重規劃失敗仍刪除）；`tests/integration/test_document_payment_postgres.py` 新增 1 個，在 PostgreSQL 16 驗證有抵扣與選定方案時外鍵不會擋下刪除。Docker 全套 349 passed、9 skipped；PostgreSQL 全套 358 passed；前端 `tsc` 與 container build 通過。沒有在瀏覽器實際操作。
 - **不在這次範圍：**編輯或刪除單筆抵扣與收入；確認頁上「移除此款項」按鈕的位置。
+- **B 審查結果（2026-12-04）：同意，並已提供不 commit、不通知的版本。**`funding.service.clear_selection(session, user_id, obligation_id, notify=False)` 只刪選定方案並 `flush`，不 commit、不送 `selection_changed`，回 `None`；由 A 在同一個交易內刪款項、commit，再送一次重規劃。預設 `notify=True` 行為不變（B 的 DELETE 端點照舊）。A 改用後不必在 `clear_selection` 之後重新鎖款項與檢查版本，C 也只會收到一個事件。測試：`test_clear_selection_without_notify_leaves_commit_to_caller`。
 
 ## 2026-12-03｜A 回報：總覽頁顯示固定示範資料，與其他頁不一致（請 D 處理）
 - **問題：**總覽頁（`/dashboard`）的數字和其他頁對不上。使用者上傳、確認、編輯或刪除款項，連結或新增帳戶後，總覽頁都不會變。
@@ -495,6 +496,7 @@ B 只改了測試，D 的程式沒動：
   - 改完後 `/api/v1/dashboard` 與 `fixtures/demo.json` 是否保留（B 的 `market_inputs` 仍讀 `fixtures/demo.json` 的付款規則，不能直接刪檔），以及 `tests/test_starter.py` 對 `/dashboard` 的檢查要不要調整，由 D 決定。
 - **影響範圍：**D 的 `frontend/src/app/main.tsx`（`FixturePage`）與 `frontend/src/shared/api.ts`（`getDemo`）；可能還有 `backend/app/main.py` 的 `/dashboard` 與 `tests/test_starter.py`。A、B、C 的 API 不用改，只是多一個讀取的地方。
 - **狀態：**待 D 回覆。A 沒有修改任何檔案。
+- **B 回覆（2026-12-04）：可用資金請讀 `GET /api/v1/funding/summary`。**它已經依幣別加總（`balances_by_currency`），排除停用或撤銷連結的帳戶，另有信用卡額度（`credit_limits`）與 `funding_revision`；`GET /accounts` 是逐筆帳戶，適合資金頁、不適合總覽。B 不需要新增端點。
 
 ## 2026-12-03｜A 新增：編輯與刪除單筆抵扣與收入（A 實作，請 B、C、D 審查）
 - **背景：**確認後的抵扣與收入之前不能改，只能刪掉整筆款項重新匯入。例如模型把訂金建成它自己的抵扣、使用者又勾了確認，淨額就錯了而且清不掉；待核准的補助核准後，也沒有地方把它改成已確認。
@@ -519,6 +521,7 @@ B 只改了測試，D 的程式沒動：
   - Docker 全套 373 passed、10 skipped；PostgreSQL 全套 383 passed；`tsc` 通過。改為收入不遞增 revision 後：新增上述 B 選定方案測試，Docker 378 passed、10 skipped；PostgreSQL 388 passed。
   - 以 Chrome 自動操作實際畫面（新的訪客 session、Mock 模式）：把待確認的 2,000 改成已確認後顯示 14,330；從對話框刪掉 500 抵扣後顯示 14,830；收入改成 1,300；刪除收入；頁面沒有錯誤訊息。
 - **不在這次範圍：**新增抵扣或收入（仍從文件匯入或手動表單建立）；把抵扣改掛到別的款項。
+- **B 審查結果（2026-12-04）：同意，B 不需修改。**抵扣變動會遞增款項 revision，選定方案過期、請使用者重選，與編輯款項一致；收入不遞增 revision、選定方案不過期也合理，B 的現金流每次即時讀 `get_incomes`，畫面會跟著更新。
 
 ## 2026-12-02｜A 給 B、C、D 的待回覆事項（索引）
 各項細節在上方同名的 DECISIONS 章節。請在對應章節補上「審查結果」一行（同意、不同意或要求修改），回覆後把下表狀態改成已回覆。
@@ -539,8 +542,8 @@ B 只改了測試，D 的程式沒動：
 | D | 確認新增 `scripts/aws-demo/` 一鍵切換腳本；評估映像檔加入 `botocore[crt]` 讓容器自行更新 `aws login` 憑證 | 「A 新增 scripts/aws-demo/ 一鍵切換 AWS 模式」 | 待回覆 |
 | D | 把 demo 文件組 `a_demo`（A 的 5 份英文繳費單與 1 份生活津貼通知）加入 AWS 白名單 | 「A 請 D 把 demo 文件組 a_demo 加入 AWS 白名單」 | **A 已代改 D 的 `approved_documents.py` 一行（2026-12-03），請 D 事後審查** |
 | D | 總覽頁改讀各模組的即時 API，不再顯示 `fixtures/demo.json` 的固定資料（與其他頁數字不一致） | 「A 回報：總覽頁顯示固定示範資料，與其他頁不一致」 | 待回覆 |
-| B、C、D | 審查新端點 DELETE /obligations/{id}（刪除待繳款項）；B 決定是否提供不 commit、不通知的 `clear_selection`；C 決定是否新增 `obligation_deleted`；D 決定是否擋下已有 H2 模擬交易的款項 | 「A 新增：刪除待繳款項」 | 待回覆 |
-| B、C、D | 審查新端點：抵扣的 GET／PATCH／DELETE、收入的 PATCH／DELETE（編輯與刪除單筆抵扣與收入）；C 決定是否新增事件類型（B 不需處理：編輯收入不會讓選定方案過期） | 「A 新增：編輯與刪除單筆抵扣與收入」 | 待回覆 |
+| B、C、D | 審查新端點 DELETE /obligations/{id}（刪除待繳款項）；B 決定是否提供不 commit、不通知的 `clear_selection`；C 決定是否新增 `obligation_deleted`；D 決定是否擋下已有 H2 模擬交易的款項 | 「A 新增：刪除待繳款項」 | B 已回覆（2026-12-04 同意，已提供 `notify=False`）；C、D 待回覆 |
+| B、C、D | 審查新端點：抵扣的 GET／PATCH／DELETE、收入的 PATCH／DELETE（編輯與刪除單筆抵扣與收入）；C 決定是否新增事件類型（B 不需處理：編輯收入不會讓選定方案過期） | 「A 新增：編輯與刪除單筆抵扣與收入」 | B 已回覆（2026-12-04 同意）；C、D 待回覆 |
 | B | 確認付款方式代碼清單（wire、card、third_party、ach）；A 已讓 schema 只接受這四個，B 新增方式時需通知 A | 「A 修正：款項的付款方式只存 B 認得的代碼」 | 已回覆 |
 | B | 以文字書面確認 `fixtures/documents/sample_set/`（B 製作的 01–06，複製自 `origin/backup-before-replace` @ `dc92d07`）可使用；目前只有 A 轉述的口頭同意 | `fixtures/documents/README.md` 的「Provenance of sample_set」 | 已回覆 |
 | B | 通知：A 已審查並同意「選定付款方案」提案；合併 `peggy` 到 `Tina` 的暫時副本測試無衝突，全套測試通過。`Annie` 與 `Peggy` 已於 2026-12-02 合併進 `Tina`（合併後後端 243 passed、6 skipped，Alembic 單一 head `0008_card_fx_details`）；合併進 `main` 的時機請 B 與 D 決定 | 「提案：B 選定付款方案」的「A 審查」 | 僅通知 |
@@ -686,3 +689,4 @@ D 沿用 `GET /huanan/transactions`，僅提供已連結的模擬華南客戶在
 - **安全界線（不變）**：金額全部由確定性工具計算；必要工具無論模型選了什麼都會補跑；allowlist 以外的工具名稱（包含交易類）一律拒絕；說明中只要有工具結果裡沒出現的數字，就改用模板；格式錯誤或用完輪數就退回規則式說明，不影響重新規劃本身。每個事件最多 3 輪（3 次請求），一律經過共用 Gateway 的 1.1 秒間距與佇列。
 - **相容性**：API、資料表、契約都不變。`reasoner` 欄位值維持 `bedrock`／`bedrock→deterministic`。前端標籤從「Bedrock 示範提醒」改為「AI 說明（Bedrock）」。
 - **驗證**：`tests/integration/test_fx_agent_api.py` 以腳本 Gateway 測試正常迴圈（含程式碼框 JSON、未知／交易工具被拒、只送 text 區塊、`synthetic=True`、必要工具補跑），以及三種退回情況：亂編數字、非 JSON、用完輪數。後端全套 314 passed、6 skipped。**尚未實際呼叫 AWS。**
+- **B 確認（2026-12-04）：同意 B 的工具結果可以送出。**`read_funding_allocation` 只有款項 id、帳戶 id、幣別、金額與缺口；`check_cashflow` 只有各月台幣合計與缺口，都不含帳號、銀行名稱或帳戶暱稱。同意 C 的條件：AWS 模式只在 D 協調的 Demo 時段、以合成資料操作時開啟。

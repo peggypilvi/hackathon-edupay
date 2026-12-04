@@ -433,6 +433,28 @@ def test_select_option_snapshot_and_cashflow_month(planned, monkeypatch):
     assert _options(client, obligation_id)[0]["selection"] is None
 
 
+def test_clear_selection_without_notify_leaves_commit_to_caller(planned, monkeypatch):
+    """A 刪除款項時用 notify=False：B 只刪選定方案，不 commit、不送 selection_changed。"""
+    from app.modules.agent import orchestrator
+    from app.modules.funding.service import clear_selection, get_selection
+    _clock(monkeypatch, 2026, 12, 1)
+    client, obligation_id, users, _ = planned
+    data, revision = _options(client, obligation_id)
+    option = data["eligible_options"][0]
+    assert client.put(f"/api/v1/obligations/{obligation_id}/selected-option",
+                      json={"option_id": option["id"], "expected_revision": revision}).status_code == 200
+    calls = []
+    monkeypatch.setattr(orchestrator, "replan", lambda *a, **k: calls.append(a) or {})
+    gen = app.dependency_overrides[database_session]()
+    session = next(gen)
+    assert clear_selection(session, users[0], obligation_id, notify=False) is None
+    assert get_selection(session, users[0], obligation_id) is None      # 同一交易內已看不到
+    session.rollback()                                                   # 呼叫端沒 commit → 還原
+    assert get_selection(session, users[0], obligation_id) is not None
+    assert calls == []
+    gen.close()
+
+
 def test_select_rejects_stale_revision_and_unavailable_option(planned, monkeypatch):
     _clock(monkeypatch, 2026, 12, 1)
     client, obligation_id, users, current = planned

@@ -715,10 +715,19 @@ def refresh_selections(session: Session, user_id: UUID) -> dict:
     return {"kept": kept, "expired": expired}
 
 
-def clear_selection(session: Session, user_id: UUID, obligation_id: str) -> dict | None:
+def clear_selection(session: Session, user_id: UUID, obligation_id: str, *,
+                    notify: bool = True) -> dict | None:
+    """取消選定方案。預設 commit 並送 `selection_changed` 給 C。
+
+    notify=False：只刪除並 flush，不 commit、不通知，由呼叫端在自己的交易裡 commit 並負責重規劃
+    （A 刪除款項時用，讓刪除在同一個交易內完成、只重規劃一次）。
+    """
     row = session.get(PaymentSelection, (user_id, UUID(obligation_id)))
     if row is None:
         return None
     session.delete(row)
+    if not notify:
+        session.flush()
+        return None
     session.commit()
     return notify_selection_changed(session, user_id)
