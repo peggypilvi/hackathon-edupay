@@ -59,6 +59,22 @@ export type History = {
   range: FxRange
 }
 
+export type ForecastPoint = {
+  date: string; mid: string; low: string; high: string; ask: string; ask_low: string; ask_high: string
+  institutions: string[]
+}
+export type Forecast = {
+  currency: string
+  available: boolean
+  reason?: string
+  confidence?: string
+  base?: { date: string; mid: string; source: 'esun' | 'cbc_close' }
+  points: ForecastPoint[]
+  sources?: { name: string; kind: 'daily' | 'quarterly' | 'statistics'; published: string; detail: string; url: string }[]
+  method?: string
+  disclaimer?: string
+}
+
 export type PlanStep = {
   date: string
   amount: string
@@ -165,6 +181,7 @@ const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.strin
 
 export const getRates = () => api<Rate[]>('/fx/rates?currency=USD')
 export const getHistory = (days = 1500) => api<History>(`/fx/history?currency=USD&days=${days}`)
+export const getForecast = (days = 260) => api<Forecast>(`/fx/forecast?currency=USD&days=${days}`)
 export const getPlans = (profile?: RiskProfile) =>
   api<FxPlan[]>(profile ? `/fx/plans?risk_profile=${profile}` : '/fx/plans')
 export const getNotifications = () => api<AppNotification[]>('/notifications')

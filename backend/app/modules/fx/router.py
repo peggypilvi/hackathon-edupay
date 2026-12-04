@@ -54,6 +54,22 @@ def get_history(currency: str = Query("USD", min_length=3, max_length=3),
     return Envelope(data=history, revision=_revision(session, user_id))
 
 
+@router.get("/fx/forecast")
+def get_forecast(currency: str = Query("USD", min_length=3, max_length=3),
+                 days: int = Query(126, ge=1, le=260),
+                 user_id: UUID = Depends(require_user_id),
+                 session: Session = Depends(database_session)) -> Envelope[dict]:
+    """美元兌台幣預測區間（玉山每日＋ING／MUFG 季度＋歷史波動）。只供顯示，不影響換匯策略。"""
+    from app.modules.fx import forecast as fx_forecast
+    code = _currencies(currency)[0]
+    current = next(iter(fx_rates.get_rates([code], session=session, user_id=user_id)), None)
+    fx_rates.refresh_history(code)
+    history = fx_rates.history_for(current, code, 1500)
+    data = fx_forecast.forecast_for(code, history, half_spread=fx_rates.history_half_spread(current, code),
+                                    days=days)
+    return Envelope(data=data, revision=_revision(session, user_id))
+
+
 @router.get("/fx/plans")
 def get_plans(risk_profile: RiskProfile | None = None,
               user_id: UUID = Depends(require_user_id),
